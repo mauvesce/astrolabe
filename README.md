@@ -10,6 +10,8 @@
 > [!WARNING]
 > **This entire project is vibecoded.** It is my first time fully vibe coding something, expect rough edges, quirks, and breaking changes. Use at your own risk.
 
+An app containing a collection of utiities to manage server files, connect and test distinct APIs, generate helper scripts, and even manage databases from a single app. While tested, this app was mostly vibecoded with very little code written by me, just use with caution please. 
+
 ## Features
 
 ### API

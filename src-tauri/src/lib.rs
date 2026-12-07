@@ -76,8 +76,7 @@ pub fn run() {
                                     .title("Astrolabe Bench")
                                     .inner_size(1200.0, 800.0)
                                     .build()
-                                    .expect("Failed to build main WebView window")
-                                    .open_devtools();
+                                    .expect("Failed to build main WebView window");
                                 }
                             } else {
                                 println!("[sveltekit] {}", trimmed);
