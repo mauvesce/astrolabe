@@ -1,0 +1,283 @@
+import type { SqlEngine } from './workspace';
+
+export type DbExplorerObjectKind = 'table' | 'view' | 'custom_from' | 'function' | 'procedure' | 'trigger' | 'sequence';
+
+export type DbExplorerIndexType = 'BTREE' | 'HASH' | 'GIN' | 'GIST' | 'FULLTEXT';
+
+export type DbExplorerIndexOrder = 'NONE' | 'ASC' | 'DESC';
+
+export interface DbExplorerIndexColumn {
+	name: string;
+	order: DbExplorerIndexOrder;
+}
+
+export type DbExplorerConstraintKind = 'PRIMARY KEY' | 'FOREIGN KEY' | 'UNIQUE' | 'CHECK';
+
+export interface DbExplorerFkMapping {
+	id: string;
+	column: string;
+	refDatabase?: string;
+	refTable: string;
+	refColumn: string;
+}
+
+export type DbExplorerValueFormat =
+	| 'auto'
+	| 'text'
+	| 'json'
+	| 'xml'
+	| 'yaml'
+	| 'sql'
+	| 'html'
+	| 'jwt';
+
+export interface DbExplorerColumn {
+	id: string;
+	name: string;
+	type: string;
+	length?: string;
+	nullable: boolean;
+	primaryKey: boolean;
+	autoIncrement: boolean;
+	defaultValue: string | null;
+	comment?: string;
+	isForeignKey?: boolean;
+	foreignKeyRef?: string;
+}
+
+export interface DbExplorerIndex {
+	id: string;
+	name: string;
+	type: DbExplorerIndexType;
+	unique: boolean;
+	isPrimary?: boolean;
+	columns: string[];
+	columnSpecs?: DbExplorerIndexColumn[];
+	comment?: string;
+}
+
+export interface DbExplorerConstraint {
+	id: string;
+	name: string;
+	kind: DbExplorerConstraintKind;
+	columns: string[];
+	refDatabase?: string;
+	refTable?: string;
+	refColumns?: string[];
+	fkMappings?: DbExplorerFkMapping[];
+	onDelete?: 'RESTRICT' | 'CASCADE' | 'SET NULL' | 'NO ACTION';
+	onUpdate?: 'RESTRICT' | 'CASCADE' | 'SET NULL' | 'NO ACTION';
+	checkExpression?: string;
+}
+
+export interface DbExplorerTableProperties {
+	engine?: string;
+	charset?: string;
+	collation?: string;
+	tablespace?: string;
+	comment?: string;
+}
+
+export interface DbExplorerTable {
+	name: string;
+	schema?: string;
+	rowCountEstimate: number;
+	sizeLabel: string;
+	columns: DbExplorerColumn[];
+	indexes: DbExplorerIndex[];
+	constraints: DbExplorerConstraint[];
+	properties: DbExplorerTableProperties;
+	schemaLoaded?: boolean;
+	loadingSchema?: boolean;
+}
+
+export interface DbExplorerViewDef {
+	name: string;
+	schema?: string;
+	definition: string;
+	columns: DbExplorerColumn[];
+	comment?: string;
+}
+
+export interface DbExplorerRoutineDef {
+	name: string;
+	kind: 'function' | 'procedure' | 'trigger' | 'sequence';
+	returnType?: string;
+	definition: string;
+	comment?: string;
+}
+
+export interface DbExplorerDatabase {
+	name: string;
+	encoding: string;
+	collation: string;
+	owner?: string;
+	sizeLabel: string;
+	tables: DbExplorerTable[];
+	views: DbExplorerViewDef[];
+	routines: DbExplorerRoutineDef[];
+	objectsLoaded?: boolean;
+	loadingObjects?: boolean;
+}
+
+export interface DbExplorerConnection {
+	id: string;
+	name: string;
+	engine: SqlEngine;
+	host: string;
+	port: string;
+	user: string;
+	version: string;
+	connected: boolean;
+	defaultDatabase?: string;
+	visibleDatabases: string[];
+	databases: DbExplorerDatabase[];
+	databasesLoaded?: boolean;
+	loadingDatabases?: boolean;
+}
+
+export interface DbExplorerCustomFrom {
+	id: string;
+	name: string;
+	connectionId: string;
+	database: string;
+	baseTable: string;
+	description: string;
+	sql: string;
+	filePath: string;
+	updatedAt: string;
+}
+
+export interface DbExplorerSavedQuery {
+	id: string;
+	name: string;
+	connectionId: string;
+	database: string;
+	sql: string;
+	updatedAt: string;
+}
+
+export interface DbExplorerWorkspace {
+	id: string;
+	name: string;
+	connectionIds: string[];
+}
+
+export interface DbExplorerQueryHistoryEntry {
+	id: string;
+	timestamp: string;
+	connectionId: string;
+	connectionName: string;
+	database: string;
+	sql: string;
+	durationMs: number;
+	rowCount: number;
+	status: 'ok' | 'error' | 'aborted';
+	error?: string;
+	inTransaction?: boolean;
+	source: 'table' | 'console' | 'ddl' | 'transaction';
+}
+
+export interface DbExplorerRowRecord {
+	__rowKey: string;
+	__isNew?: boolean;
+	__deleted?: boolean;
+	[column: string]: unknown;
+}
+
+export interface DbExplorerCellChange {
+	rowKey: string;
+	column: string;
+	oldValue: unknown;
+	newValue: unknown;
+}
+
+export interface DbExplorerGridResult {
+	columns: DbExplorerColumn[];
+	rows: DbExplorerRowRecord[];
+	totalRows: number;
+	page: number;
+	pageSize: number;
+	totalPages: number;
+	durationMs: number;
+	generatedSql: string;
+	editable: boolean;
+	readOnlyReason?: string;
+	primaryKeyColumns: string[];
+	grouped?: boolean;
+	error?: string;
+}
+
+export type DbExplorerTabKind = 'table' | 'view' | 'custom_from' | 'console';
+
+export type DbExplorerSchemaSubTab = 'columns' | 'indexes' | 'constraints' | 'properties';
+
+export interface DbExplorerSchemaModalState {
+	open: boolean;
+	connectionId: string;
+	database: string;
+	objectName: string;
+	isNew: boolean;
+	draft: DbExplorerTable;
+	original?: DbExplorerTable;
+	subTab: DbExplorerSchemaSubTab;
+	error?: string | null;
+}
+
+export interface DbExplorerCopyScript {
+	id: string;
+	filename: string;
+	name: string;
+	content: string;
+	updatedAt: string;
+}
+
+export interface DbExplorerTab {
+	id: string;
+	kind: DbExplorerTabKind;
+	title: string;
+	connectionId: string;
+	database: string;
+	objectName: string;
+	customFromId?: string;
+	// Table/View/CustomFrom query controls
+	whereClause: string;
+	orderByClause: string;
+	page: number;
+	pageSize: number;
+	// Data state
+	loading: boolean;
+	result: DbExplorerGridResult | null;
+	error: string | null;
+	// Grid UX state
+	columnOrder: string[];
+	columnWidths: Record<string, number>;
+	selectedCell: { rowKey: string; column: string } | null;
+	selectedRowKeys: string[];
+	selectedColumns: string[];
+	// Pending edits (for table tabs)
+	cellEdits: Record<string, Record<string, { oldValue: unknown; newValue: unknown }>>;
+	insertedRows: DbExplorerRowRecord[];
+	deletedRowKeys: string[];
+	// Transaction state per tab
+	autoCommit: boolean;
+	inTransaction: boolean;
+	txStatementsCount: number;
+	txSessionId?: string | null;
+	// SQL Console state
+	sql: string;
+	lastExecutedSql?: string;
+	consoleSavedQueryId?: string;
+	consoleResultTab: 'results' | 'sql' | 'messages';
+	consoleMessages: Array<{ level: 'info' | 'warn' | 'error'; text: string; time: string }>;
+	consoleAffectedRows: number | null;
+}
+
+export interface DbExplorerBootstrapPayload {
+	workspaces: DbExplorerWorkspace[];
+	connections: DbExplorerConnection[];
+	customFroms: DbExplorerCustomFrom[];
+	savedQueries: DbExplorerSavedQuery[];
+	copyScripts?: DbExplorerCopyScript[];
+	history: DbExplorerQueryHistoryEntry[];
+}

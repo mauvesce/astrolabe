@@ -1,0 +1,512 @@
+<script lang="ts">
+	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
+	import type { HttpMethod } from '$lib/types/workspace';
+	import { buildCurlCommand } from '$lib/utils/curl';
+	import CredentialPicker from './CredentialPicker.svelte';
+	import PhIcon from './PhIcon.svelte';
+	import ResponseViewer from './ResponseViewer.svelte';
+	import {
+		Button,
+		CodeMirror,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Sheet,
+		Sidebar,
+		SidebarItem,
+		Tabs,
+		Toolbar,
+		type SelectOption,
+		type TabItem
+	} from './ui';
+
+	interface Props {
+		store: WorkspaceStore;
+	}
+
+	let { store }: Props = $props();
+
+	let api = $derived(store.activeApi);
+	let ep = $derived(store.activeEndpoint);
+	let creds = $derived(store.apiCreds);
+	let selectedCred = $derived(creds.find((c) => c.id === store.activeCredId));
+
+	let viaConn = $derived(
+		selectedCred?.via ? store.data.connections.find((c) => c.id === selectedCred.via) : undefined
+	);
+
+	let activeSubTab = $derived(ep?.method === 'GET' && store.rtab === 'body' ? 'params' : store.rtab);
+	let subTabItems = $derived.by((): TabItem[] => {
+		if (!ep || !api) return [];
+		const items: TabItem[] = [
+			{ id: 'params', label: 'Parameters', count: ep.params.length },
+			{ id: 'headers', label: 'Headers', count: (ep.headers?.length ?? 0) + (api.headers?.length ?? 0) }
+		];
+		if (ep.method !== 'GET') {
+			items.push({ id: 'body', label: 'Body' });
+		}
+		return items;
+	});
+
+	let endpointFilter = $state<string>('');
+	let filteredEndpoints = $derived.by(() => {
+		const list = api?.endpoints ?? [];
+		const indexed = list.map((item, idx) => ({ item, idx }));
+		const q = endpointFilter.trim().toLowerCase();
+		if (!q) return indexed;
+		return indexed.filter(
+			({ item }) =>
+				item.name.toLowerCase().includes(q) ||
+				item.path.toLowerCase().includes(q) ||
+				item.method.toLowerCase().includes(q)
+		);
+	});
+
+	const methodColorClass: Record<HttpMethod, string> = {
+		GET: 'text-method-get',
+		POST: 'text-method-post',
+		PUT: 'text-method-put',
+		PATCH: 'text-method-put',
+		DELETE: 'text-method-delete',
+		SOAP: 'text-method-soap'
+	};
+
+	const methodOptions: SelectOption[] = (
+		['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'SOAP'] as HttpMethod[]
+	).map((m) => ({ value: m, label: m, mono: true }));
+
+	type UrlSegment = { text: string; unresolved: boolean };
+
+	let urlSegments = $derived.by((): UrlSegment[] => {
+		if (!api || !ep) return [];
+		const vals = store.resolvedCredValues(selectedCred, store.activeCredTag || undefined);
+		const pv = (k: string) => ep.params.find((x) => x.key === k)?.value || `{${k}}`;
+		const qs = ep.params
+			.filter((x) => x.key && !ep.path.includes(`{${x.key}}`))
+			.map((x) => `${x.key}=${x.value}`)
+			.join('&');
+
+		const rawUrl =
+			api.base.replace(/\{(\w+)\}/g, (m, k) => vals[k] || m) +
+			ep.path.replace(/\{(\w+)\}/g, (m, k) => pv(k)) +
+			(ep.method === 'GET' && qs ? `?${qs}` : '');
+
+		const parts: UrlSegment[] = [];
+		const regex = /\{(\w+)\}/g;
+		let lastIndex = 0;
+		let match: RegExpExecArray | null;
+		while ((match = regex.exec(rawUrl)) !== null) {
+			if (match.index > lastIndex) {
+				parts.push({ text: rawUrl.slice(lastIndex, match.index), unresolved: false });
+			}
+			parts.push({ text: match[0], unresolved: true });
+			lastIndex = regex.lastIndex;
+		}
+		if (lastIndex < rawUrl.length) {
+			parts.push({ text: rawUrl.slice(lastIndex), unresolved: false });
+		}
+		return parts;
+	});
+
+	function selectEndpoint(index: number) {
+		store.epIndex = index;
+		store.response = null;
+		store.filter = '';
+	}
+
+	function addEndpoint() {
+		if (!api) return;
+		api.endpoints.push({
+			id: `ep_${uid()}`,
+			method: api.protocol === 'soap' ? 'SOAP' : 'GET',
+			path: '/new-endpoint',
+			name: 'New endpoint',
+			params: []
+		});
+		store.epIndex = api.endpoints.length - 1;
+		store.response = null;
+		void store.persistActiveApi();
+	}
+
+	function addParameter() {
+		if (!ep) return;
+		ep.params.push({ key: '', value: '' });
+		store.debouncePersist(() => store.persistActiveApi());
+	}
+
+	function removeParameter(idx: number) {
+		if (!ep) return;
+		ep.params.splice(idx, 1);
+		void store.persistActiveApi();
+	}
+
+	function addEndpointHeader() {
+		if (!ep) return;
+		if (!ep.headers) ep.headers = [];
+		ep.headers.push({ key: '', value: '' });
+		store.debouncePersist(() => store.persistActiveApi());
+	}
+
+	function removeEndpointHeader(idx: number) {
+		if (!ep?.headers) return;
+		ep.headers.splice(idx, 1);
+		void store.persistActiveApi();
+	}
+
+	function addApiHeader() {
+		if (!api) return;
+		if (!api.headers) api.headers = [];
+		api.headers.push({ key: '', value: '' });
+		store.debouncePersist(() => store.persistActiveApi());
+	}
+
+	function removeApiHeader(idx: number) {
+		if (!api?.headers) return;
+		api.headers.splice(idx, 1);
+		void store.persistActiveApi();
+	}
+
+	let copiedCurl = $state<boolean>(false);
+
+	async function copyCurl() {
+		if (!api || !ep) return;
+		const credValues = store.resolvedCredValues(selectedCred, store.activeCredTag || undefined);
+		const cmd = buildCurlCommand({
+			api,
+			endpoint: ep,
+			credential: selectedCred,
+			credValues,
+			params: ep.params,
+			headers: ep.headers,
+			body: ep.body
+		});
+		try {
+			await navigator.clipboard?.writeText(cmd);
+			copiedCurl = true;
+			setTimeout(() => {
+				copiedCurl = false;
+			}, 1400);
+		} catch {
+			// clipboard unavailable
+		}
+	}
+</script>
+
+<main
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.explorer
+		? 'lg:grid-cols-explorer-collapsed'
+		: 'lg:grid-cols-explorer'}"
+>
+	<!-- Endpoints sidebar -->
+	<Sidebar
+		collapsed={store.sidebarCollapsed.explorer}
+		onToggleCollapse={() => store.toggleSidebar('explorer')}
+		expandLabel="Expand endpoints sidebar"
+		collapseLabel="Collapse sidebar"
+		title="Endpoints"
+		addLabel="Add endpoint"
+		onAdd={addEndpoint}
+		bind:search={endpointFilter}
+		searchPlaceholder="Search endpoints…"
+		searchAriaLabel="Search endpoints"
+	>
+		{#if api}
+			{#if filteredEndpoints.length === 0 && endpointFilter.trim()}
+				<EmptyState compact description="No matching endpoints." />
+			{:else}
+				{#each filteredEndpoints as { item, idx } (`${item.id || 'ep'}-${idx}`)}
+					<SidebarItem active={idx === store.epIndex} onclick={() => selectEndpoint(idx)}>
+						{#snippet leading()}
+							<span class="w-9 flex-none font-mono text-method font-semibold {methodColorClass[item.method] || 'text-ink-muted'}">
+								{item.method}
+							</span>
+						{/snippet}
+						<span class="block truncate">{item.name}</span>
+					</SidebarItem>
+				{/each}
+			{/if}
+		{/if}
+	</Sidebar>
+
+	<!-- Center Request Sheet -->
+	<Sheet>
+		{#if ep && api}
+			<Toolbar class="!p-2">
+				<div class="flex min-w-0 flex-1 items-center gap-2">
+					<Select
+						class="w-method-select flex-none font-semibold"
+						aria-label="Method"
+						options={methodOptions}
+						value={ep.method}
+						onChange={(val) => {
+							ep.method = val as HttpMethod;
+							void store.persistActiveApi();
+						}}
+					/>
+
+					<Input
+						mono
+						class="flex-1"
+						aria-label="Path"
+						autocomplete="off"
+						spellcheck={false}
+						value={ep.path}
+						oninput={(e: Event) => {
+							ep.path = (e.currentTarget as HTMLInputElement).value;
+							store.debouncePersist(() => store.persistActiveApi());
+						}}
+					/>
+
+					<Button
+						variant="ghost"
+						iconOnly
+						aria-label="Copy request as cURL"
+						tooltip={copiedCurl ? 'Copied cURL' : 'Copy as cURL'}
+						onclick={copyCurl}
+					>
+						<PhIcon name={copiedCurl ? 'check' : 'terminal'} />
+					</Button>
+
+					<Button
+						variant="primary"
+						tooltip="Ctrl or Cmd + Enter"
+						disabled={store.responseLoading}
+						onclick={() => store.sendRequest()}
+					>
+						<PhIcon name="play" size={15} />
+						<span>Send</span>
+					</Button>
+				</div>
+			</Toolbar>
+
+			<div class="mx-4 mb-1 break-all rounded-r1 bg-field px-2.5 py-1.5 font-mono text-xs text-ink-muted">
+				{#each urlSegments as seg, idx (idx)}
+					{#if seg.unresolved}
+						<span class="font-semibold text-method-put">{seg.text}</span>
+					{:else}
+						<span>{seg.text}</span>
+					{/if}
+				{/each}
+			</div>
+
+			<div class="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-1">
+				<Field
+					label="Credential"
+					hint={viaConn ? `through ${viaConn.name}` : undefined}
+					class="mb-3"
+				>
+					<CredentialPicker
+						{store}
+						credentialId={store.activeCredId}
+						credentialTag={store.activeCredTag}
+						adhocQueryId={store.adhocQueryId}
+						adhocQueryParams={store.data.queries.find((q) => q.id === store.adhocQueryId)?.cache}
+						adhocQueryTag={store.adhocQueryTag}
+						ariaLabel="Explorer credential"
+						onChange={(next) => {
+							store.activeCredId = next.credentialId;
+							store.activeCredTag = next.credentialTag || '';
+							if (next.credentialId === 'q') {
+								store.adhocQueryId = next.adhocQueryId || store.adhocQueryId;
+								store.adhocQueryTag = next.adhocQueryTag || '';
+								const qObj = store.data.queries.find((q) => q.id === store.adhocQueryId);
+								if (qObj && next.adhocQueryParams) {
+									qObj.cache = { ...qObj.cache, ...next.adhocQueryParams };
+									void store.persistQuery(qObj);
+								}
+							} else {
+								store.adhocQueryTag = '';
+							}
+						}}
+					/>
+				</Field>
+
+				<Tabs
+					class="mb-3 mt-4"
+					items={subTabItems}
+					value={activeSubTab}
+					onChange={(id) => (store.rtab = id as typeof store.rtab)}
+				/>
+
+				{#if activeSubTab === 'params'}
+					<div class="panel-enter">
+						{#each ep.params as param, idx (idx)}
+							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
+								<Input
+									mono
+									aria-label="Name"
+									placeholder="name"
+									autocomplete="off"
+									spellcheck={false}
+									value={param.key}
+									oninput={(e: Event) => {
+										param.key = (e.currentTarget as HTMLInputElement).value;
+										store.debouncePersist(() => store.persistActiveApi());
+									}}
+								/>
+								<Input
+									mono
+									aria-label="Value"
+									placeholder="value"
+									autocomplete="off"
+									spellcheck={false}
+									value={param.value}
+									oninput={(e: Event) => {
+										param.value = (e.currentTarget as HTMLInputElement).value;
+										store.debouncePersist(() => store.persistActiveApi());
+									}}
+								/>
+								<Button
+									variant="ghost"
+									iconOnly
+									class="row-action"
+									aria-label="Remove parameter"
+									tooltip="Remove parameter"
+									onclick={() => removeParameter(idx)}
+								>
+									<PhIcon name="x" />
+								</Button>
+							</div>
+						{/each}
+						<Button variant="ghost" onclick={addParameter}>
+							<PhIcon name="plus" />
+							<span>Add parameter</span>
+						</Button>
+					</div>
+				{:else if activeSubTab === 'headers'}
+					<div class="panel-enter">
+						<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
+							<span>Request headers</span>
+							<em class="font-mono text-xs not-italic opacity-90">overrides API headers</em>
+						</div>
+						{#each ep.headers ?? [] as header, idx (idx)}
+							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
+								<Input
+									mono
+									aria-label="Request header name"
+									placeholder="Header-Name"
+									autocomplete="off"
+									spellcheck={false}
+									value={header.key}
+									oninput={(e: Event) => {
+										header.key = (e.currentTarget as HTMLInputElement).value;
+										store.debouncePersist(() => store.persistActiveApi());
+									}}
+								/>
+								<Input
+									mono
+									aria-label="Request header value"
+									placeholder="value or {'{cred}'}"
+									autocomplete="off"
+									spellcheck={false}
+									value={header.value}
+									oninput={(e: Event) => {
+										header.value = (e.currentTarget as HTMLInputElement).value;
+										store.debouncePersist(() => store.persistActiveApi());
+									}}
+								/>
+								<Button
+									variant="ghost"
+									iconOnly
+									class="row-action"
+									aria-label="Remove request header"
+									tooltip="Remove header"
+									onclick={() => removeEndpointHeader(idx)}
+								>
+									<PhIcon name="x" />
+								</Button>
+							</div>
+						{/each}
+						<Button variant="ghost" onclick={addEndpointHeader}>
+							<PhIcon name="plus" />
+							<span>Add header</span>
+						</Button>
+
+						<div class="mt-5 pt-4 shadow-inset-top">
+							<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
+								<span>API headers (all endpoints)</span>
+								<em class="font-mono text-xs not-italic opacity-90">applied across {api.name}</em>
+							</div>
+							{#each api.headers ?? [] as apiHeader, idx (idx)}
+								<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
+									<Input
+										mono
+										aria-label="API header name"
+										placeholder="Header-Name"
+										autocomplete="off"
+										spellcheck={false}
+										value={apiHeader.key}
+										oninput={(e: Event) => {
+											apiHeader.key = (e.currentTarget as HTMLInputElement).value;
+											store.debouncePersist(() => store.persistActiveApi());
+										}}
+									/>
+									<Input
+										mono
+										aria-label="API header value"
+										placeholder="value or {'{cred}'}"
+										autocomplete="off"
+										spellcheck={false}
+										value={apiHeader.value}
+										oninput={(e: Event) => {
+											apiHeader.value = (e.currentTarget as HTMLInputElement).value;
+											store.debouncePersist(() => store.persistActiveApi());
+										}}
+									/>
+									<Button
+										variant="ghost"
+										iconOnly
+										class="row-action"
+										aria-label="Remove API header"
+										tooltip="Remove API header"
+										onclick={() => removeApiHeader(idx)}
+									>
+										<PhIcon name="x" />
+									</Button>
+								</div>
+							{/each}
+							<Button variant="ghost" onclick={addApiHeader}>
+								<PhIcon name="plus" />
+								<span>Add API header</span>
+							</Button>
+						</div>
+					</div>
+				{:else}
+					<div class="panel-enter">
+						<CodeMirror
+							language={api.protocol === 'soap' ? 'xml' : 'auto'}
+							surface="field"
+							lineWrapping
+							class="min-h-56 max-h-96"
+							ariaLabel="Body"
+							value={ep.body || ''}
+							onChange={(val) => {
+								ep.body = val;
+								store.debouncePersist(() => store.persistActiveApi());
+							}}
+							onModEnter={() => {
+								if (!store.responseLoading) {
+									void store.sendRequest();
+								}
+							}}
+						/>
+					</div>
+				{/if}
+			</div>
+		{:else}
+			<EmptyState description="No endpoint selected." />
+		{/if}
+	</Sheet>
+
+	<!-- Right Response Sheet -->
+	<ResponseViewer
+		response={store.response}
+		loading={store.responseLoading}
+		filter={store.filter}
+		rawView={store.rawView}
+		onFilterChange={(v) => (store.filter = v)}
+		onRawToggle={(v) => (store.rawView = v)}
+		onOpenImport={() => (store.modal = 'import')}
+	/>
+</main>

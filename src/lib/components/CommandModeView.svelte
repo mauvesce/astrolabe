@@ -1,0 +1,355 @@
+<script lang="ts">
+	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
+	import type { CommandScript, ResponsePayload } from '$lib/types/workspace';
+	import PhIcon from './PhIcon.svelte';
+	import ResponseViewer from './ResponseViewer.svelte';
+	import {
+		Button,
+		CodeMirror,
+		EmptyState,
+		Input,
+		ProgressBar,
+		Sheet,
+		Sidebar,
+		SidebarItem,
+		StatusNotice,
+		Toolbar
+	} from './ui';
+
+	interface Props {
+		store: WorkspaceStore;
+	}
+
+	let { store }: Props = $props();
+
+	let script = $derived(store.activeScript);
+	let scriptFilter = $state<string>('');
+	let filteredCommands = $derived.by(() => {
+		const q = scriptFilter.trim().toLowerCase();
+		if (!q) return store.data.commands;
+		return store.data.commands.filter(
+			(item) => item.filename.toLowerCase().includes(q) || item.name.toLowerCase().includes(q)
+		);
+	});
+	let filteredHelpers = $derived.by(() => {
+		const q = scriptFilter.trim().toLowerCase();
+		if (!q) return store.data.sharedHelpers;
+		return store.data.sharedHelpers.filter(
+			(item) => item.filename.toLowerCase().includes(q) || item.name.toLowerCase().includes(q)
+		);
+	});
+	let showContextRef = $state<boolean>(false);
+	let resultFilter = $state<string>('');
+	let resultRaw = $state<boolean>(false);
+
+	let resultPayload = $derived.by((): ResponsePayload | null => {
+		const res = store.commandResult;
+		if (!res) return null;
+		return {
+			status: res.ok ? 200 : 500,
+			ms: res.durationMs,
+			format: 'json',
+			rawText: JSON.stringify(res.result, null, 2),
+			data: res.result,
+			error: res.error
+		};
+	});
+
+	let visibleLogs = $derived(store.commandResult?.logs ?? store.commandLiveLogs);
+	let showOutputSheet = $derived(
+		store.commandRunning ||
+			store.commandProgressBars.length > 0 ||
+			visibleLogs.length > 0 ||
+			store.commandResult !== null
+	);
+
+	function selectScript(item: CommandScript) {
+		store.activeScriptKind = item.kind;
+		store.activeScriptFilename = item.filename;
+		if (!store.commandRunning) {
+			store.clearCommandOutput();
+		}
+	}
+
+	function createScript(kind: 'command' | 'shared') {
+		const slug = `${kind === 'shared' ? 'helper' : 'command'}-${uid()}`;
+		const filename = `${slug}.mjs`;
+		const template =
+			kind === 'shared'
+				? `export function helperName(value) {\n  return value;\n}\n`
+				: `export default async function run(ctx) {\n  ctx.log('Running ${filename}');\n  return { ok: true, args: ctx.args };\n}\n`;
+
+		const next: CommandScript = {
+			name: slug,
+			filename,
+			kind,
+			code: template
+		};
+		if (kind === 'shared') {
+			store.data.sharedHelpers.push(next);
+		} else {
+			store.data.commands.push(next);
+		}
+		store.activeScriptKind = kind;
+		store.activeScriptFilename = filename;
+		void store.persistScript(next);
+	}
+</script>
+
+<main
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.command
+		? 'lg:grid-cols-split-collapsed'
+		: 'lg:grid-cols-split'}"
+>
+	<!-- Commands & Shared Helpers Sidebar -->
+	<Sidebar
+		collapsed={store.sidebarCollapsed.command}
+		onToggleCollapse={() => store.toggleSidebar('command')}
+		expandLabel="Expand commands sidebar"
+		collapseLabel="Collapse sidebar"
+		title="Commands"
+		addLabel="New command"
+		onAdd={() => createScript('command')}
+		bind:search={scriptFilter}
+		searchPlaceholder="Search scripts…"
+		searchAriaLabel="Search commands and shared helpers"
+	>
+		{#if filteredCommands.length === 0 && scriptFilter.trim()}
+			<EmptyState compact description="No matching commands." />
+		{:else}
+			{#each filteredCommands as item (item.filename)}
+				<SidebarItem
+					active={store.activeScriptKind === 'command' && item.filename === store.activeScriptFilename}
+					onclick={() => selectScript(item)}
+				>
+					{#snippet leading()}
+						<PhIcon name="file-code" size={15} class="flex-none text-ink-muted" />
+					{/snippet}
+					<span class="block truncate font-mono text-xs">{item.filename}</span>
+				</SidebarItem>
+			{/each}
+		{/if}
+
+		<div class="mt-4 flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-1 text-xs font-semibold text-ink-muted">
+			<span>Shared helpers</span>
+			<Button
+				variant="ghost"
+				iconOnly
+				aria-label="New shared helper"
+				tooltip="New shared helper"
+				onclick={() => createScript('shared')}
+			>
+				<PhIcon name="plus" />
+			</Button>
+		</div>
+
+		{#if filteredHelpers.length === 0 && scriptFilter.trim()}
+			<EmptyState compact description="No matching helpers." />
+		{:else}
+			{#each filteredHelpers as item (item.filename)}
+				<SidebarItem
+					active={store.activeScriptKind === 'shared' && item.filename === store.activeScriptFilename}
+					onclick={() => selectScript(item)}
+				>
+					{#snippet leading()}
+						<PhIcon name="code" size={15} class="flex-none text-ink-muted" />
+					{/snippet}
+					<span class="block truncate font-mono text-xs">{item.filename}</span>
+				</SidebarItem>
+			{/each}
+		{/if}
+	</Sidebar>
+
+	<!-- Command Workspace -->
+	{#if script}
+		<div class="grid min-h-0 min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+			<!-- Editor Sheet -->
+			<Sheet>
+				<Toolbar borderBottom class="!justify-start !p-2 !pl-4">
+					<span class="font-mono text-xs text-ink-muted">
+						{script.kind === 'shared' ? 'shared' : 'commands'}/
+					</span>
+					<Input
+						variant="title"
+						mono
+						class="-ml-1.5 h-8 flex-1 text-sm font-semibold"
+						aria-label="Script filename"
+						value={script.filename}
+						oninput={(e: Event) => {
+							script.filename = (e.currentTarget as HTMLInputElement).value;
+							script.name = script.filename.replace(/\.mjs$/, '');
+							store.activeScriptFilename = script.filename;
+							store.debouncePersist(() => store.persistScript(script));
+						}}
+					/>
+
+					<Button variant="ghost" iconOnly={true} active={showContextRef} onclick={() => (showContextRef = !showContextRef)}>
+						<PhIcon name="question-mark" />
+					</Button>
+
+					{#if script.kind === 'command'}
+						{#if store.commandRunning}
+							<Button danger onclick={() => store.stopCommand()}>
+								<PhIcon name="stop" size={14} />
+								<span>Stop</span>
+							</Button>
+						{/if}
+						<Button
+							variant="primary"
+							disabled={store.commandRunning}
+							onclick={() => store.runCommand()}
+						>
+							<PhIcon name="play" size={15} />
+							<span>{store.commandRunning ? 'Running…' : 'Run'}</span>
+						</Button>
+					{/if}
+
+					<Button
+						variant="ghost"
+						iconOnly
+						danger
+						aria-label="Delete script"
+						tooltip="Delete script"
+						onclick={() => store.deleteScript(script)}
+					>
+						<PhIcon name="trash" />
+					</Button>
+				</Toolbar>
+
+				{#if showContextRef}
+					<div class="bg-field px-4 py-3 text-xs shadow-inset-line">
+						<div class="mb-1.5 font-semibold text-ink">Available runtime context (<code class="font-mono">ctx</code>)</div>
+						<div class="grid grid-cols-1 gap-1 font-mono text-ink-muted md:grid-cols-2">
+							<div>ctx.db(connId).query(sql, params)</div>
+							<div>ctx.ssh(connId).exec(cmd)</div>
+							<div>ctx.api(slug, credId?).call(ep, inputs)</div>
+							<div>ctx.import.run(&#123; connectionId, table, rows | content &#125;)</div>
+							<div>ctx.import.runPreset(preset, &#123; rows | content &#125;)</div>
+							<div>ctx.shared.* (from workspace shared/)</div>
+							<div>ctx.args (parsed JSON below)</div>
+							<div>ctx.log(...args)</div>
+							<div>const p = ctx.progress(label, &#123; total?, detail? &#125;)</div>
+							<div>p.update(n, detail?) · p.increment(n?) · p.complete() · p.fail() · p.remove()</div>
+							<div>ctx.signal (AbortSignal from Stop button)</div>
+						</div>
+					</div>
+				{/if}
+
+				<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+					<CodeMirror
+						language="javascript"
+						surface="transparent"
+						class="min-h-0 flex-1"
+						ariaLabel="Script source"
+						value={script.code}
+						onChange={(val) => {
+							script.code = val;
+							store.debouncePersist(() => store.persistScript(script));
+						}}
+						onModEnter={() => {
+							if (script.kind === 'command' && !store.commandRunning) {
+								void store.runCommand();
+							}
+						}}
+					/>
+
+					{#if script.kind === 'command'}
+						<div class="flex shrink-0 flex-col shadow-inset-top">
+							<div class="flex items-center justify-between bg-field px-3 py-1.5 text-xs font-medium text-ink-muted shadow-inset-line">
+								<span>Arguments JSON (<code class="font-mono">ctx.args</code>)</span>
+							</div>
+							<CodeMirror
+								language="json"
+								surface="transparent"
+								compact
+								lineNumbers={false}
+								class="h-28"
+								ariaLabel="Command arguments JSON"
+								bind:value={store.commandArgsJson}
+								onModEnter={() => {
+									if (!store.commandRunning) {
+										void store.runCommand();
+									}
+								}}
+							/>
+						</div>
+					{/if}
+				</div>
+			</Sheet>
+
+			<!-- Output, Progress & Logs Sheet -->
+			<div class="flex min-h-0 min-w-0 flex-col gap-2">
+				{#if showOutputSheet}
+					<Sheet minHeight={false} class="flex-none p-3">
+						<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
+							<div class="flex items-center gap-1.5">
+								{#if store.commandRunning}
+									<PhIcon name="arrows-clockwise" size={13} class="animate-spin text-acc" />
+									<span>Running command…</span>
+								{:else}
+							<span>Console output</span>
+								{/if}
+							</div>
+							{#if store.commandResult}
+							<span class="font-mono tabular-nums">{store.commandResult.durationMs} ms</span>
+							{/if}
+						</div>
+
+						{#if store.commandProgressBars.length > 0}
+							<div class="mb-2.5 max-h-48 space-y-2.5 overflow-auto rounded-r1 bg-field px-3 py-2.5">
+								{#each store.commandProgressBars as bar (bar.id)}
+									<ProgressBar
+										label={bar.label}
+										detail={bar.detail}
+										current={bar.current}
+										total={bar.total}
+										status={bar.status}
+										compact
+									/>
+								{/each}
+							</div>
+						{/if}
+
+						{#if store.commandResult?.error}
+							<StatusNotice tone="error" compact class="mb-2">
+								{store.commandResult.error}
+							</StatusNotice>
+						{/if}
+
+						{#if visibleLogs.length > 0}
+							<div class="max-h-40 overflow-auto rounded-r1 bg-field px-3 py-2 font-mono text-xs leading-relaxed">
+								{#each visibleLogs as entry, idx (idx)}
+									<div class={entry.level === 'error' ? 'text-danger' : entry.level === 'warn' ? 'text-method-put' : 'text-ink'}>
+										<span class="text-ink-muted">[{entry.level}]</span> {entry.message}
+									</div>
+								{/each}
+							</div>
+						{:else if !store.commandRunning && store.commandProgressBars.length === 0}
+							<div class="text-xs text-ink-muted">No console logs emitted.</div>
+						{/if}
+					</Sheet>
+				{/if}
+
+				<div class="flex min-h-0 flex-1 flex-col">
+					<ResponseViewer
+						response={resultPayload}
+						loading={store.commandRunning}
+						filter={resultFilter}
+						rawView={resultRaw}
+						showImport={false}
+						onFilterChange={(v) => (resultFilter = v)}
+						onRawToggle={(v) => (resultRaw = v)}
+					/>
+				</div>
+			</div>
+		</div>
+	{:else}
+		<Sheet class="grid place-items-center p-8 text-center text-ink-muted">
+			<EmptyState>
+				<div>
+					No scripts in <code class="font-mono">commands/</code> yet.
+				</div>
+			</EmptyState>
+		</Sheet>
+	{/if}
+</main>

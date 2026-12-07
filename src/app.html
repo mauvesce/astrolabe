@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>API Bench</title>
+		<meta
+			name="description"
+			content="Internal API testing, scenario orchestration, database, and script execution workbench."
+		/>
+		<meta property="og:title" content="Astrolabe" />
+		<meta
+			property="og:description"
+			content="Internal API testing, scenario orchestration, database, and script execution workbench."
+		/>
+		<meta property="og:type" content="website" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+		<!-- UI & Code Fonts (to swap fonts, update this URL and --font-sans / --font-mono in src/app.css) -->
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+		/>
+		<link
+			rel="icon"
+			href="%sveltekit.assets%/favicon.ico"
+			media="(prefers-color-scheme: light)"
+		/>
+		<link
+			rel="icon"
+			href="%sveltekit.assets%/favicon_dark.ico"
+			media="(prefers-color-scheme: dark)"
+		/>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

@@ -1,0 +1,887 @@
+<script lang="ts">
+	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
+	import type {
+		DbExplorerColumn,
+		DbExplorerConstraint,
+		DbExplorerConstraintKind,
+		DbExplorerFkMapping,
+		DbExplorerIndex,
+		DbExplorerIndexColumn,
+		DbExplorerIndexType,
+		DbExplorerSchemaModalState,
+		DbExplorerSchemaSubTab
+	} from '$lib/types/db-explorer';
+	import {
+		generateAlterTableDdl,
+		generateTableDdl
+	} from '$lib/utils/db-explorer-engine';
+	import PhIcon from '../PhIcon.svelte';
+	import {
+		Button,
+		Checkbox,
+		CodeMirror,
+		Field,
+		Input,
+		Select,
+		StatusNotice,
+		Tabs,
+		Toolbar,
+		type SelectOption,
+		type TabItem
+	} from '../ui';
+	import SchemaColumnPicker, { type SchemaColumnSpec } from './SchemaColumnPicker.svelte';
+	import SchemaFkMappingEditor from './SchemaFkMappingEditor.svelte';
+
+	interface Props {
+		explorer: DbExplorerStore;
+		modal: DbExplorerSchemaModalState;
+	}
+
+	let { explorer, modal }: Props = $props();
+
+	let conn = $derived(explorer.getConnection(modal.connectionId));
+	let engine = $derived(conn?.engine ?? 'postgres');
+	let draft = $derived(modal.draft);
+	let activeSubTab = $derived(modal.subTab);
+
+	const pgTypeOptions: SelectOption[] = [
+		'bigint', 'integer', 'smallint', 'varchar', 'text', 'char', 'numeric', 'boolean',
+		'date', 'timestamptz', 'timestamp', 'uuid', 'jsonb', 'json', 'xml', 'bytea'
+	].map((t) => ({ value: t, label: t, mono: true }));
+
+	const mysqlTypeOptions: SelectOption[] = [
+		'bigint', 'int', 'smallint', 'tinyint', 'varchar', 'text', 'char', 'decimal',
+		'double', 'boolean', 'date', 'datetime', 'timestamp', 'json', 'blob'
+	].map((t) => ({ value: t, label: t, mono: true }));
+
+	let typeOptions = $derived(engine === 'mysql' ? mysqlTypeOptions : pgTypeOptions);
+
+	const indexTypeOptions: SelectOption[] = (
+		['BTREE', 'HASH', 'GIN', 'GIST', 'FULLTEXT'] as DbExplorerIndexType[]
+	).map((t) => ({ value: t, label: t, mono: true }));
+
+	const constraintKindOptions: SelectOption[] = (
+		['FOREIGN KEY', 'UNIQUE', 'CHECK'] as DbExplorerConstraintKind[]
+	).map((k) => ({ value: k, label: k, mono: true }));
+
+	const fkActionOptions: SelectOption[] = (
+		['RESTRICT', 'CASCADE', 'SET NULL', 'NO ACTION'] as const
+	).map((a) => ({ value: a, label: a, mono: true }));
+
+	let tableColumnNames = $derived(draft.columns.map((c) => c.name).filter(Boolean));
+	let visibleConstraints = $derived(draft.constraints.filter((c) => c.kind !== 'PRIMARY KEY'));
+
+	let preview = $derived.by(() => {
+		if (modal.isNew || !modal.original) {
+			return {
+				sql: generateTableDdl(draft, engine, modal.database),
+				hasDestructive: false
+			};
+		}
+		return generateAlterTableDdl(modal.original, draft, engine, modal.database);
+	});
+
+	let hasChanges = $derived(
+		Boolean(
+			modal.isNew ||
+				(modal.original &&
+					JSON.stringify($state.snapshot(draft)) !== JSON.stringify($state.snapshot(modal.original)))
+		)
+	);
+
+	let hasDestructive = $derived(
+		preview.hasDestructive || /\bDROP\s+(COLUMN|INDEX|CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY)\b/i.test(preview.sql)
+	);
+
+	let subTabs = $derived<TabItem[]>([
+		{ id: 'columns', label: 'Columns', count: draft.columns.length },
+		{ id: 'indexes', label: 'Indexes', count: draft.indexes.length },
+		{ id: 'constraints', label: 'Constraints', count: visibleConstraints.length },
+		{ id: 'properties', label: 'Properties' }
+	]);
+
+	function getIndexSpecs(idxObj: DbExplorerIndex): DbExplorerIndexColumn[] {
+		if (idxObj.columnSpecs !== undefined) {
+			return idxObj.columnSpecs;
+		}
+		return idxObj.columns.map((name) => ({ name, order: 'NONE' }));
+	}
+
+	function syncColumnsPkFromIndex(pkColumns: string[]) {
+		const pkSet = new Set(pkColumns.filter(Boolean));
+		for (const c of draft.columns) {
+			c.primaryKey = pkSet.has(c.name);
+			if (c.primaryKey) c.nullable = false;
+		}
+	}
+
+	function renameDemotedPrimaryIndex(idxObj: DbExplorerIndex) {
+		if (idxObj.name.toUpperCase() === 'PRIMARY') {
+			const colPart =
+				getIndexSpecs(idxObj)
+					.map((s) => s.name)
+					.filter(Boolean)
+					.join('_') || '1';
+			idxObj.name = `idx_${draft.name || 'table'}_${colPart}`;
+		}
+	}
+
+	function syncPrimaryIndexFromColumns() {
+		const pkCols = draft.columns.filter((c) => c.primaryKey).map((c) => c.name);
+		const existingPkIdx = draft.indexes.find((i) => i.isPrimary);
+		if (pkCols.length === 0) {
+			if (existingPkIdx) {
+				existingPkIdx.isPrimary = false;
+				renameDemotedPrimaryIndex(existingPkIdx);
+			}
+			return;
+		}
+		const specs: DbExplorerIndexColumn[] = pkCols.map((name) => ({ name, order: 'NONE' }));
+		if (existingPkIdx) {
+			existingPkIdx.columns = pkCols;
+			existingPkIdx.columnSpecs = specs;
+			existingPkIdx.unique = true;
+		} else {
+			draft.indexes.unshift({
+				id: `idx_${Math.random().toString(36).slice(2, 8)}`,
+				name: engine === 'mysql' ? 'PRIMARY' : `${draft.name || 'table'}_pkey`,
+				type: 'BTREE',
+				unique: true,
+				isPrimary: true,
+				columns: pkCols,
+				columnSpecs: specs
+			});
+		}
+	}
+
+	function toggleIndexPrimary(idxObj: DbExplorerIndex) {
+		if (idxObj.isPrimary) {
+			idxObj.isPrimary = false;
+			renameDemotedPrimaryIndex(idxObj);
+			syncColumnsPkFromIndex([]);
+			return;
+		}
+		for (const other of draft.indexes) {
+			if (other.id !== idxObj.id && other.isPrimary) {
+				other.isPrimary = false;
+				renameDemotedPrimaryIndex(other);
+			}
+		}
+		idxObj.isPrimary = true;
+		idxObj.unique = true;
+		const validSpecs = getIndexSpecs(idxObj).filter((s) => Boolean(s.name?.trim()));
+		if (validSpecs.length === 0 && draft.columns[0]) {
+			const fallbackName = draft.columns[0].name;
+			idxObj.columns = [fallbackName];
+			idxObj.columnSpecs = [{ name: fallbackName, order: 'NONE' }];
+		}
+		syncColumnsPkFromIndex(
+			getIndexSpecs(idxObj)
+				.map((s) => s.name)
+				.filter(Boolean)
+		);
+	}
+
+	function updateIndexColumns(idxObj: DbExplorerIndex, nextSpecs: SchemaColumnSpec[]) {
+		const normalized: DbExplorerIndexColumn[] = nextSpecs.map((s) => ({
+			name: s.name,
+			order: s.order ?? 'NONE'
+		}));
+		idxObj.columnSpecs = normalized;
+		idxObj.columns = normalized.map((s) => s.name).filter(Boolean);
+		if (idxObj.isPrimary) {
+			syncColumnsPkFromIndex(idxObj.columns);
+		}
+	}
+
+	function removeIndex(indexId: string) {
+		const target = draft.indexes.find((i) => i.id === indexId);
+		draft.indexes = draft.indexes.filter((i) => i.id !== indexId);
+		if (target?.isPrimary) {
+			syncColumnsPkFromIndex([]);
+		}
+	}
+
+	function addColumn() {
+		const nextCol: DbExplorerColumn = {
+			id: `col_${Math.random().toString(36).slice(2, 8)}`,
+			name: `column_${draft.columns.length + 1}`,
+			type: 'varchar',
+			length: '255',
+			nullable: true,
+			primaryKey: false,
+			autoIncrement: false,
+			defaultValue: null,
+			comment: ''
+		};
+		draft.columns.push(nextCol);
+	}
+
+	function removeColumn(idx: number) {
+		const removed = draft.columns[idx];
+		draft.columns.splice(idx, 1);
+		if (removed?.primaryKey) {
+			syncPrimaryIndexFromColumns();
+		}
+	}
+
+	function moveColumn(idx: number, delta: -1 | 1) {
+		const target = idx + delta;
+		if (target < 0 || target >= draft.columns.length) return;
+		const [item] = draft.columns.splice(idx, 1);
+		draft.columns.splice(target, 0, item);
+	}
+
+	function addIndex() {
+		const firstCol = draft.columns[0]?.name || 'id';
+		const nextIdx: DbExplorerIndex = {
+			id: `idx_${Math.random().toString(36).slice(2, 8)}`,
+			name: `idx_${draft.name}_${draft.indexes.length + 1}`,
+			type: 'BTREE',
+			unique: false,
+			isPrimary: false,
+			columns: [firstCol],
+			columnSpecs: [{ name: firstCol, order: 'NONE' }]
+		};
+		draft.indexes.push(nextIdx);
+	}
+
+	function createDefaultFkMappings(con?: DbExplorerConstraint): DbExplorerFkMapping[] {
+		const firstCol = con?.columns[0] || draft.columns[0]?.name || '';
+		const currentDbObj = conn?.databases.find((d) => d.name === modal.database);
+		const fallbackTable =
+			con?.refTable ||
+			currentDbObj?.tables.find((t) => t.name !== draft.name)?.name ||
+			currentDbObj?.tables[0]?.name ||
+			'';
+		const refTblObj = currentDbObj?.tables.find((t) => t.name === fallbackTable);
+		const fallbackRefCol =
+			con?.refColumns?.[0] ||
+			refTblObj?.columns.find((c) => c.primaryKey)?.name ||
+			refTblObj?.columns[0]?.name ||
+			'';
+		return [
+			{
+				id: `fkm_${Math.random().toString(36).slice(2, 8)}`,
+				column: firstCol,
+				refDatabase: con?.refDatabase || modal.database,
+				refTable: fallbackTable,
+				refColumn: fallbackRefCol
+			}
+		];
+	}
+
+	function addConstraint() {
+		const firstCol = draft.columns[0]?.name || 'id';
+		const nextCon: DbExplorerConstraint = {
+			id: `con_${Math.random().toString(36).slice(2, 8)}`,
+			name: `fk_${draft.name}_${visibleConstraints.length + 1}`,
+			kind: 'FOREIGN KEY',
+			columns: [firstCol],
+			refDatabase: modal.database,
+			fkMappings: createDefaultFkMappings(),
+			onDelete: 'RESTRICT',
+			onUpdate: 'CASCADE'
+		};
+		const firstMap = nextCon.fkMappings?.[0];
+		if (firstMap) {
+			nextCon.columns = firstMap.column ? [firstMap.column] : [];
+			nextCon.refDatabase = firstMap.refDatabase;
+			nextCon.refTable = firstMap.refTable;
+			nextCon.refColumns = firstMap.refColumn ? [firstMap.refColumn] : [];
+		}
+		draft.constraints.push(nextCon);
+	}
+
+	function handleConstraintKindChange(con: DbExplorerConstraint, nextKind: DbExplorerConstraintKind) {
+		con.kind = nextKind;
+		if (nextKind === 'FOREIGN KEY') {
+			if (!con.fkMappings || con.fkMappings.length === 0) {
+				const mappings = createDefaultFkMappings(con);
+				updateFkMappings(con, mappings);
+			}
+		} else if (nextKind === 'UNIQUE') {
+			if (con.columns.length === 0 && draft.columns[0]) {
+				con.columns = [draft.columns[0].name];
+			}
+		} else if (nextKind === 'CHECK') {
+			if (!con.checkExpression) {
+				con.checkExpression = '';
+			}
+		}
+	}
+
+	function updateFkMappings(con: DbExplorerConstraint, nextMappings: DbExplorerFkMapping[]) {
+		con.fkMappings = nextMappings;
+		con.columns = nextMappings.map((m) => m.column).filter(Boolean);
+		con.refDatabase = nextMappings[0]?.refDatabase || modal.database;
+		con.refTable = nextMappings[0]?.refTable || '';
+		con.refColumns = nextMappings.map((m) => m.refColumn).filter(Boolean);
+	}
+
+	function removeConstraint(constraintId: string) {
+		draft.constraints = draft.constraints.filter((c) => c.id !== constraintId);
+	}
+
+	function handleSave() {
+		if (hasDestructive) {
+			explorer.confirmModal = {
+				title: `Apply destructive schema changes to "${draft.name}"?`,
+				message: 'This DDL includes column, key, index, or constraint drops or type modifications.',
+				codeSnippet: preview.sql,
+				confirmLabel: 'Execute DDL',
+				danger: true,
+				onConfirm: async () => {
+					explorer.confirmModal = null;
+					await explorer.applySchemaModal();
+				}
+			};
+		} else {
+			void explorer.applySchemaModal();
+		}
+	}
+
+	function resetDraft() {
+		if (modal.original) {
+			modal.draft = structuredClone($state.snapshot(modal.original));
+			explorer.showToast('Reset schema edits', 'info');
+		}
+	}
+</script>
+
+<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+	<!-- Schema modal header toolbar -->
+	<Toolbar borderBottom density="md" class="px-4">
+		<div class="flex min-w-0 items-center gap-2">
+			<span class="font-mono text-xs text-ink-muted">
+				{conn?.name} / {modal.database} /
+			</span>
+			<Input
+				size="sm"
+				mono
+				class="w-48 font-semibold"
+				aria-label="Table name"
+				placeholder="table_name"
+				bind:value={draft.name}
+			/>
+			{#if modal.isNew}
+				<span class="font-mono text-method font-semibold text-acc">NEW TABLE</span>
+			{:else if hasChanges}
+				<span class="font-mono text-method font-semibold text-method-put">MODIFIED</span>
+			{/if}
+		</div>
+
+		<div class="flex items-center gap-1.5">
+			{#if !modal.isNew}
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					aria-label="Open table data"
+					tooltip="Open data grid"
+					onclick={() => {
+						const { connectionId, database, objectName } = modal;
+						explorer.closeSchemaModal();
+						void explorer.openTableTab(connectionId, database, objectName);
+					}}
+				>
+					<PhIcon name="table" size={15} />
+				</Button>
+			{/if}
+			<Button
+				variant="ghost"
+				size="sm"
+				iconOnly
+				disabled={!hasChanges || modal.isNew}
+				aria-label="Revert schema edits"
+				tooltip="Revert changes"
+				onclick={resetDraft}
+			>
+				<PhIcon name="arrow-u-up-left" size={15} />
+			</Button>
+			{#if !modal.isNew}
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					danger
+					aria-label="Drop table"
+					tooltip="Drop table"
+					onclick={() => explorer.requestDropTable(modal.connectionId, modal.database, modal.objectName)}
+				>
+					<PhIcon name="trash" size={15} />
+				</Button>
+			{/if}
+			<Button
+				variant="primary"
+				size="sm"
+				disabled={!hasChanges}
+				onclick={handleSave}
+			>
+				<PhIcon name="floppy-disk" size={14} />
+				<span>{modal.isNew ? 'Create table' : 'Apply changes'}</span>
+			</Button>
+			<span class="mx-1 h-4 w-px bg-line"></span>
+			<Button
+				variant="ghost"
+				size="sm"
+				iconOnly
+				aria-label="Close schema editor"
+				tooltip="Close"
+				onclick={() => explorer.closeSchemaModal()}
+			>
+				<PhIcon name="x" size={16} />
+			</Button>
+		</div>
+	</Toolbar>
+
+	<!-- Larger, spacious schema section tabs (Columns, Indexes, Constraints, Properties) -->
+	<Tabs
+		size="lg"
+		class="px-5"
+		items={subTabs}
+		value={activeSubTab}
+		onChange={(id) => (modal.subTab = id as DbExplorerSchemaSubTab)}
+	/>
+
+	<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+		{#if activeSubTab === 'columns'}
+			<div class="min-h-0 flex-1 overflow-auto p-4">
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[860px] border-collapse text-left text-xs">
+						<thead class="text-ink-muted shadow-inset-line">
+							<tr class="h-8">
+								<th class="w-12 px-1.5 font-medium">Order</th>
+								<th class="px-1.5 font-medium">Column name</th>
+								<th class="w-36 px-1.5 font-medium">Type</th>
+								<th class="w-24 px-1.5 font-medium">Length</th>
+								<th class="w-14 px-1.5 text-center font-medium">Null</th>
+								<th class="w-12 px-1.5 text-center font-medium">PK</th>
+								<th class="w-14 px-1.5 text-center font-medium">Auto</th>
+								<th class="w-36 px-1.5 font-medium">Default</th>
+								<th class="px-1.5 font-medium">Comment</th>
+								<th class="w-10 px-1.5"></th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line">
+							{#each draft.columns as col, idx (col.id)}
+								<tr class="h-10 hover:bg-hover/40">
+									<td class="px-1">
+										<div class="flex items-center gap-0.5">
+											<Button
+												variant="ghost"
+												size="xs"
+												iconOnly
+												disabled={idx === 0}
+												aria-label="Move column up"
+												onclick={() => moveColumn(idx, -1)}
+											>
+												<PhIcon name="arrow-up" size={12} />
+											</Button>
+											<Button
+												variant="ghost"
+												size="xs"
+												iconOnly
+												disabled={idx === draft.columns.length - 1}
+												aria-label="Move column down"
+												onclick={() => moveColumn(idx, 1)}
+											>
+												<PhIcon name="arrow-down" size={12} />
+											</Button>
+										</div>
+									</td>
+									<td class="px-1.5">
+										<Input size="sm" mono bind:value={col.name} placeholder="col_name" />
+									</td>
+									<td class="px-1.5">
+										<Select
+											size="sm"
+											mono
+											searchable
+											options={typeOptions}
+											value={col.type}
+											onChange={(v) => (col.type = v)}
+										/>
+									</td>
+									<td class="px-1.5">
+										<Input
+											size="sm"
+											mono
+											value={col.length ?? ''}
+											placeholder="e.g. 255"
+											oninput={(e: Event) =>
+												(col.length = (e.currentTarget as HTMLInputElement).value || undefined)}
+										/>
+									</td>
+									<td class="px-1.5 text-center">
+										<div class="inline-flex justify-center">
+											<Checkbox
+												checked={col.nullable}
+												disabled={col.primaryKey}
+												ariaLabel="Nullable"
+												onChange={(v) => (col.nullable = v)}
+											/>
+										</div>
+									</td>
+									<td class="px-1.5 text-center">
+										<div class="inline-flex justify-center">
+											<Checkbox
+												checked={col.primaryKey}
+												ariaLabel="Primary key"
+												onChange={(v) => {
+													col.primaryKey = v;
+													if (v) col.nullable = false;
+													syncPrimaryIndexFromColumns();
+												}}
+											/>
+										</div>
+									</td>
+									<td class="px-1.5 text-center">
+										<div class="inline-flex justify-center">
+											<Checkbox
+												checked={col.autoIncrement}
+												ariaLabel="Auto increment"
+												onChange={(v) => (col.autoIncrement = v)}
+											/>
+										</div>
+									</td>
+									<td class="px-1.5">
+										<Input
+											size="sm"
+											mono
+											value={col.defaultValue ?? ''}
+											placeholder="NULL"
+											oninput={(e: Event) => {
+												const v = (e.currentTarget as HTMLInputElement).value;
+												col.defaultValue = v === '' ? null : v;
+											}}
+										/>
+									</td>
+									<td class="px-1.5">
+										<Input
+											size="sm"
+											value={col.comment ?? ''}
+											placeholder="Optional note"
+											oninput={(e: Event) =>
+												(col.comment = (e.currentTarget as HTMLInputElement).value)}
+										/>
+									</td>
+									<td class="px-1 text-right">
+										<Button
+											variant="ghost"
+											size="xs"
+											iconOnly
+											danger
+											aria-label="Remove column"
+											tooltip="Drop column"
+											onclick={() => removeColumn(idx)}
+										>
+											<PhIcon name="trash" size={13} />
+										</Button>
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+
+				<div class="mt-3">
+					<Button size="sm" variant="ghost" onclick={addColumn}>
+						<PhIcon name="plus" size={14} />
+						<span>Add column</span>
+					</Button>
+				</div>
+			</div>
+		{:else if activeSubTab === 'indexes'}
+			<div class="min-h-0 flex-1 overflow-auto px-5 py-3">
+				{#if draft.indexes.length === 0}
+					<div class="py-6 text-xs text-ink-muted">No indexes defined on this table.</div>
+				{:else}
+					<div class="divide-y divide-line">
+						{#each draft.indexes as idxObj (idxObj.id)}
+							<div class="space-y-2.5 py-3.5 text-xs first:pt-1">
+								<div class="flex flex-wrap items-center gap-2">
+									<Button
+										variant="ghost"
+										size="sm"
+										iconOnly
+										aria-label={idxObj.isPrimary ? 'Remove primary key' : 'Set as primary key'}
+										tooltip={idxObj.isPrimary
+											? 'Primary key (click to demote to regular index)'
+											: 'Promote index to primary key'}
+										onclick={() => toggleIndexPrimary(idxObj)}
+									>
+										<PhIcon
+											name={idxObj.isPrimary ? 'key-fill' : 'key'}
+											size={16}
+											class={idxObj.isPrimary
+												? 'text-amber-500'
+												: 'text-ink-muted hover:text-amber-500'}
+										/>
+									</Button>
+									<Input
+										size="sm"
+										mono
+										class="min-w-44 flex-1"
+										aria-label="Index name"
+										bind:value={idxObj.name}
+									/>
+									<Select
+										size="sm"
+										mono
+										class="w-28"
+										aria-label="Index type"
+										options={indexTypeOptions}
+										value={idxObj.type}
+										onChange={(v) => (idxObj.type = v as DbExplorerIndexType)}
+									/>
+									<label class="inline-flex items-center gap-1.5 text-ink">
+										<Checkbox
+											checked={idxObj.isPrimary ? true : idxObj.unique}
+											disabled={Boolean(idxObj.isPrimary)}
+											onChange={(v) => (idxObj.unique = v)}
+										/>
+										<span>Unique</span>
+									</label>
+									<Button
+										variant="ghost"
+										size="xs"
+										iconOnly
+										danger
+										aria-label="Remove index"
+										tooltip="Drop index"
+										onclick={() => removeIndex(idxObj.id)}
+									>
+										<PhIcon name="trash" size={14} />
+									</Button>
+								</div>
+
+								<div class="pl-9">
+									<SchemaColumnPicker
+										availableColumns={tableColumnNames}
+										selected={getIndexSpecs(idxObj)}
+										showOrder={true}
+										onChange={(next) => updateIndexColumns(idxObj, next)}
+									/>
+								</div>
+							</div>
+						{/each}
+					</div>
+				{/if}
+
+				<div class="mt-3 pt-1">
+					<Button size="sm" variant="ghost" onclick={addIndex}>
+						<PhIcon name="plus" size={14} />
+						<span>Add index</span>
+					</Button>
+				</div>
+			</div>
+		{:else if activeSubTab === 'constraints'}
+			<div class="min-h-0 flex-1 overflow-auto px-5 py-3">
+				{#if visibleConstraints.length === 0}
+					<div class="py-6 text-xs text-ink-muted">
+						No foreign key, unique, or check constraints defined. Primary keys are managed in Indexes.
+					</div>
+				{:else}
+					<div class="divide-y divide-line">
+						{#each visibleConstraints as con (con.id)}
+							<div class="space-y-3 py-3.5 text-xs first:pt-1">
+								<div class="flex flex-wrap items-center gap-2">
+									<Input
+										size="sm"
+										mono
+										class="min-w-44 flex-1"
+										aria-label="Constraint name"
+										bind:value={con.name}
+									/>
+									<Select
+										size="sm"
+										mono
+										class="w-36"
+										aria-label="Constraint kind"
+										options={constraintKindOptions}
+										value={con.kind}
+										onChange={(v) => handleConstraintKindChange(con, v as DbExplorerConstraintKind)}
+									/>
+									<Button
+										variant="ghost"
+										size="xs"
+										iconOnly
+										danger
+										aria-label="Remove constraint"
+										tooltip="Drop constraint"
+										onclick={() => removeConstraint(con.id)}
+									>
+										<PhIcon name="trash" size={14} />
+									</Button>
+								</div>
+
+								{#if con.kind === 'CHECK'}
+									<Field label="Check expression">
+										<Input
+											size="sm"
+											mono
+											placeholder="e.g. total_amount >= 0"
+											value={con.checkExpression ?? ''}
+											oninput={(e: Event) =>
+												(con.checkExpression = (e.currentTarget as HTMLInputElement).value)}
+										/>
+									</Field>
+								{:else if con.kind === 'UNIQUE'}
+									<SchemaColumnPicker
+										availableColumns={tableColumnNames}
+										selected={con.columns.map((name) => ({ name }))}
+										showOrder={false}
+										onChange={(next) => (con.columns = next.map((s) => s.name))}
+									/>
+								{:else if con.kind === 'FOREIGN KEY'}
+									<div class="space-y-3">
+										<SchemaFkMappingEditor
+											tableColumns={tableColumnNames}
+											databases={conn?.databases ?? []}
+											currentDatabase={modal.database}
+											mappings={con.fkMappings && con.fkMappings.length > 0
+												? con.fkMappings
+												: createDefaultFkMappings(con)}
+											onChange={(next) => updateFkMappings(con, next)}
+											onNeedDatabaseObjects={(dbName) =>
+												void explorer.loadDatabaseObjects(modal.connectionId, dbName)}
+											onNeedTableDetail={(dbName, tblName) =>
+												void explorer.loadTableDetail(modal.connectionId, dbName, tblName)}
+										/>
+
+										<div class="grid max-w-md grid-cols-2 gap-3">
+											<Field label="ON DELETE">
+												<Select
+													size="sm"
+													mono
+													options={fkActionOptions}
+													value={con.onDelete ?? 'RESTRICT'}
+													onChange={(v) => (con.onDelete = v as DbExplorerConstraint['onDelete'])}
+												/>
+											</Field>
+											<Field label="ON UPDATE">
+												<Select
+													size="sm"
+													mono
+													options={fkActionOptions}
+													value={con.onUpdate ?? 'CASCADE'}
+													onChange={(v) => (con.onUpdate = v as DbExplorerConstraint['onUpdate'])}
+												/>
+											</Field>
+										</div>
+									</div>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
+
+				<div class="mt-3 pt-1">
+					<Button size="sm" variant="ghost" onclick={addConstraint}>
+						<PhIcon name="plus" size={14} />
+						<span>Add constraint</span>
+					</Button>
+				</div>
+			</div>
+		{:else if activeSubTab === 'properties'}
+			<div class="min-h-0 flex-1 overflow-auto p-5">
+				<div class="grid max-w-2xl grid-cols-1 gap-3.5 sm:grid-cols-2">
+					<Field label="Table name">
+						<Input mono bind:value={draft.name} />
+					</Field>
+					<Field label={engine === 'mysql' ? 'Schema / Database' : 'Schema'}>
+						<Input
+							mono
+							value={draft.schema ?? ''}
+							oninput={(e: Event) => (draft.schema = (e.currentTarget as HTMLInputElement).value)}
+						/>
+					</Field>
+					{#if engine === 'mysql'}
+						<Field label="Storage engine">
+							<Input
+								mono
+								value={draft.properties.engine ?? 'InnoDB'}
+								oninput={(e: Event) =>
+									(draft.properties.engine = (e.currentTarget as HTMLInputElement).value)}
+							/>
+						</Field>
+						<Field label="Charset">
+							<Input
+								mono
+								value={draft.properties.charset ?? 'utf8mb4'}
+								oninput={(e: Event) =>
+									(draft.properties.charset = (e.currentTarget as HTMLInputElement).value)}
+							/>
+						</Field>
+						<Field label="Collation">
+							<Input
+								mono
+								value={draft.properties.collation ?? 'utf8mb4_0900_ai_ci'}
+								oninput={(e: Event) =>
+									(draft.properties.collation = (e.currentTarget as HTMLInputElement).value)}
+							/>
+						</Field>
+					{:else}
+						<Field label="Tablespace">
+							<Input
+								mono
+								value={draft.properties.tablespace ?? 'pg_default'}
+								oninput={(e: Event) =>
+									(draft.properties.tablespace = (e.currentTarget as HTMLInputElement).value)}
+							/>
+						</Field>
+					{/if}
+					<Field label="Table comment" class="sm:col-span-2">
+						<Input
+							value={draft.properties.comment ?? ''}
+							placeholder="Describe this table's purpose…"
+							oninput={(e: Event) =>
+								(draft.properties.comment = (e.currentTarget as HTMLInputElement).value)}
+						/>
+					</Field>
+				</div>
+			</div>
+		{/if}
+
+		{#if modal.error}
+			<div class="flex-none px-4 py-2 shadow-inset-top">
+				<StatusNotice tone="error">{modal.error}</StatusNotice>
+			</div>
+		{/if}
+
+		<!-- Always-visible bottom SQL Preview pane -->
+		<div class="flex h-44 flex-none flex-col overflow-hidden shadow-inset-top">
+			<div class="flex items-center justify-between bg-field/40 px-4 py-1.5 text-xs text-ink-muted shadow-inset-line">
+				<div class="flex items-center gap-2">
+					<span class="font-medium text-ink">SQL Preview</span>
+					{#if hasDestructive}
+						<span class="font-mono text-method text-danger">Includes destructive changes</span>
+					{/if}
+				</div>
+				<Button
+					variant="ghost"
+					size="xs"
+					iconOnly
+					aria-label="Copy SQL"
+					tooltip="Copy SQL"
+					onclick={async () => {
+						await navigator.clipboard?.writeText(preview.sql);
+						explorer.showToast('Copied SQL', 'info');
+					}}
+				>
+					<PhIcon name="copy" size={13} />
+				</Button>
+			</div>
+			<CodeMirror
+				value={preview.sql}
+				language="sql"
+				readonly
+				compact
+				surface="transparent"
+				lineWrapping
+				class="min-h-0 flex-1"
+			/>
+		</div>
+	</div>
+</div>

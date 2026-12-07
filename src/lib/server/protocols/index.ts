@@ -1,0 +1,25 @@
+import type { ProtocolType } from '$lib/types/workspace';
+import type { ProtocolAdapter } from '../drivers/types';
+import { RestProtocolAdapter } from './rest';
+import { SoapProtocolAdapter } from './soap';
+
+const adapters = new Map<ProtocolType, ProtocolAdapter>();
+
+export function registerProtocolAdapter(adapter: ProtocolAdapter): void {
+	adapters.set(adapter.protocol, adapter);
+}
+
+export function getProtocolAdapter(protocol: ProtocolType): ProtocolAdapter {
+	const adapter = adapters.get(protocol);
+	if (!adapter) {
+		throw new Error(`No protocol adapter registered for "${protocol}".`);
+	}
+	return adapter;
+}
+
+export function listSupportedProtocols(): ProtocolType[] {
+	return Array.from(adapters.keys());
+}
+
+registerProtocolAdapter(new RestProtocolAdapter());
+registerProtocolAdapter(new SoapProtocolAdapter());

@@ -1,0 +1,2675 @@
+import type {
+	DbExplorerBootstrapPayload,
+	DbExplorerColumn,
+	DbExplorerConnection,
+	DbExplorerCopyScript,
+	DbExplorerCustomFrom,
+	DbExplorerDatabase,
+	DbExplorerGridResult,
+	DbExplorerQueryHistoryEntry,
+	DbExplorerRoutineDef,
+	DbExplorerRowRecord,
+	DbExplorerSavedQuery,
+	DbExplorerSchemaModalState,
+	DbExplorerTab,
+	DbExplorerTable,
+	DbExplorerViewDef
+} from '$lib/types/db-explorer';
+import type { DbConnection } from '$lib/types/workspace';
+import { toCustomCopyFormatId } from '$lib/utils/db-explorer-copy';
+import {
+	formatSqlLiteral,
+	generateAlterTableDdl,
+	generateDatabaseDdl,
+	generateTableDdl
+} from '$lib/utils/db-explorer-engine';
+
+function makeId(prefix: string): string {
+	return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function nowTimeLabel(): string {
+	const d = new Date();
+	return [d.getHours(), d.getMinutes(), d.getSeconds()]
+		.map((n) => String(n).padStart(2, '0'))
+		.join(':');
+}
+
+function clonePlain<T>(val: T): T {
+	return structuredClone($state.snapshot(val) as T);
+}
+
+function quoteObjName(name: string, engine: 'postgres' | 'mysql' | 'mssql'): string {
+	const parts = name
+		.split('.')
+		.map((p) => p.trim())
+		.filter(Boolean);
+	if (engine === 'mysql') {
+		return parts.map((p) => `\`${p.replace(/`/g, '``')}\``).join('.');
+	}
+	return parts.map((p) => `"${p.replace(/"/g, '""')}"`).join('.');
+}
+
+function parseDefaultLiteral(rawDefault: string | null): unknown {
+	if (rawDefault === null || rawDefault === undefined) return null;
+	const trimmed = rawDefault.trim();
+	if (!trimmed) return null;
+	// Skip SQL function expressions / sequences — let database evaluate them on insert if omitted or edited
+	if (/\b(nextval|now|current_timestamp|current_date|gen_random_uuid|uuid_generate)\b/i.test(trimmed)) {
+		return null;
+	}
+	const pgTypedStr = trimmed.match(/^'((?:[^']|'')*)'::/);
+	if (pgTypedStr) return pgTypedStr[1].replace(/''/g, "'");
+	if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
+		return trimmed.slice(1, -1).replace(/''/g, "'");
+	}
+	if (/^(true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
+	if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
+	return trimmed;
+}
+
+export interface DbExplorerConfirmState {
+	title: string;
+	message: string;
+	detail?: string;
+	codeSnippet?: string;
+	confirmLabel: string;
+	danger?: boolean;
+	onConfirm: () => void | Promise<void>;
+}
+
+export interface DbExplorerInspectorState {
+	open: boolean;
+	mode: 'field' | 'record';
+	tabId: string;
+	rowKey: string;
+	column?: string;
+	fullScreen: boolean;
+}
+
+interface GeneralQueryApiResponse {
+	ok: boolean;
+	error?: string;
+	columns: DbExplorerColumn[];
+	rows: DbExplorerRowRecord[];
+	hasResultSet: boolean;
+	affectedRows: number;
+	durationMs: number;
+	statementsExecuted: number;
+	message: string;
+	txSessionId: string | null;
+	inTransaction: boolean;
+	ddlExecuted: boolean;
+}
+
+export class DbExplorerStore {
+	initialized = $state<boolean>(false);
+	loadingCatalog = $state<boolean>(false);
+	activeWorkspaceName = $state<string>('All Environments');
+	activeWorkspaceConnectionIds = $state<string[] | undefined>(undefined);
+	connections = $state<DbExplorerConnection[]>([]);
+	customFroms = $state<DbExplorerCustomFrom[]>([]);
+	savedQueries = $state<DbExplorerSavedQuery[]>([]);
+	copyScripts = $state<DbExplorerCopyScript[]>([]);
+	selectedCopyFormat = $state<string>('csv');
+	history = $state<DbExplorerQueryHistoryEntry[]>([]);
+
+	// Sidebar tree expansion state (no connections auto-expanded on launch — strictly lazy)
+	expandedNodes = $state<Record<string, boolean>>({
+		'section:custom_froms': true
+	});
+
+	// Open workspace tabs (tables, views, custom froms, SQL consoles only)
+	tabs = $state<DbExplorerTab[]>([]);
+	activeTabId = $state<string>('');
+
+	// Bottom history drawer state
+	historyOpen = $state<boolean>(false);
+	historyPopoutOpen = $state<boolean>(false);
+	historyFilter = $state<string>('');
+
+	// Quick Jump Cmd+K palette
+	commandPaletteOpen = $state<boolean>(false);
+
+	// Field / Record detail inspector drawer
+	inspector = $state<DbExplorerInspectorState>({
+		open: false,
+		mode: 'field',
+		tabId: '',
+		rowKey: '',
+		column: undefined,
+		fullScreen: false
+	});
+
+	// Modals
+	schemaModal = $state<DbExplorerSchemaModalState | null>(null);
+	confirmModal = $state<DbExplorerConfirmState | null>(null);
+	ddlModal = $state<{
+		open: boolean;
+		title: string;
+		subtitle: string;
+		sql: string;
+		connectionId: string;
+		database: string;
+	} | null>(null);
+	dbModal = $state<{
+		open: boolean;
+		mode: 'create' | 'edit';
+		connectionId: string;
+		originalName?: string;
+		originalEncoding?: string;
+		originalCollation?: string;
+		originalOwner?: string;
+		name: string;
+		encoding: string;
+		collation: string;
+		owner: string;
+	} | null>(null);
+	visibleDbModal = $state<{ open: boolean; connectionId: string } | null>(null);
+	customFromModal = $state<{
+		open: boolean;
+		mode: 'create' | 'edit';
+		id?: string;
+		name: string;
+		connectionId: string;
+		database: string;
+		baseTable: string;
+		description: string;
+		sql: string;
+	} | null>(null);
+	saveQueryModal = $state<{ open: boolean; tabId: string; name: string } | null>(null);
+
+	// Feedback toast
+	toast = $state<{ text: string; tone: 'info' | 'success' | 'error' } | null>(null);
+	private toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+	// Active query cancellation tokens & server query IDs per tab
+	private queryTokens = new Map<string, number>();
+	private activeQueryIds = new Map<string, string>();
+	private initPromise: Promise<void> | null = null;
+
+	workspaceConnections = $derived<DbExplorerConnection[]>(
+		this.activeWorkspaceConnectionIds !== undefined
+			? this.connections.filter((c) => this.activeWorkspaceConnectionIds!.includes(c.id))
+			: this.connections
+	);
+
+	workspaceCustomFroms = $derived<DbExplorerCustomFrom[]>(
+		this.activeWorkspaceConnectionIds !== undefined
+			? this.customFroms.filter((cf) => this.activeWorkspaceConnectionIds!.includes(cf.connectionId))
+			: this.customFroms
+	);
+
+	workspaceSavedQueries = $derived<DbExplorerSavedQuery[]>(
+		this.activeWorkspaceConnectionIds !== undefined
+			? this.savedQueries.filter((sq) => this.activeWorkspaceConnectionIds!.includes(sq.connectionId))
+			: this.savedQueries
+	);
+
+	activeTab = $derived<DbExplorerTab | undefined>(
+		this.tabs.find((t) => t.id === this.activeTabId) ?? this.tabs[0]
+	);
+
+	showToast(text: string, tone: 'info' | 'success' | 'error' = 'info') {
+		this.toast = { text, tone };
+		if (this.toastTimer) clearTimeout(this.toastTimer);
+		this.toastTimer = setTimeout(() => {
+			this.toast = null;
+		}, 3200);
+	}
+
+	private async postExplorer<T extends { ok?: boolean; error?: string }>(
+		body: Record<string, unknown>
+	): Promise<T> {
+		const res = await fetch('/api/db/explorer', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		const data = (await res.json().catch(() => ({}))) as T;
+		if (!res.ok || !data.ok) {
+			throw new Error(data.error || `Explorer request failed (${res.status})`);
+		}
+		return data;
+	}
+
+	private async postQuery<T extends { ok?: boolean; error?: string }>(
+		body: Record<string, unknown>
+	): Promise<T> {
+		const res = await fetch('/api/db/query', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		const data = (await res.json().catch(() => ({}))) as T;
+		if (!res.ok || !data.ok) {
+			throw new Error(data.error || `Query request failed (${res.status})`);
+		}
+		return data;
+	}
+
+	async ensureInitialized(workspaceDbConns: DbConnection[] = []): Promise<void> {
+		if (this.initialized) {
+			this.syncWorkspaceConnections(workspaceDbConns);
+			return;
+		}
+		if (this.initPromise) {
+			await this.initPromise;
+			this.syncWorkspaceConnections(workspaceDbConns);
+			return;
+		}
+		this.loadingCatalog = true;
+		this.initPromise = (async () => {
+			try {
+				const payload = await this.postExplorer<{
+					ok: boolean;
+					data: DbExplorerBootstrapPayload;
+				}>({ action: 'bootstrap' });
+				this.connections = payload.data.connections;
+				this.customFroms = payload.data.customFroms;
+				this.savedQueries = payload.data.savedQueries;
+				this.copyScripts = payload.data.copyScripts ?? [];
+				this.history = payload.data.history ?? [];
+				this.syncWorkspaceConnections(workspaceDbConns);
+				this.initialized = true;
+			} catch (err) {
+				this.syncWorkspaceConnections(workspaceDbConns);
+				this.initialized = true;
+				this.showToast(
+					err instanceof Error ? err.message : 'Failed to initialize Database Explorer',
+					'error'
+				);
+			} finally {
+				this.loadingCatalog = false;
+				this.initPromise = null;
+			}
+		})();
+		await this.initPromise;
+	}
+
+	syncWorkspaceScope(name: string, connectionIds?: string[]) {
+		const nextName = name || 'All Environments';
+		if (this.activeWorkspaceName !== nextName) {
+			this.activeWorkspaceName = nextName;
+		}
+		const prevIds = this.activeWorkspaceConnectionIds;
+		const sameIds =
+			(prevIds === undefined && connectionIds === undefined) ||
+			(Array.isArray(prevIds) &&
+				Array.isArray(connectionIds) &&
+				prevIds.length === connectionIds.length &&
+				prevIds.every((id, i) => id === connectionIds[i]));
+		if (!sameIds) {
+			this.activeWorkspaceConnectionIds = connectionIds ? [...connectionIds] : undefined;
+		}
+	}
+
+	private syncWorkspaceConnections(workspaceDbConns: DbConnection[]) {
+		if (!workspaceDbConns || workspaceDbConns.length === 0) {
+			if (this.initialized && this.connections.length > 0) {
+				this.connections = [];
+			}
+			return;
+		}
+
+		const incomingIds = new Set(workspaceDbConns.map((c) => c.id));
+		if (this.connections.some((c) => !incomingIds.has(c.id))) {
+			this.connections = this.connections.filter((c) => incomingIds.has(c.id));
+		}
+
+		for (const wc of workspaceDbConns) {
+			const existing = this.connections.find((c) => c.id === wc.id);
+			const defaultPort = wc.engine === 'mysql' ? '3306' : wc.engine === 'mssql' ? '1433' : '5432';
+			const nextHost = wc.host || 'localhost';
+			const nextPort = wc.port || defaultPort;
+			const nextUser = wc.user || '';
+			const nextDefaultDb = wc.database?.trim() || '';
+
+			if (existing) {
+				if (existing.name !== wc.name) existing.name = wc.name;
+				if (existing.engine !== wc.engine) existing.engine = wc.engine;
+				if (existing.host !== nextHost) existing.host = nextHost;
+				if (existing.port !== nextPort) existing.port = nextPort;
+				if (existing.user !== nextUser) existing.user = nextUser;
+				if (existing.defaultDatabase !== nextDefaultDb) existing.defaultDatabase = nextDefaultDb;
+			} else {
+				this.connections.push({
+					id: wc.id,
+					name: wc.name,
+					engine: wc.engine,
+					host: nextHost,
+					port: nextPort,
+					user: nextUser,
+					version:
+						wc.engine === 'mysql'
+							? 'MySQL'
+							: wc.engine === 'mssql'
+								? 'SQL Server'
+								: 'PostgreSQL',
+					connected: false,
+					defaultDatabase: nextDefaultDb,
+					visibleDatabases: [],
+					databases: [],
+					databasesLoaded: false
+				});
+			}
+		}
+	}
+
+	// ---------- Lazy Catalog Introspection & Tree Expansion ----------
+
+	async loadDatabases(connectionId: string, refresh = false): Promise<DbExplorerDatabase[]> {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return [];
+		if (conn.loadingDatabases) return conn.databases;
+
+		conn.loadingDatabases = true;
+		try {
+			const res = await this.postExplorer<{
+				ok: boolean;
+				version: string;
+				databases: DbExplorerDatabase[];
+			}>({
+				action: 'databases',
+				connectionId,
+				refresh
+			});
+
+			const existingByName = new Map(conn.databases.map((d) => [d.name, d]));
+			conn.version = res.version || conn.version;
+			conn.databases = res.databases.map((d) => {
+				const prev = !refresh ? existingByName.get(d.name) : undefined;
+				if (prev && prev.objectsLoaded) {
+					return {
+						...d,
+						tables: prev.tables,
+						views: prev.views,
+						routines: prev.routines,
+						objectsLoaded: true
+					};
+				}
+				return d;
+			});
+			conn.connected = true;
+			conn.databasesLoaded = true;
+			if (refresh) {
+				this.showToast(`Refreshed ${conn.name} (${conn.databases.length} databases)`, 'success');
+			}
+			return conn.databases;
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : `Failed to connect to ${conn.name}`;
+			this.showToast(msg, 'error');
+			return conn.databases;
+		} finally {
+			conn.loadingDatabases = false;
+		}
+	}
+
+	async loadDatabaseObjects(
+		connectionId: string,
+		database: string,
+		refresh = false
+	): Promise<DbExplorerDatabase | undefined> {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return undefined;
+		let db = conn.databases.find((d) => d.name === database);
+		if (!db) {
+			db = {
+				name: database,
+				encoding: conn.engine === 'mysql' ? 'utf8mb4' : 'UTF8',
+				collation: conn.engine === 'mysql' ? 'utf8mb4_0900_ai_ci' : 'en_US.UTF-8',
+				sizeLabel: '—',
+				tables: [],
+				views: [],
+				routines: [],
+				objectsLoaded: false
+			};
+			conn.databases.push(db);
+		}
+		if (db.loadingObjects) return db;
+
+		db.loadingObjects = true;
+		try {
+			const res = await this.postExplorer<{
+				ok: boolean;
+				tables: DbExplorerTable[];
+				views: DbExplorerViewDef[];
+				routines: DbExplorerRoutineDef[];
+			}>({
+				action: 'objects',
+				connectionId,
+				database,
+				refresh
+			});
+
+			const existingTables = new Map(db.tables.map((t) => [t.name, t]));
+			db.tables = res.tables.map((t) => {
+				const prev = !refresh ? existingTables.get(t.name) : undefined;
+				if (prev && prev.schemaLoaded) {
+					return {
+						...t,
+						columns: prev.columns,
+						indexes: prev.indexes,
+						constraints: prev.constraints,
+						properties: prev.properties,
+						schemaLoaded: true
+					};
+				}
+				return t;
+			});
+			db.views = res.views;
+			db.routines = res.routines;
+			db.objectsLoaded = true;
+			conn.connected = true;
+			return db;
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : `Failed to load objects for ${database}`;
+			this.showToast(msg, 'error');
+			return db;
+		} finally {
+			db.loadingObjects = false;
+		}
+	}
+
+	async loadTableDetail(
+		connectionId: string,
+		database: string,
+		tableName: string,
+		refresh = false
+	): Promise<DbExplorerTable | undefined> {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return undefined;
+		let db = conn.databases.find((d) => d.name === database);
+		if (!db) {
+			db = {
+				name: database,
+				encoding: conn.engine === 'mysql' ? 'utf8mb4' : 'UTF8',
+				collation: conn.engine === 'mysql' ? 'utf8mb4_0900_ai_ci' : 'en_US.UTF-8',
+				sizeLabel: '—',
+				tables: [],
+				views: [],
+				routines: [],
+				objectsLoaded: false
+			};
+			conn.databases.push(db);
+		}
+
+		const existing = db.tables.find((t) => t.name === tableName);
+		if (existing?.loadingSchema) return existing;
+		if (existing) existing.loadingSchema = true;
+
+		try {
+			const res = await this.postExplorer<{ ok: boolean; table: DbExplorerTable }>({
+				action: 'table_schema',
+				connectionId,
+				database,
+				tableName,
+				refresh
+			});
+			const idx = db.tables.findIndex((t) => t.name === tableName);
+			if (idx >= 0) {
+				db.tables[idx] = { ...res.table, schemaLoaded: true, loadingSchema: false };
+			} else {
+				db.tables.push({ ...res.table, schemaLoaded: true, loadingSchema: false });
+			}
+			conn.connected = true;
+			return db.tables.find((t) => t.name === tableName);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : `Failed to load schema for ${tableName}`;
+			this.showToast(msg, 'error');
+			if (existing) existing.loadingSchema = false;
+			return existing;
+		}
+	}
+
+	async refreshCatalog(): Promise<void> {
+		const targets = this.workspaceConnections.filter(
+			(c) => c.databasesLoaded || this.expandedNodes[`conn:${c.id}`]
+		);
+		if (targets.length === 0) {
+			this.showToast('Expand a connection first to load its schemas', 'info');
+			return;
+		}
+		for (const conn of targets) {
+			const loadedDbs = conn.databases.filter(
+				(d) => d.objectsLoaded || this.expandedNodes[`db:${conn.id}:${d.name}`]
+			);
+			await this.loadDatabases(conn.id, true);
+			for (const d of loadedDbs) {
+				if (conn.databases.some((x) => x.name === d.name)) {
+					await this.loadDatabaseObjects(conn.id, d.name, true);
+				}
+			}
+		}
+		this.showToast('Refreshed loaded database schemas', 'success');
+	}
+
+	disconnectConnection(connectionId: string) {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return;
+		conn.connected = false;
+		conn.databasesLoaded = false;
+		conn.databases = [];
+		this.expandedNodes[`conn:${connectionId}`] = false;
+		this.showToast(`Disconnected ${conn.name}`, 'info');
+	}
+
+	toggleNode(key: string) {
+		this.expandedNodes[key] = !this.expandedNodes[key];
+	}
+
+	toggleConnectionNode(connectionId: string) {
+		const key = `conn:${connectionId}`;
+		const nextOpen = !this.expandedNodes[key];
+		this.expandedNodes[key] = nextOpen;
+		if (nextOpen) {
+			const conn = this.getConnection(connectionId);
+			if (conn && !conn.databasesLoaded && !conn.loadingDatabases) {
+				void this.loadDatabases(connectionId);
+			}
+		}
+	}
+
+	toggleDatabaseNode(connectionId: string, dbName: string) {
+		const key = `db:${connectionId}:${dbName}`;
+		const nextOpen = !this.expandedNodes[key];
+		this.expandedNodes[key] = nextOpen;
+		if (nextOpen) {
+			const tablesFolderKey = `folder:${connectionId}:${dbName}:tables`;
+			if (this.expandedNodes[tablesFolderKey] === undefined) {
+				this.expandedNodes[tablesFolderKey] = true;
+			}
+			const db = this.getDatabase(connectionId, dbName);
+			if (db && !db.objectsLoaded && !db.loadingObjects) {
+				void this.loadDatabaseObjects(connectionId, dbName);
+			}
+		}
+	}
+
+	toggleTableNode(connectionId: string, dbName: string, tableName: string) {
+		const key = `tbl:${connectionId}:${dbName}:${tableName}`;
+		const nextOpen = !this.expandedNodes[key];
+		this.expandedNodes[key] = nextOpen;
+		if (nextOpen) {
+			const tbl = this.getTable(connectionId, dbName, tableName);
+			if (tbl && !tbl.schemaLoaded && !tbl.loadingSchema) {
+				void this.loadTableDetail(connectionId, dbName, tableName);
+			}
+		}
+	}
+
+	isNodeExpanded(key: string): boolean {
+		return Boolean(this.expandedNodes[key]);
+	}
+
+	getConnection(connectionId: string): DbExplorerConnection | undefined {
+		return this.connections.find((c) => c.id === connectionId);
+	}
+
+	getDatabase(connectionId: string, database: string): DbExplorerDatabase | undefined {
+		return this.getConnection(connectionId)?.databases.find((d) => d.name === database);
+	}
+
+	getTable(connectionId: string, database: string, tableName: string): DbExplorerTable | undefined {
+		return this.getDatabase(connectionId, database)?.tables.find((t) => t.name === tableName);
+	}
+
+	getView(connectionId: string, database: string, viewName: string): DbExplorerViewDef | undefined {
+		return this.getDatabase(connectionId, database)?.views.find((v) => v.name === viewName);
+	}
+
+	openVisibleDbModal(connectionId: string) {
+		this.visibleDbModal = { open: true, connectionId };
+		const conn = this.getConnection(connectionId);
+		if (conn && !conn.databasesLoaded && !conn.loadingDatabases) {
+			void this.loadDatabases(connectionId);
+		}
+	}
+
+	async saveVisibleDatabases(connectionId: string, visibleDatabases: string[]) {
+		const conn = this.getConnection(connectionId);
+		if (conn) {
+			conn.visibleDatabases = [...visibleDatabases];
+		}
+		try {
+			await this.postExplorer({
+				action: 'save_visible_dbs',
+				connectionId,
+				visibleDatabases
+			});
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to save visible database selection',
+				'error'
+			);
+		}
+	}
+
+	getPendingCount(tab: DbExplorerTab): number {
+		let cellCount = 0;
+		for (const rowMap of Object.values(tab.cellEdits)) {
+			cellCount += Object.keys(rowMap).length;
+		}
+		return cellCount + tab.insertedRows.length + tab.deletedRowKeys.length;
+	}
+
+	hasUnsavedChanges(tab: DbExplorerTab): boolean {
+		return this.getPendingCount(tab) > 0 || (tab.inTransaction && tab.txStatementsCount > 0);
+	}
+
+	private createBaseTab(
+		partial: Partial<DbExplorerTab> &
+			Pick<DbExplorerTab, 'id' | 'kind' | 'title' | 'connectionId' | 'database' | 'objectName'>
+	): DbExplorerTab {
+		return {
+			whereClause: '',
+			orderByClause: '',
+			page: 1,
+			pageSize: 25,
+			loading: false,
+			result: null,
+			error: null,
+			columnOrder: [],
+			columnWidths: {},
+			selectedCell: null,
+			selectedRowKeys: [],
+			selectedColumns: [],
+			cellEdits: {},
+			insertedRows: [],
+			deletedRowKeys: [],
+			autoCommit: true,
+			inTransaction: false,
+			txSessionId: null,
+			txStatementsCount: 0,
+			sql: '',
+			lastExecutedSql: '',
+			consoleResultTab: 'results',
+			consoleMessages: [],
+			consoleAffectedRows: null,
+			...partial
+		};
+	}
+
+	async openTableTab(connectionId: string, database: string, tableName: string) {
+		const existing = this.tabs.find(
+			(t) =>
+				t.kind === 'table' &&
+				t.connectionId === connectionId &&
+				t.database === database &&
+				t.objectName === tableName
+		);
+		if (existing) {
+			this.activeTabId = existing.id;
+			return;
+		}
+
+		const tab = this.createBaseTab({
+			id: makeId('tab'),
+			kind: 'table',
+			title: tableName,
+			connectionId,
+			database,
+			objectName: tableName
+		});
+		this.tabs.push(tab);
+		this.activeTabId = tab.id;
+		await this.runTabQuery(tab.id);
+	}
+
+	async openViewTab(connectionId: string, database: string, viewName: string) {
+		const existing = this.tabs.find(
+			(t) =>
+				t.kind === 'view' &&
+				t.connectionId === connectionId &&
+				t.database === database &&
+				t.objectName === viewName
+		);
+		if (existing) {
+			this.activeTabId = existing.id;
+			return;
+		}
+		const tab = this.createBaseTab({
+			id: makeId('tab'),
+			kind: 'view',
+			title: viewName,
+			connectionId,
+			database,
+			objectName: viewName
+		});
+		this.tabs.push(tab);
+		this.activeTabId = tab.id;
+		await this.runTabQuery(tab.id);
+	}
+
+	async openCustomFromTab(customFromId: string) {
+		const cf = this.customFroms.find((c) => c.id === customFromId);
+		if (!cf) return;
+		const existing = this.tabs.find(
+			(t) => t.kind === 'custom_from' && t.customFromId === customFromId
+		);
+		if (existing) {
+			this.activeTabId = existing.id;
+			return;
+		}
+		const tab = this.createBaseTab({
+			id: makeId('tab'),
+			kind: 'custom_from',
+			title: cf.name,
+			connectionId: cf.connectionId,
+			database: cf.database,
+			objectName: cf.name,
+			customFromId: cf.id
+		});
+		this.tabs.push(tab);
+		this.activeTabId = tab.id;
+		await this.runTabQuery(tab.id);
+	}
+
+	openConsoleTab(opts?: {
+		connectionId?: string;
+		database?: string;
+		sql?: string;
+		title?: string;
+		savedQueryId?: string;
+	}) {
+		const fallbackConn = this.workspaceConnections[0] ?? this.connections[0];
+		const connId = opts?.connectionId || this.activeTab?.connectionId || fallbackConn?.id || '';
+		const conn = this.getConnection(connId);
+		const dbName =
+			opts?.database ||
+			(this.activeTab?.connectionId === connId ? this.activeTab.database : '') ||
+			conn?.databases[0]?.name ||
+			conn?.defaultDatabase ||
+			'';
+		const consoleNum = this.tabs.filter((t) => t.kind === 'console').length + 1;
+		const firstTable = conn?.databases.find((d) => d.name === dbName)?.tables[0]?.name;
+		const defaultSql =
+			opts?.sql ??
+			(firstTable
+				? `-- ${conn?.name || 'Connection'} · ${dbName}\nSELECT *\nFROM ${firstTable}\nLIMIT 25;`
+				: `-- ${conn?.name || 'Connection'}${dbName ? ` · ${dbName}` : ''}\nSELECT 1;`);
+
+		const tab = this.createBaseTab({
+			id: makeId('tab'),
+			kind: 'console',
+			title: opts?.title || `Console ${consoleNum}`,
+			connectionId: connId,
+			database: dbName,
+			objectName: opts?.title || `Console ${consoleNum}`,
+			sql: defaultSql,
+			consoleSavedQueryId: opts?.savedQueryId
+		});
+		this.tabs.push(tab);
+		this.activeTabId = tab.id;
+
+		if (conn && !conn.databasesLoaded && !conn.loadingDatabases) {
+			void this.loadDatabases(conn.id).then((dbs) => {
+				if (!tab.database && dbs[0]) {
+					tab.database = dbs[0].name;
+				}
+			});
+		}
+	}
+
+	private normalizeTableForSchemaEditor(
+		table: DbExplorerTable,
+		currentDatabase: string
+	): DbExplorerTable {
+		const copy = clonePlain(table);
+		copy.indexes = copy.indexes.map((idx) => {
+			const isPrimary =
+				idx.isPrimary !== undefined
+					? Boolean(idx.isPrimary)
+					: idx.name === 'PRIMARY' || idx.name.endsWith('_pkey');
+			const specs =
+				idx.columnSpecs && idx.columnSpecs.length > 0
+					? idx.columnSpecs.map((s) => ({ name: s.name, order: s.order || 'NONE' }))
+					: idx.columns.map((name) => ({ name, order: 'NONE' as const }));
+			return {
+				...idx,
+				isPrimary,
+				unique: isPrimary ? true : idx.unique,
+				columns: specs.map((s) => s.name),
+				columnSpecs: specs
+			};
+		});
+		copy.constraints = copy.constraints
+			.filter((con) => con.kind !== 'PRIMARY KEY')
+			.map((con) => {
+				if (con.kind === 'FOREIGN KEY') {
+					const existingMappings =
+						con.fkMappings && con.fkMappings.length > 0
+							? con.fkMappings
+							: (con.columns.length > 0 ? con.columns : ['']).map((colName, i) => ({
+									id: makeId('fkm'),
+									column: colName,
+									refDatabase: con.refDatabase || currentDatabase,
+									refTable: con.refTable || '',
+									refColumn: con.refColumns?.[i] || con.refColumns?.[0] || ''
+								}));
+					return {
+						...con,
+						refDatabase: con.refDatabase || currentDatabase,
+						fkMappings: existingMappings
+					};
+				}
+				return con;
+			});
+		return copy;
+	}
+
+	async openSchemaModal(connectionId: string, database: string, tableName?: string) {
+		const isNew = !tableName;
+		const conn = this.getConnection(connectionId);
+		if (conn && !conn.databasesLoaded && !conn.loadingDatabases) {
+			void this.loadDatabases(connectionId);
+		}
+		const db = this.getDatabase(connectionId, database);
+		if (db && !db.objectsLoaded && !db.loadingObjects) {
+			void this.loadDatabaseObjects(connectionId, database);
+		}
+
+		let existingTable = tableName ? this.getTable(connectionId, database, tableName) : undefined;
+		if (tableName && (!existingTable || !existingTable.schemaLoaded)) {
+			existingTable = await this.loadTableDetail(connectionId, database, tableName);
+		}
+		if (tableName && !existingTable) {
+			this.showToast(`Could not load schema for "${tableName}"`, 'error');
+			return;
+		}
+
+		// Lazily warm up referenced FK tables so referenced column dropdowns populate immediately
+		if (existingTable) {
+			for (const con of existingTable.constraints) {
+				if (con.kind === 'FOREIGN KEY' && con.refTable) {
+					const refDb = con.refDatabase || database;
+					const refTbl = this.getTable(connectionId, refDb, con.refTable);
+					if (!refTbl?.schemaLoaded) {
+						void this.loadTableDetail(connectionId, refDb, con.refTable);
+					}
+				}
+			}
+		}
+
+		const rawDraft: DbExplorerTable = existingTable
+			? this.normalizeTableForSchemaEditor(existingTable, database)
+			: {
+					name: 'new_table',
+					schema: conn?.engine === 'mysql' ? database : 'public',
+					rowCountEstimate: 0,
+					sizeLabel: '0 KB',
+					columns: [
+						{
+							id: makeId('col'),
+							name: 'id',
+							type: 'bigint',
+							nullable: false,
+							primaryKey: true,
+							autoIncrement: true,
+							defaultValue: null,
+							comment: 'Primary identifier'
+						},
+						{
+							id: makeId('col'),
+							name: 'created_at',
+							type: conn?.engine === 'mysql' ? 'datetime' : 'timestamptz',
+							nullable: false,
+							primaryKey: false,
+							autoIncrement: false,
+							defaultValue: conn?.engine === 'mysql' ? 'CURRENT_TIMESTAMP' : 'now()'
+						}
+					],
+					indexes: [
+						{
+							id: makeId('idx'),
+							name: conn?.engine === 'mysql' ? 'PRIMARY' : 'new_table_pkey',
+							type: 'BTREE',
+							unique: true,
+							isPrimary: true,
+							columns: ['id'],
+							columnSpecs: [{ name: 'id', order: 'NONE' }]
+						}
+					],
+					constraints: [],
+					properties:
+						conn?.engine === 'mysql'
+							? { engine: 'InnoDB', charset: 'utf8mb4', collation: 'utf8mb4_0900_ai_ci', comment: '' }
+							: { tablespace: 'pg_default', comment: '' }
+				};
+
+		this.schemaModal = {
+			open: true,
+			connectionId,
+			database,
+			objectName: tableName || 'new_table',
+			isNew,
+			draft: rawDraft,
+			original: existingTable ? clonePlain(rawDraft) : undefined,
+			subTab: 'columns'
+		};
+	}
+
+	hasUnsavedSchemaChanges(): boolean {
+		const m = this.schemaModal;
+		if (!m) return false;
+		if (m.isNew) return true;
+		if (!m.original) return false;
+		return JSON.stringify($state.snapshot(m.draft)) !== JSON.stringify($state.snapshot(m.original));
+	}
+
+	closeSchemaModal(force = false) {
+		const m = this.schemaModal;
+		if (!m) return;
+		if (!force && !m.isNew && this.hasUnsavedSchemaChanges()) {
+			this.confirmModal = {
+				title: 'Discard schema changes?',
+				message: `"${m.draft.name}" has unapplied schema edits.`,
+				detail: 'Closing the schema editor will discard these local changes.',
+				confirmLabel: 'Discard & Close',
+				danger: true,
+				onConfirm: () => {
+					this.schemaModal = null;
+					this.confirmModal = null;
+				}
+			};
+			return;
+		}
+		this.schemaModal = null;
+	}
+
+	closeTab(tabId: string) {
+		const idx = this.tabs.findIndex((t) => t.id === tabId);
+		if (idx < 0) return;
+		const tab = this.tabs[idx];
+
+		const doClose = () => {
+			if (tab.txSessionId) {
+				const sid = tab.txSessionId;
+				tab.txSessionId = null;
+				void this.postQuery({ action: 'rollback', txSessionId: sid }).catch(() => {});
+			}
+			if (this.inspector.open && this.inspector.tabId === tabId) {
+				this.inspector.open = false;
+			}
+			const currentIdx = this.tabs.findIndex((t) => t.id === tabId);
+			if (currentIdx >= 0) {
+				this.tabs.splice(currentIdx, 1);
+				if (this.activeTabId === tabId) {
+					this.activeTabId = this.tabs[Math.max(0, currentIdx - 1)]?.id ?? '';
+				}
+			}
+		};
+
+		if (this.hasUnsavedChanges(tab)) {
+			this.confirmModal = {
+				title: 'Discard uncommitted changes?',
+				message: `"${tab.title}" has uncommitted edits or an active transaction.`,
+				detail: tab.txSessionId
+					? 'Closing this tab will roll back the active database transaction and discard local edits.'
+					: 'Closing this tab will discard local pending changes.',
+				confirmLabel: 'Discard & Close',
+				danger: true,
+				onConfirm: () => {
+					doClose();
+					this.confirmModal = null;
+				}
+			};
+			return;
+		}
+		doClose();
+	}
+
+	stopTabQuery(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.loading) return;
+		this.queryTokens.set(tabId, (this.queryTokens.get(tabId) ?? 0) + 1);
+		const qid = this.activeQueryIds.get(tabId);
+		if (qid) {
+			this.activeQueryIds.delete(tabId);
+			void this.postQuery({ action: 'cancel', queryId: qid }).catch(() => {});
+		}
+		tab.loading = false;
+		const conn = this.getConnection(tab.connectionId);
+		this.pushHistory({
+			connectionId: tab.connectionId,
+			connectionName: conn?.name || tab.connectionId,
+			database: tab.database,
+			sql: tab.kind === 'console' ? tab.sql : `SELECT * FROM ${tab.objectName} (aborted)`,
+			durationMs: 0,
+			rowCount: 0,
+			status: 'aborted',
+			error: 'Cancelled by user',
+			inTransaction: tab.inTransaction,
+			source: tab.kind === 'console' ? 'console' : 'table'
+		});
+		this.showToast('Query cancellation requested', 'info');
+	}
+
+	async runTabQuery(tabId: string, resetPage = false) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || (tab.kind !== 'table' && tab.kind !== 'view' && tab.kind !== 'custom_from')) return;
+
+		if (resetPage) tab.page = 1;
+		const token = (this.queryTokens.get(tabId) ?? 0) + 1;
+		this.queryTokens.set(tabId, token);
+		const queryId = makeId('q');
+		this.activeQueryIds.set(tabId, queryId);
+
+		tab.loading = true;
+		tab.error = null;
+
+		const conn = this.getConnection(tab.connectionId);
+		const startedAt = Date.now();
+
+		try {
+			let customFromSql: string | undefined;
+			if (tab.kind === 'custom_from') {
+				const cf = this.customFroms.find((c) => c.id === tab.customFromId);
+				if (!cf) throw new Error(`Custom From "${tab.objectName}" not found.`);
+				customFromSql = cf.sql;
+			}
+
+			const payload = await this.postExplorer<{ ok: boolean; result: DbExplorerGridResult }>({
+				action: 'query_data',
+				connectionId: tab.connectionId,
+				database: tab.database,
+				kind: tab.kind,
+				objectName: tab.objectName,
+				customFromSql,
+				whereClause: tab.whereClause,
+				orderByClause: tab.orderByClause,
+				page: tab.page,
+				pageSize: tab.pageSize,
+				txSessionId: tab.txSessionId || null,
+				queryId
+			});
+
+			if (this.queryTokens.get(tabId) !== token) return;
+
+			const result = payload.result;
+			tab.result = result;
+			tab.page = result.page;
+			if (conn) conn.connected = true;
+
+			// Keep user's column order when columns match, otherwise sync
+			const colNames = result.columns.map((c) => c.name);
+			if (
+				tab.columnOrder.length === 0 ||
+				!colNames.every((n) => tab.columnOrder.includes(n)) ||
+				tab.columnOrder.length !== colNames.length
+			) {
+				tab.columnOrder = colNames;
+			}
+
+			// Keep catalog table columns populated if they hadn't been expanded yet
+			if (tab.kind === 'table' && !result.grouped && result.columns.length > 0) {
+				const tbl = this.getTable(tab.connectionId, tab.database, tab.objectName);
+				if (tbl && tbl.columns.length === 0) {
+					tbl.columns = clonePlain(result.columns);
+				}
+			}
+
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: result.generatedSql,
+				durationMs: result.durationMs,
+				rowCount: result.rows.length,
+				status: 'ok',
+				inTransaction: tab.inTransaction,
+				source: 'table'
+			});
+		} catch (err) {
+			if (this.queryTokens.get(tabId) !== token) return;
+			const msg = err instanceof Error ? err.message : 'Query failed';
+			tab.error = msg;
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: `SELECT * FROM ${tab.objectName}${tab.whereClause ? ` WHERE ${tab.whereClause}` : ''}`,
+				durationMs: Date.now() - startedAt,
+				rowCount: 0,
+				status: 'error',
+				error: msg,
+				inTransaction: tab.inTransaction,
+				source: 'table'
+			});
+		} finally {
+			if (this.activeQueryIds.get(tabId) === queryId) {
+				this.activeQueryIds.delete(tabId);
+			}
+			if (this.queryTokens.get(tabId) === token) {
+				tab.loading = false;
+			}
+		}
+	}
+
+	// ---------- Inline Editing & Structured Parameterized Row Mutations ----------
+
+	stageCellEdit(tabId: string, rowKey: string, column: string, newValue: unknown) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.result?.editable) return;
+
+		const inserted = tab.insertedRows.find((r) => r.__rowKey === rowKey);
+		if (inserted) {
+			inserted[column] = newValue;
+			return;
+		}
+
+		const origRow = tab.result.rows.find((r) => r.__rowKey === rowKey);
+		if (!origRow) return;
+		const origVal = origRow[column];
+
+		if (!tab.cellEdits[rowKey]) tab.cellEdits[rowKey] = {};
+		const same =
+			(origVal === null && newValue === null) ||
+			(origVal !== null && newValue !== null && String(origVal) === String(newValue));
+
+		if (same) {
+			delete tab.cellEdits[rowKey][column];
+			if (Object.keys(tab.cellEdits[rowKey]).length === 0) {
+				delete tab.cellEdits[rowKey];
+			}
+		} else {
+			tab.cellEdits[rowKey][column] = { oldValue: origVal, newValue };
+		}
+	}
+
+	revertCellEdit(tabId: string, rowKey: string, column: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.cellEdits[rowKey]) return;
+		delete tab.cellEdits[rowKey][column];
+		if (Object.keys(tab.cellEdits[rowKey]).length === 0) {
+			delete tab.cellEdits[rowKey];
+		}
+	}
+
+	addBlankRow(tabId: string, templateRow?: DbExplorerRowRecord) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.result?.editable) return;
+
+		const key = makeId('newrow');
+		const row: DbExplorerRowRecord = {
+			__rowKey: key,
+			__isNew: true
+		};
+
+		for (const c of tab.result.columns) {
+			if (templateRow && !c.autoIncrement) {
+				row[c.name] = templateRow[c.name] ?? null;
+			} else if (c.autoIncrement) {
+				// Leave null so the database generates the auto-increment / identity key
+				row[c.name] = null;
+			} else if (c.defaultValue !== null) {
+				row[c.name] = parseDefaultLiteral(c.defaultValue);
+			} else {
+				row[c.name] = c.nullable ? null : '';
+			}
+		}
+
+		tab.insertedRows.unshift(row);
+		const firstEditable = tab.result.columns.find((c) => !c.autoIncrement) ?? tab.result.columns[0];
+		tab.selectedCell = { rowKey: key, column: firstEditable?.name || '' };
+		tab.selectedRowKeys = [key];
+		this.showToast(
+			tab.autoCommit
+				? 'New row staged — edit fields then click Save to insert'
+				: 'New row staged in transaction',
+			'info'
+		);
+	}
+
+	toggleDeleteSelectedRows(tabId: string, explicitKeys?: string[]) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.result?.editable) return;
+
+		const keys =
+			explicitKeys && explicitKeys.length > 0 ? [...explicitKeys] : [...tab.selectedRowKeys];
+		if (keys.length === 0 && tab.selectedCell) {
+			keys.push(tab.selectedCell.rowKey);
+		}
+		if (keys.length === 0) {
+			this.showToast('Select one or more rows first', 'info');
+			return;
+		}
+
+		const performDelete = () => {
+			for (const rk of keys) {
+				const newIdx = tab.insertedRows.findIndex((r) => r.__rowKey === rk);
+				if (newIdx >= 0) {
+					tab.insertedRows.splice(newIdx, 1);
+					continue;
+				}
+				if (tab.deletedRowKeys.includes(rk)) {
+					tab.deletedRowKeys = tab.deletedRowKeys.filter((k) => k !== rk);
+				} else {
+					tab.deletedRowKeys = [...tab.deletedRowKeys, rk];
+				}
+			}
+			if (tab.autoCommit && tab.deletedRowKeys.length > 0) {
+				void this.commitTabChanges(tabId);
+			}
+		};
+
+		const existingToDelete = keys.filter(
+			(k) => !tab.insertedRows.some((r) => r.__rowKey === k) && !tab.deletedRowKeys.includes(k)
+		);
+		if (tab.autoCommit && existingToDelete.length > 0) {
+			const pkCols = tab.result.primaryKeyColumns;
+			const snippet =
+				pkCols.length === 1
+					? `DELETE FROM ${tab.objectName} WHERE ${pkCols[0]} IN (${existingToDelete.map(formatSqlLiteral).join(', ')});`
+					: `DELETE FROM ${tab.objectName} WHERE ... (${existingToDelete.length} row${existingToDelete.length === 1 ? '' : 's'});`;
+			this.confirmModal = {
+				title: `Delete ${existingToDelete.length} row${existingToDelete.length === 1 ? '' : 's'}?`,
+				message: `Auto-commit is enabled. Deleting will immediately execute DELETE statements on ${tab.objectName}.`,
+				codeSnippet: snippet,
+				confirmLabel: 'Delete',
+				danger: true,
+				onConfirm: () => {
+					performDelete();
+					this.confirmModal = null;
+				}
+			};
+		} else {
+			performDelete();
+		}
+	}
+
+	async commitTabChanges(tabId: string): Promise<boolean> {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || tab.kind !== 'table' || !tab.result) return false;
+
+		const pkCols = tab.result.primaryKeyColumns;
+		const pageRows = tab.result.rows;
+
+		const updates: Array<{ pkValues: Record<string, unknown>; changes: Record<string, unknown> }> = [];
+		for (const [rowKey, edits] of Object.entries(tab.cellEdits)) {
+			const target = pageRows.find((r) => r.__rowKey === rowKey);
+			if (!target) continue;
+			const pkValues: Record<string, unknown> = {};
+			for (const pk of pkCols) pkValues[pk] = target[pk];
+			const changes: Record<string, unknown> = {};
+			for (const [colName, change] of Object.entries(edits)) {
+				changes[colName] = change.newValue;
+			}
+			if (Object.keys(changes).length > 0) {
+				updates.push({ pkValues, changes });
+			}
+		}
+
+		const inserts: Record<string, unknown>[] = tab.insertedRows.map((ins) => {
+			const clean: Record<string, unknown> = {};
+			for (const [k, v] of Object.entries(clonePlain(ins))) {
+				if (k === '__rowKey' || k === '__isNew') continue;
+				clean[k] = v;
+			}
+			return clean;
+		});
+
+		const deletes: Record<string, unknown>[] = [];
+		for (const rk of tab.deletedRowKeys) {
+			const target = pageRows.find((r) => r.__rowKey === rk);
+			if (!target) continue;
+			const pkValues: Record<string, unknown> = {};
+			for (const pk of pkCols) pkValues[pk] = target[pk];
+			deletes.push(pkValues);
+		}
+
+		if (updates.length === 0 && inserts.length === 0 && deletes.length === 0) {
+			if (tab.inTransaction) {
+				await this.commitTransaction(tabId);
+			}
+			return true;
+		}
+
+		const conn = this.getConnection(tab.connectionId);
+		const startedAt = Date.now();
+		tab.loading = true;
+		try {
+			const res = await this.postExplorer<{
+				ok: boolean;
+				statements: string[];
+				affectedRows: number;
+				durationMs: number;
+				txSessionId: string | null;
+				inTransaction: boolean;
+			}>({
+				action: 'mutate_rows',
+				connectionId: tab.connectionId,
+				database: tab.database,
+				tableName: tab.objectName,
+				txSessionId: tab.txSessionId || null,
+				autoBeginTx: !tab.autoCommit,
+				updates,
+				inserts,
+				deletes
+			});
+
+			tab.txSessionId = res.txSessionId;
+			tab.inTransaction = res.inTransaction;
+			if (tab.inTransaction) {
+				tab.txStatementsCount += res.statements.length;
+			}
+
+			for (const sql of res.statements) {
+				this.pushHistory({
+					connectionId: tab.connectionId,
+					connectionName: conn?.name || tab.connectionId,
+					database: tab.database,
+					sql,
+					durationMs: res.durationMs,
+					rowCount: res.affectedRows,
+					status: 'ok',
+					inTransaction: tab.inTransaction,
+					source: 'table'
+				});
+			}
+
+			tab.cellEdits = {};
+			tab.insertedRows = [];
+			tab.deletedRowKeys = [];
+			tab.loading = false;
+
+			await this.runTabQuery(tabId);
+			this.showToast(
+				tab.inTransaction
+					? `Applied ${res.statements.length} statement${res.statements.length === 1 ? '' : 's'} inside active transaction`
+					: `Saved ${res.statements.length} change${res.statements.length === 1 ? '' : 's'} (${res.affectedRows} affected)`,
+				'success'
+			);
+			return true;
+		} catch (err) {
+			tab.loading = false;
+			const msg = err instanceof Error ? err.message : 'Failed to save row changes';
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: `-- Row mutation on ${tab.objectName}`,
+				durationMs: Date.now() - startedAt,
+				rowCount: 0,
+				status: 'error',
+				error: msg,
+				inTransaction: tab.inTransaction,
+				source: 'table'
+			});
+			this.showToast(msg, 'error');
+			return false;
+		}
+	}
+
+	revertTabChanges(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		const pending = this.getPendingCount(tab);
+		if (pending === 0 && !tab.inTransaction) return;
+
+		tab.cellEdits = {};
+		tab.insertedRows = [];
+		tab.deletedRowKeys = [];
+		if (tab.inTransaction) {
+			void this.rollbackTransaction(tabId);
+		} else {
+			this.showToast(`Reverted ${pending} pending change${pending === 1 ? '' : 's'}`, 'info');
+		}
+	}
+
+	// ---------- Real Persistent Transactions ----------
+
+	toggleAutoCommit(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		if (!tab.autoCommit && (tab.inTransaction || this.getPendingCount(tab) > 0)) {
+			this.showToast('Commit or rollback active transaction before enabling Auto-commit', 'error');
+			return;
+		}
+		tab.autoCommit = !tab.autoCommit;
+		this.showToast(
+			tab.autoCommit
+				? 'Transaction mode: Auto-commit ON'
+				: 'Transaction mode: Manual (explicit commit/rollback)',
+			'info'
+		);
+	}
+
+	async beginTransaction(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.connectionId) {
+			this.showToast('Select a database connection first', 'error');
+			return;
+		}
+		const conn = this.getConnection(tab.connectionId);
+		try {
+			const res = await this.postQuery<{
+				ok: boolean;
+				txSessionId: string;
+				durationMs: number;
+			}>({
+				action: 'begin',
+				connectionId: tab.connectionId,
+				database: tab.database || undefined
+			});
+			tab.autoCommit = false;
+			tab.inTransaction = true;
+			tab.txSessionId = res.txSessionId;
+			tab.txStatementsCount = 0;
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: 'BEGIN TRANSACTION;',
+				durationMs: res.durationMs,
+				rowCount: 0,
+				status: 'ok',
+				inTransaction: true,
+				source: 'transaction'
+			});
+			this.showToast('Transaction started (BEGIN)', 'info');
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to start transaction',
+				'error'
+			);
+		}
+	}
+
+	async commitTransaction(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		if (this.getPendingCount(tab) > 0) {
+			const ok = await this.commitTabChanges(tabId);
+			if (!ok) return;
+		}
+		const conn = this.getConnection(tab.connectionId);
+		try {
+			let durationMs = 0;
+			if (tab.txSessionId) {
+				const res = await this.postQuery<{ ok: boolean; durationMs: number }>({
+					action: 'commit',
+					txSessionId: tab.txSessionId
+				});
+				durationMs = res.durationMs;
+			}
+			tab.txSessionId = null;
+			tab.inTransaction = false;
+			tab.txStatementsCount = 0;
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: 'COMMIT;',
+				durationMs,
+				rowCount: 0,
+				status: 'ok',
+				inTransaction: false,
+				source: 'transaction'
+			});
+			this.showToast('Transaction committed', 'success');
+			if (tab.kind === 'table') {
+				await this.runTabQuery(tabId);
+			}
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to commit transaction',
+				'error'
+			);
+		}
+	}
+
+	async rollbackTransaction(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		tab.cellEdits = {};
+		tab.insertedRows = [];
+		tab.deletedRowKeys = [];
+
+		const conn = this.getConnection(tab.connectionId);
+		try {
+			let durationMs = 0;
+			if (tab.txSessionId) {
+				const res = await this.postQuery<{ ok: boolean; durationMs: number }>({
+					action: 'rollback',
+					txSessionId: tab.txSessionId
+				});
+				durationMs = res.durationMs;
+			}
+			tab.txSessionId = null;
+			tab.inTransaction = false;
+			tab.txStatementsCount = 0;
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: 'ROLLBACK;',
+				durationMs,
+				rowCount: 0,
+				status: 'ok',
+				inTransaction: false,
+				source: 'transaction'
+			});
+			this.showToast('Transaction rolled back', 'info');
+			if (tab.kind === 'table') {
+				await this.runTabQuery(tabId);
+			}
+		} catch (err) {
+			tab.txSessionId = null;
+			tab.inTransaction = false;
+			tab.txStatementsCount = 0;
+			this.showToast(
+				err instanceof Error ? err.message : 'Rollback completed with warning',
+				'error'
+			);
+		}
+	}
+
+	// ---------- Real SQL Console Execution via /api/db/query ----------
+
+	async executeConsoleSql(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || tab.kind !== 'console') return;
+		if (!tab.connectionId) {
+			this.showToast('Select a database connection before running SQL', 'error');
+			return;
+		}
+
+		const token = (this.queryTokens.get(tabId) ?? 0) + 1;
+		this.queryTokens.set(tabId, token);
+		const queryId = makeId('q');
+		this.activeQueryIds.set(tabId, queryId);
+
+		tab.loading = true;
+		tab.error = null;
+
+		const conn = this.getConnection(tab.connectionId);
+		const sqlToRun = tab.sql.trim();
+		const startedAt = Date.now();
+
+		try {
+			const res = await this.postQuery<GeneralQueryApiResponse>({
+				action: 'execute',
+				connectionId: tab.connectionId,
+				database: tab.database || undefined,
+				sql: sqlToRun,
+				txSessionId: tab.txSessionId || null,
+				autoBeginTx: !tab.autoCommit,
+				queryId
+			});
+
+			if (this.queryTokens.get(tabId) !== token) return;
+
+			if (conn) conn.connected = true;
+
+			const prevInTx = tab.inTransaction;
+			tab.txSessionId = res.txSessionId;
+			tab.inTransaction = res.inTransaction;
+			if (!res.inTransaction) {
+				tab.txStatementsCount = 0;
+			} else if (prevInTx || !/^(BEGIN|START\s+TRANSACTION)\b/i.test(sqlToRun)) {
+				tab.txStatementsCount += res.statementsExecuted;
+			}
+
+			const normalizedSql = sqlToRun.endsWith(';') ? sqlToRun : `${sqlToRun};`;
+			tab.lastExecutedSql =
+				tab.inTransaction && tab.txStatementsCount > 0
+					? `-- Executed inside active transaction (statement #${tab.txStatementsCount})\n${normalizedSql}`
+					: normalizedSql;
+
+			tab.consoleMessages = [
+				{
+					level: 'info' as const,
+					text:
+						tab.inTransaction && tab.txStatementsCount > 0
+							? `[TX #${tab.txStatementsCount}] ${res.message}`
+							: res.message,
+					time: nowTimeLabel()
+				},
+				...tab.consoleMessages
+			].slice(0, 60);
+
+			if (res.hasResultSet) {
+				tab.result = {
+					columns: res.columns,
+					rows: res.rows,
+					totalRows: res.rows.length,
+					page: 1,
+					pageSize: Math.max(25, res.rows.length),
+					totalPages: 1,
+					durationMs: res.durationMs,
+					generatedSql: normalizedSql,
+					editable: false,
+					readOnlyReason: 'SQL console results are read-only',
+					primaryKeyColumns: [],
+					grouped: false
+				};
+				tab.consoleResultTab = 'results';
+				tab.columnOrder = res.columns.map((c) => c.name);
+			} else {
+				tab.result = null;
+				tab.consoleResultTab = 'messages';
+			}
+			tab.consoleAffectedRows = res.affectedRows;
+
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: sqlToRun,
+				durationMs: res.durationMs,
+				rowCount: res.affectedRows,
+				status: 'ok',
+				inTransaction: tab.inTransaction,
+				source: 'console'
+			});
+
+			// If user executed DDL in the SQL console, refresh cached objects for that DB
+			if (res.ddlExecuted && tab.database) {
+				const db = this.getDatabase(tab.connectionId, tab.database);
+				if (db?.objectsLoaded) {
+					void this.loadDatabaseObjects(tab.connectionId, tab.database, true);
+				}
+			}
+		} catch (err) {
+			if (this.queryTokens.get(tabId) !== token) return;
+			const msg = err instanceof Error ? err.message : 'SQL execution failed';
+			tab.error = msg;
+			tab.lastExecutedSql = sqlToRun;
+			tab.consoleMessages = [
+				{
+					level: 'error' as const,
+					text: tab.inTransaction
+						? `ERROR: ${msg} (Transaction still active — rollback to clear)`
+						: `ERROR: ${msg}`,
+					time: nowTimeLabel()
+				},
+				...tab.consoleMessages
+			].slice(0, 60);
+			tab.consoleResultTab = 'messages';
+
+			this.pushHistory({
+				connectionId: tab.connectionId,
+				connectionName: conn?.name || tab.connectionId,
+				database: tab.database,
+				sql: sqlToRun,
+				durationMs: Date.now() - startedAt,
+				rowCount: 0,
+				status: 'error',
+				error: msg,
+				inTransaction: tab.inTransaction,
+				source: 'console'
+			});
+		} finally {
+			if (this.activeQueryIds.get(tabId) === queryId) {
+				this.activeQueryIds.delete(tabId);
+			}
+			if (this.queryTokens.get(tabId) === token) {
+				tab.loading = false;
+			}
+		}
+	}
+
+	// ---------- SQL Preview for Table Explorer ----------
+
+	buildTablePreviewSql(tabId: string): string {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return '-- No active tab.';
+
+		const sections: string[] = [];
+		if (tab.result?.generatedSql) {
+			sections.push(`-- Current SELECT query\n${tab.result.generatedSql}`);
+		}
+
+		if (tab.kind === 'table' && tab.result) {
+			const pkCols = tab.result.primaryKeyColumns;
+			const pageRows = tab.result.rows;
+			const pendingStmts: string[] = [];
+
+			const buildWhere = (row: DbExplorerRowRecord | undefined, fallbackKey: string): string => {
+				if (row && pkCols.length > 0) {
+					return pkCols.map((pk) => `${pk} = ${formatSqlLiteral(row[pk])}`).join(' AND ');
+				}
+				return `${pkCols[0] || 'id'} = ${formatSqlLiteral(fallbackKey)}`;
+			};
+
+			for (const [rowKey, edits] of Object.entries(tab.cellEdits)) {
+				const target = pageRows.find((r) => r.__rowKey === rowKey);
+				const sets = Object.entries(edits).map(
+					([colName, change]) => `${colName} = ${formatSqlLiteral(change.newValue)}`
+				);
+				if (sets.length > 0) {
+					pendingStmts.push(
+						`UPDATE ${tab.objectName} SET ${sets.join(', ')} WHERE ${buildWhere(target, rowKey)};`
+					);
+				}
+			}
+
+			for (const ins of tab.insertedRows) {
+				const cols = tab.result.columns.filter(
+					(c) => !(c.autoIncrement && (ins[c.name] === null || ins[c.name] === undefined || ins[c.name] === ''))
+				);
+				const colNames = cols.map((c) => c.name);
+				pendingStmts.push(
+					`INSERT INTO ${tab.objectName} (${colNames.join(', ')}) VALUES (${colNames.map((c) => formatSqlLiteral(ins[c])).join(', ')});`
+				);
+			}
+
+			for (const rk of tab.deletedRowKeys) {
+				const target = pageRows.find((r) => r.__rowKey === rk);
+				pendingStmts.push(`DELETE FROM ${tab.objectName} WHERE ${buildWhere(target, rk)};`);
+			}
+
+			if (pendingStmts.length > 0) {
+				const body = !tab.autoCommit
+					? `BEGIN;\n${pendingStmts.join('\n')}\nCOMMIT;`
+					: pendingStmts.join('\n');
+				sections.push(
+					`-- Staged changes (${pendingStmts.length} statement${pendingStmts.length === 1 ? '' : 's'} queued)\n${body}`
+				);
+			}
+		}
+
+		return sections.join('\n\n') || '-- No SQL generated yet.';
+	}
+
+	buildExportQueryForTab(tabId: string): {
+		connectionId: string;
+		sql: string;
+		name: string;
+		defaultFilename: string;
+	} | null {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return null;
+
+		const slugify = (raw: string) =>
+			raw
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, '_')
+				.replace(/^_+|_+$/g, '') || 'query_export';
+
+		if (tab.kind === 'console') {
+			const sql = tab.sql.trim() || tab.lastExecutedSql?.trim() || '';
+			if (!sql) return null;
+			return {
+				connectionId: tab.connectionId,
+				sql,
+				name: tab.title || 'Console Query',
+				defaultFilename: slugify(tab.title || 'console_query')
+			};
+		}
+
+		let sql = '';
+		if (tab.result?.generatedSql) {
+			sql = tab.result.generatedSql
+				.trim()
+				.replace(/;\s*$/, '')
+				.replace(/\s+LIMIT\s+\d+(?:\s+OFFSET\s+\d+)?\s*$/i, '')
+				.trim();
+		} else {
+			const conn = this.getConnection(tab.connectionId);
+			const engine = conn?.engine ?? 'postgres';
+			const target = quoteObjName(tab.objectName, engine);
+			const clauses: string[] = [];
+			if (tab.whereClause.trim()) clauses.push(`WHERE ${tab.whereClause.trim()}`);
+			if (tab.orderByClause.trim()) clauses.push(`ORDER BY ${tab.orderByClause.trim()}`);
+			sql = `SELECT *\nFROM ${target}${clauses.length > 0 ? `\n${clauses.join('\n')}` : ''}`;
+		}
+
+		if (!sql) return null;
+		return {
+			connectionId: tab.connectionId,
+			sql,
+			name: tab.objectName || tab.title,
+			defaultFilename: slugify(tab.objectName || tab.title)
+		};
+	}
+
+	async uploadCopyScript(filename: string, content: string): Promise<DbExplorerCopyScript | null> {
+		try {
+			const res = await this.postExplorer<{ ok: boolean; item: DbExplorerCopyScript }>({
+				action: 'save_copy_script',
+				filename,
+				content
+			});
+			const item = res.item;
+			const idx = this.copyScripts.findIndex((s) => s.filename === item.filename);
+			if (idx >= 0) {
+				this.copyScripts[idx] = item;
+			} else {
+				this.copyScripts = [...this.copyScripts, item].sort((a, b) => a.name.localeCompare(b.name));
+			}
+			this.selectedCopyFormat = toCustomCopyFormatId(item.filename);
+			this.showToast(`Uploaded copy script "${item.name}"`, 'success');
+			return item;
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to upload copy script',
+				'error'
+			);
+			return null;
+		}
+	}
+
+	async deleteCopyScript(filename: string): Promise<void> {
+		try {
+			await this.postExplorer({ action: 'delete_copy_script', filename });
+			const removed = this.copyScripts.find((s) => s.filename === filename);
+			this.copyScripts = this.copyScripts.filter((s) => s.filename !== filename);
+			if (this.selectedCopyFormat === toCustomCopyFormatId(filename)) {
+				this.selectedCopyFormat = 'csv';
+			}
+			this.showToast(`Removed copy script "${removed?.name ?? filename}"`, 'info');
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to remove copy script',
+				'error'
+			);
+		}
+	}
+
+	openSqlPreviewModal(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		const conn = this.getConnection(tab.connectionId);
+		this.ddlModal = {
+			open: true,
+			title: `SQL Preview · ${tab.title}`,
+			subtitle: `${conn?.name || tab.connectionId} / ${tab.database}`,
+			sql: this.buildTablePreviewSql(tabId),
+			connectionId: tab.connectionId,
+			database: tab.database
+		};
+	}
+
+	// ---------- Real Schema & Database DDL via /api/db/query ----------
+
+	async applySchemaModal() {
+		const modal = this.schemaModal;
+		if (!modal) return;
+		const conn = this.getConnection(modal.connectionId);
+		if (!conn) return;
+
+		const draft = clonePlain(modal.draft);
+		modal.error = null;
+		const name = draft.name.trim();
+		if (!name) {
+			modal.error = 'Table name is required';
+			this.showToast(modal.error, 'error');
+			return;
+		}
+		if (draft.columns.length === 0) {
+			modal.error = 'Table must have at least one column';
+			this.showToast(modal.error, 'error');
+			return;
+		}
+		draft.name = name;
+		draft.indexes = draft.indexes.map((idx) => {
+			const cleanSpecs = (
+				idx.columnSpecs ?? idx.columns.map((c) => ({ name: c, order: 'NONE' as const }))
+			).filter((s) => Boolean(s.name?.trim()));
+			return {
+				...idx,
+				columnSpecs: cleanSpecs,
+				columns: cleanSpecs.map((s) => s.name)
+			};
+		});
+		draft.constraints = draft.constraints.map((con) => ({
+			...con,
+			columns: con.columns.filter((c) => Boolean(c?.trim()))
+		}));
+
+		const sql = modal.isNew
+			? generateTableDdl(draft, conn.engine, modal.database)
+			: generateAlterTableDdl(modal.original!, draft, conn.engine, modal.database).sql;
+
+		if (
+			!sql.trim() ||
+			sql.trim().startsWith('-- No pending schema changes') ||
+			sql.trim().startsWith('-- No schema changes')
+		) {
+			this.showToast('No DDL changes to apply', 'info');
+			return;
+		}
+
+		const startedAt = Date.now();
+		try {
+			const res = await this.postQuery<GeneralQueryApiResponse>({
+				action: 'execute',
+				connectionId: modal.connectionId,
+				database: modal.database,
+				sql
+			});
+
+			const previousName = modal.objectName;
+			// Refresh real objects & table detail from DB so local state matches server truth
+			await this.loadDatabaseObjects(modal.connectionId, modal.database, true);
+			const refreshedTable = await this.loadTableDetail(
+				modal.connectionId,
+				modal.database,
+				name,
+				true
+			);
+
+			if (!modal.isNew && previousName !== name) {
+				for (const t of this.tabs) {
+					if (
+						t.kind === 'table' &&
+						t.connectionId === modal.connectionId &&
+						t.database === modal.database &&
+						t.objectName === previousName
+					) {
+						t.objectName = name;
+						t.title = name;
+					}
+				}
+			}
+
+			const syncedDraft = refreshedTable
+				? this.normalizeTableForSchemaEditor(refreshedTable, modal.database)
+				: draft;
+
+			modal.isNew = false;
+			modal.objectName = name;
+			modal.original = clonePlain(syncedDraft);
+			modal.draft = clonePlain(syncedDraft);
+
+			const openTableTab = this.tabs.find(
+				(t) =>
+					t.kind === 'table' &&
+					t.connectionId === modal.connectionId &&
+					t.database === modal.database &&
+					t.objectName === name
+			);
+			if (openTableTab) {
+				void this.runTabQuery(openTableTab.id);
+			}
+
+			this.pushHistory({
+				connectionId: modal.connectionId,
+				connectionName: conn.name,
+				database: modal.database,
+				sql,
+				durationMs: res.durationMs,
+				rowCount: 0,
+				status: 'ok',
+				source: 'ddl'
+			});
+			this.schemaModal = null;
+			this.showToast(`Schema applied for ${name}`, 'success');
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : 'Failed to apply schema DDL';
+			modal.error = msg;
+			this.pushHistory({
+				connectionId: modal.connectionId,
+				connectionName: conn.name,
+				database: modal.database,
+				sql,
+				durationMs: Date.now() - startedAt,
+				rowCount: 0,
+				status: 'error',
+				error: msg,
+				source: 'ddl'
+			});
+			this.showToast(msg, 'error');
+		}
+	}
+
+	// Database CRUD
+	openCreateDatabaseModal(connectionId: string) {
+		const conn = this.getConnection(connectionId);
+		this.dbModal = {
+			open: true,
+			mode: 'create',
+			connectionId,
+			name: '',
+			encoding: conn?.engine === 'mysql' ? 'utf8mb4' : 'UTF8',
+			collation: conn?.engine === 'mysql' ? 'utf8mb4_0900_ai_ci' : 'en_US.UTF-8',
+			owner: conn?.user || (conn?.engine === 'mysql' ? '' : 'postgres')
+		};
+	}
+
+	openEditDatabaseModal(connectionId: string, dbName: string) {
+		const db = this.getDatabase(connectionId, dbName);
+		if (!db) return;
+		this.dbModal = {
+			open: true,
+			mode: 'edit',
+			connectionId,
+			originalName: db.name,
+			originalEncoding: db.encoding,
+			originalCollation: db.collation,
+			originalOwner: db.owner || '',
+			name: db.name,
+			encoding: db.encoding,
+			collation: db.collation,
+			owner: db.owner || ''
+		};
+	}
+
+	async saveDatabaseModal() {
+		const m = this.dbModal;
+		if (!m || !m.name.trim()) return;
+		const conn = this.getConnection(m.connectionId);
+		if (!conn) return;
+		const cleanName = m.name.trim();
+
+		const sql = generateDatabaseDdl({
+			mode: m.mode,
+			engine: conn.engine,
+			original:
+				m.mode === 'edit'
+					? {
+							name: m.originalName || cleanName,
+							encoding: m.originalEncoding ?? m.encoding,
+							collation: m.originalCollation ?? m.collation,
+							owner: m.originalOwner ?? ''
+						}
+					: undefined,
+			draft: {
+				name: cleanName,
+				encoding: m.encoding,
+				collation: m.collation,
+				owner: m.owner
+			}
+		});
+
+		if (
+			!sql.trim() ||
+			sql.trim().startsWith('-- No pending database changes') ||
+			sql.trim().startsWith('-- No database changes')
+		) {
+			this.dbModal = null;
+			return;
+		}
+
+		// Execute database-level DDL on the connection's default maintenance database
+		const execDb = conn.defaultDatabase || undefined;
+		const startedAt = Date.now();
+		try {
+			const res = await this.postQuery<GeneralQueryApiResponse>({
+				action: 'execute',
+				connectionId: conn.id,
+				database: execDb,
+				sql
+			});
+
+			await this.loadDatabases(conn.id, true);
+
+			if (m.mode === 'create') {
+				if (conn.visibleDatabases.length > 0 && !conn.visibleDatabases.includes(cleanName)) {
+					await this.saveVisibleDatabases(conn.id, [...conn.visibleDatabases, cleanName]);
+				}
+				this.expandedNodes[`conn:${conn.id}`] = true;
+				this.showToast(`Created database ${cleanName}`, 'success');
+			} else if (m.originalName) {
+				if (conn.visibleDatabases.includes(m.originalName)) {
+					const nextVis = conn.visibleDatabases.map((v) =>
+						v === m.originalName ? cleanName : v
+					);
+					await this.saveVisibleDatabases(conn.id, nextVis);
+				}
+				this.showToast(`Updated database ${cleanName}`, 'success');
+			}
+
+			this.pushHistory({
+				connectionId: conn.id,
+				connectionName: conn.name,
+				database: cleanName,
+				sql,
+				durationMs: res.durationMs,
+				rowCount: 0,
+				status: 'ok',
+				source: 'ddl'
+			});
+			this.dbModal = null;
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : 'Database DDL failed';
+			this.pushHistory({
+				connectionId: conn.id,
+				connectionName: conn.name,
+				database: cleanName,
+				sql,
+				durationMs: Date.now() - startedAt,
+				rowCount: 0,
+				status: 'error',
+				error: msg,
+				source: 'ddl'
+			});
+			this.showToast(msg, 'error');
+		}
+	}
+
+	requestDropDatabase(connectionId: string, dbName: string) {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return;
+		const sql = `DROP DATABASE ${quoteObjName(dbName, conn.engine)};`;
+		this.confirmModal = {
+			title: `Drop database "${dbName}"?`,
+			message: `All tables, views, and routines inside "${dbName}" will be permanently deleted on the server.`,
+			codeSnippet: sql,
+			confirmLabel: 'Drop Database',
+			danger: true,
+			onConfirm: async () => {
+				const startedAt = Date.now();
+				try {
+					const execDb =
+						conn.defaultDatabase && conn.defaultDatabase !== dbName
+							? conn.defaultDatabase
+							: conn.engine === 'postgres'
+								? 'postgres'
+								: undefined;
+					const res = await this.postQuery<GeneralQueryApiResponse>({
+						action: 'execute',
+						connectionId: conn.id,
+						database: execDb,
+						sql
+					});
+					await this.loadDatabases(conn.id, true);
+					if (conn.visibleDatabases.includes(dbName)) {
+						await this.saveVisibleDatabases(
+							conn.id,
+							conn.visibleDatabases.filter((v) => v !== dbName)
+						);
+					}
+					this.tabs = this.tabs.filter(
+						(t) => !(t.connectionId === connectionId && t.database === dbName)
+					);
+					if (!this.tabs.some((t) => t.id === this.activeTabId)) {
+						this.activeTabId = this.tabs[0]?.id ?? '';
+					}
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database: dbName,
+						sql,
+						durationMs: res.durationMs,
+						rowCount: 0,
+						status: 'ok',
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(`Dropped database ${dbName}`, 'info');
+				} catch (err) {
+					const msg = err instanceof Error ? err.message : 'Failed to drop database';
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database: dbName,
+						sql,
+						durationMs: Date.now() - startedAt,
+						rowCount: 0,
+						status: 'error',
+						error: msg,
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(msg, 'error');
+				}
+			}
+		};
+	}
+
+	requestDropTable(connectionId: string, database: string, tableName: string) {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return;
+		const qTbl = quoteObjName(tableName, conn.engine);
+		const sql = conn.engine === 'mysql' ? `DROP TABLE ${qTbl};` : `DROP TABLE ${qTbl} CASCADE;`;
+		this.confirmModal = {
+			title: `Drop table "${tableName}"?`,
+			message: `This will permanently drop "${database}.${tableName}" on the database server and close open tabs referencing it.`,
+			codeSnippet: sql,
+			confirmLabel: 'Drop Table',
+			danger: true,
+			onConfirm: async () => {
+				const startedAt = Date.now();
+				try {
+					const res = await this.postQuery<GeneralQueryApiResponse>({
+						action: 'execute',
+						connectionId: conn.id,
+						database,
+						sql
+					});
+					await this.loadDatabaseObjects(connectionId, database, true);
+					this.tabs = this.tabs.filter(
+						(t) =>
+							!(
+								t.connectionId === connectionId &&
+								t.database === database &&
+								t.objectName === tableName
+							)
+					);
+					if (!this.tabs.some((t) => t.id === this.activeTabId)) {
+						this.activeTabId = this.tabs[0]?.id ?? '';
+					}
+					if (
+						this.schemaModal &&
+						this.schemaModal.connectionId === connectionId &&
+						this.schemaModal.database === database &&
+						this.schemaModal.objectName === tableName
+					) {
+						this.schemaModal = null;
+					}
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database,
+						sql,
+						durationMs: res.durationMs,
+						rowCount: 0,
+						status: 'ok',
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(`Dropped table ${tableName}`, 'info');
+				} catch (err) {
+					const msg = err instanceof Error ? err.message : 'Failed to drop table';
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database,
+						sql,
+						durationMs: Date.now() - startedAt,
+						rowCount: 0,
+						status: 'error',
+						error: msg,
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(msg, 'error');
+				}
+			}
+		};
+	}
+
+	requestTruncateTable(connectionId: string, database: string, tableName: string) {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return;
+		const sql = `TRUNCATE TABLE ${quoteObjName(tableName, conn.engine)};`;
+		this.confirmModal = {
+			title: `Truncate table "${tableName}"?`,
+			message: `Removes all rows from "${database}.${tableName}" on the server while keeping table structure intact.`,
+			codeSnippet: sql,
+			confirmLabel: 'Truncate',
+			danger: true,
+			onConfirm: async () => {
+				const startedAt = Date.now();
+				try {
+					const res = await this.postQuery<GeneralQueryApiResponse>({
+						action: 'execute',
+						connectionId: conn.id,
+						database,
+						sql
+					});
+					const tbl = this.getTable(connectionId, database, tableName);
+					if (tbl) tbl.rowCountEstimate = 0;
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database,
+						sql,
+						durationMs: res.durationMs,
+						rowCount: 0,
+						status: 'ok',
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					const openTab = this.tabs.find(
+						(t) =>
+							t.kind === 'table' &&
+							t.connectionId === connectionId &&
+							t.database === database &&
+							t.objectName === tableName
+					);
+					if (openTab) await this.runTabQuery(openTab.id, true);
+					this.showToast(`Truncated ${tableName}`, 'info');
+				} catch (err) {
+					const msg = err instanceof Error ? err.message : 'Failed to truncate table';
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database,
+						sql,
+						durationMs: Date.now() - startedAt,
+						rowCount: 0,
+						status: 'error',
+						error: msg,
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(msg, 'error');
+				}
+			}
+		};
+	}
+
+	requestDropView(connectionId: string, database: string, viewName: string) {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return;
+		const sql = `DROP VIEW ${quoteObjName(viewName, conn.engine)};`;
+		this.confirmModal = {
+			title: `Drop view "${viewName}"?`,
+			message: `Permanently drops view "${database}.${viewName}" from the database server.`,
+			codeSnippet: sql,
+			confirmLabel: 'Drop View',
+			danger: true,
+			onConfirm: async () => {
+				const startedAt = Date.now();
+				try {
+					const res = await this.postQuery<GeneralQueryApiResponse>({
+						action: 'execute',
+						connectionId: conn.id,
+						database,
+						sql
+					});
+					await this.loadDatabaseObjects(connectionId, database, true);
+					this.tabs = this.tabs.filter(
+						(t) =>
+							!(
+								t.kind === 'view' &&
+								t.connectionId === connectionId &&
+								t.database === database &&
+								t.objectName === viewName
+							)
+					);
+					if (!this.tabs.some((t) => t.id === this.activeTabId)) {
+						this.activeTabId = this.tabs[0]?.id ?? '';
+					}
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database,
+						sql,
+						durationMs: res.durationMs,
+						rowCount: 0,
+						status: 'ok',
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(`Dropped view ${viewName}`, 'info');
+				} catch (err) {
+					const msg = err instanceof Error ? err.message : 'Failed to drop view';
+					this.pushHistory({
+						connectionId: conn.id,
+						connectionName: conn.name,
+						database,
+						sql,
+						durationMs: Date.now() - startedAt,
+						rowCount: 0,
+						status: 'error',
+						error: msg,
+						source: 'ddl'
+					});
+					this.confirmModal = null;
+					this.showToast(msg, 'error');
+				}
+			}
+		};
+	}
+
+	// ---------- Custom Froms CRUD (Local Filesystem Persistence) ----------
+
+	openCreateCustomFromModal(connectionId?: string, database?: string) {
+		const fallbackConn = this.workspaceConnections[0] ?? this.connections[0];
+		const connId = connectionId || this.activeTab?.connectionId || fallbackConn?.id || '';
+		const conn = this.getConnection(connId);
+		const dbName =
+			database ||
+			(this.activeTab?.connectionId === connId ? this.activeTab.database : '') ||
+			conn?.databases[0]?.name ||
+			conn?.defaultDatabase ||
+			'';
+		const baseTable = conn?.databases.find((d) => d.name === dbName)?.tables[0]?.name || 'your_table';
+
+		this.customFromModal = {
+			open: true,
+			mode: 'create',
+			name: '',
+			connectionId: connId,
+			database: dbName,
+			baseTable,
+			description: '',
+			sql: `SELECT t.*\nFROM ${baseTable} t`
+		};
+
+		if (conn && !conn.databasesLoaded && !conn.loadingDatabases) {
+			void this.loadDatabases(conn.id).then((dbs) => {
+				if (this.customFromModal && !this.customFromModal.database && dbs[0]) {
+					this.customFromModal.database = dbs[0].name;
+				}
+			});
+		}
+	}
+
+	openEditCustomFromModal(id: string) {
+		const cf = this.customFroms.find((c) => c.id === id);
+		if (!cf) return;
+		this.customFromModal = {
+			open: true,
+			mode: 'edit',
+			id: cf.id,
+			name: cf.name,
+			connectionId: cf.connectionId,
+			database: cf.database,
+			baseTable: cf.baseTable,
+			description: cf.description,
+			sql: cf.sql
+		};
+		const conn = this.getConnection(cf.connectionId);
+		if (conn && !conn.databasesLoaded && !conn.loadingDatabases) {
+			void this.loadDatabases(conn.id);
+		}
+	}
+
+	async saveCustomFromModal() {
+		const m = this.customFromModal;
+		if (!m || !m.name.trim() || !m.sql.trim()) return;
+		if (!m.connectionId || !m.database) {
+			this.showToast('Select both a connection and database for this Custom From', 'error');
+			return;
+		}
+
+		const itemPayload: Partial<DbExplorerCustomFrom> = {
+			id: m.mode === 'edit' && m.id ? m.id : makeId('cf'),
+			name: m.name.trim(),
+			connectionId: m.connectionId,
+			database: m.database,
+			baseTable: m.baseTable || '',
+			description: m.description.trim(),
+			sql: m.sql.trim()
+		};
+
+		try {
+			const res = await this.postExplorer<{ ok: boolean; item: DbExplorerCustomFrom }>({
+				action: 'save_custom_from',
+				item: itemPayload
+			});
+			const saved = res.item;
+			if (m.mode === 'create') {
+				this.customFroms = [saved, ...this.customFroms];
+				this.expandedNodes['section:custom_froms'] = true;
+				this.customFromModal = null;
+				this.showToast(`Saved custom from "${saved.name}"`, 'success');
+				void this.openCustomFromTab(saved.id);
+			} else {
+				const idx = this.customFroms.findIndex((c) => c.id === saved.id);
+				if (idx >= 0) this.customFroms[idx] = saved;
+				const openTab = this.tabs.find(
+					(t) => t.kind === 'custom_from' && t.customFromId === saved.id
+				);
+				if (openTab) {
+					openTab.title = saved.name;
+					openTab.objectName = saved.name;
+					openTab.connectionId = saved.connectionId;
+					openTab.database = saved.database;
+					void this.runTabQuery(openTab.id, true);
+				}
+				this.customFromModal = null;
+				this.showToast(`Updated custom from "${saved.name}"`, 'success');
+			}
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to save custom from',
+				'error'
+			);
+		}
+	}
+
+	requestDeleteCustomFrom(id: string) {
+		const cf = this.customFroms.find((c) => c.id === id);
+		if (!cf) return;
+		this.confirmModal = {
+			title: `Delete custom from "${cf.name}"?`,
+			message: `Deletes local virtual query file ${cf.filePath}. Your database is never modified.`,
+			confirmLabel: 'Delete',
+			danger: true,
+			onConfirm: async () => {
+				try {
+					await this.postExplorer({ action: 'delete_custom_from', id });
+					this.customFroms = this.customFroms.filter((c) => c.id !== id);
+					this.tabs = this.tabs.filter((t) => t.customFromId !== id);
+					if (!this.tabs.some((t) => t.id === this.activeTabId)) {
+						this.activeTabId = this.tabs[0]?.id ?? '';
+					}
+					this.confirmModal = null;
+					this.showToast(`Deleted "${cf.name}"`, 'info');
+				} catch (err) {
+					this.confirmModal = null;
+					this.showToast(
+						err instanceof Error ? err.message : 'Failed to delete custom from',
+						'error'
+					);
+				}
+			}
+		};
+	}
+
+	// ---------- Saved Queries (Local Filesystem Persistence) ----------
+
+	openSaveQueryModal(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		const existing = tab.consoleSavedQueryId
+			? this.savedQueries.find((q) => q.id === tab.consoleSavedQueryId)
+			: undefined;
+		this.saveQueryModal = {
+			open: true,
+			tabId,
+			name: existing?.name || tab.title
+		};
+	}
+
+	async confirmSaveQuery() {
+		const m = this.saveQueryModal;
+		if (!m || !m.name.trim()) return;
+		const tab = this.tabs.find((t) => t.id === m.tabId);
+		if (!tab) return;
+
+		const itemPayload: Partial<DbExplorerSavedQuery> = {
+			id: tab.consoleSavedQueryId || makeId('sq'),
+			name: m.name.trim(),
+			connectionId: tab.connectionId,
+			database: tab.database,
+			sql: tab.sql
+		};
+
+		try {
+			const res = await this.postExplorer<{ ok: boolean; item: DbExplorerSavedQuery }>({
+				action: 'save_query',
+				item: itemPayload
+			});
+			const saved = res.item;
+			const idx = this.savedQueries.findIndex((q) => q.id === saved.id);
+			if (idx >= 0) {
+				this.savedQueries[idx] = saved;
+			} else {
+				this.savedQueries = [saved, ...this.savedQueries];
+			}
+			tab.consoleSavedQueryId = saved.id;
+			tab.title = saved.name;
+			this.saveQueryModal = null;
+			this.showToast(`Saved query "${saved.name}"`, 'success');
+		} catch (err) {
+			this.showToast(err instanceof Error ? err.message : 'Failed to save query', 'error');
+		}
+	}
+
+	async deleteSavedQuery(id: string) {
+		try {
+			await this.postExplorer({ action: 'delete_query', id });
+			this.savedQueries = this.savedQueries.filter((q) => q.id !== id);
+			this.showToast('Deleted saved query', 'info');
+		} catch (err) {
+			this.showToast(err instanceof Error ? err.message : 'Failed to delete query', 'error');
+		}
+	}
+
+	// ---------- DDL Inspector Modal ----------
+
+	async openDdlForObject(
+		connectionId: string,
+		database: string,
+		kind: 'table' | 'view' | 'custom_from' | 'routine',
+		name: string,
+		customFromId?: string
+	) {
+		const conn = this.getConnection(connectionId);
+		let sql = '';
+		if (kind === 'table') {
+			let t = this.getTable(connectionId, database, name);
+			if (!t?.schemaLoaded) {
+				t = await this.loadTableDetail(connectionId, database, name);
+			}
+			if (t) sql = generateTableDdl(t, conn?.engine || 'postgres', database);
+		} else if (kind === 'view') {
+			const v = this.getView(connectionId, database, name);
+			if (v) sql = v.definition;
+		} else if (kind === 'custom_from') {
+			const cf = this.customFroms.find((c) => c.id === customFromId || c.name === name);
+			if (cf) {
+				sql = `-- Local virtual table: ${cf.filePath}\n-- ${cf.description || 'Custom FROM definition'}\n\n${cf.sql};`;
+			}
+		} else if (kind === 'routine') {
+			const r = this.getDatabase(connectionId, database)?.routines.find((x) => x.name === name);
+			if (r) sql = r.definition;
+		}
+		this.ddlModal = {
+			open: true,
+			title: `DDL · ${name}`,
+			subtitle: `${conn?.name || connectionId} / ${database}`,
+			sql: sql || '-- No DDL available.',
+			connectionId,
+			database
+		};
+	}
+
+	// ---------- Field / Record Inspector ----------
+
+	openInspector(opts: {
+		tabId: string;
+		rowKey: string;
+		column?: string;
+		mode: 'field' | 'record';
+		fullScreen?: boolean;
+	}) {
+		this.inspector = {
+			open: true,
+			tabId: opts.tabId,
+			rowKey: opts.rowKey,
+			column: opts.column,
+			mode: opts.mode,
+			fullScreen: opts.fullScreen ?? false
+		};
+	}
+
+	pushHistory(entry: Omit<DbExplorerQueryHistoryEntry, 'id' | 'timestamp'>) {
+		this.history = [
+			{
+				id: makeId('qh'),
+				timestamp: nowTimeLabel(),
+				...entry
+			},
+			...this.history
+		].slice(0, 120);
+	}
+}

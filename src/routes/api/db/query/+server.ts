@@ -1,0 +1,109 @@
+import { json } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { loadWorkspace } from '$lib/server/workspace/fs-store';
+import {
+	beginTxSession,
+	cancelActiveQuery,
+	commitTxSession,
+	executeGeneralQuery,
+	rollbackTxSession
+} from '$lib/server/db/query-runner';
+import { invalidateConnectionSchemaCache } from '$lib/server/db/schema-cache';
+
+export const POST: RequestHandler = async ({ request }) => {
+	try {
+		const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+		if (!body || typeof body !== 'object') {
+			return json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
+		}
+
+		const action = typeof body.action === 'string' && body.action.trim() ? body.action.trim() : 'execute';
+		const workspace = await loadWorkspace();
+
+		if (action === 'begin') {
+			const connectionId = String(body.connectionId || '').trim();
+			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
+			if (!connectionId) {
+				return json({ ok: false, error: 'connectionId is required to begin a transaction.' }, { status: 400 });
+			}
+			const result = await beginTxSession(workspace, connectionId, database || undefined);
+			return json({ ok: true, ...result });
+		}
+
+		if (action === 'commit') {
+			const txSessionId = String(body.txSessionId || '').trim();
+			if (!txSessionId) {
+				return json({ ok: false, error: 'txSessionId is required to commit a transaction.' }, { status: 400 });
+			}
+			const result = await commitTxSession(txSessionId);
+			return json({ ok: true, ...result });
+		}
+
+		if (action === 'rollback') {
+			const txSessionId = String(body.txSessionId || '').trim();
+			if (!txSessionId) {
+				return json({ ok: false, error: 'txSessionId is required to roll back a transaction.' }, { status: 400 });
+			}
+			const result = await rollbackTxSession(txSessionId);
+			return json({ ok: true, ...result });
+		}
+
+		if (action === 'cancel') {
+			const queryId = String(body.queryId || '').trim();
+			if (!queryId) {
+				return json({ ok: false, error: 'queryId is required to cancel a query.' }, { status: 400 });
+			}
+			const result = await cancelActiveQuery(workspace, queryId);
+			return json({ ok: true, ...result });
+		}
+
+		if (action === 'execute') {
+			const connectionId = String(body.connectionId || '').trim();
+			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
+			const sql = typeof body.sql === 'string' ? body.sql : '';
+			if (!connectionId) {
+				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+			}
+			if (!sql.trim()) {
+				return json({ ok: false, error: 'SQL query cannot be empty.' }, { status: 400 });
+			}
+
+			const rawTimeout = Number(body.timeoutMs);
+			const timeoutMs =
+				Number.isFinite(rawTimeout) && rawTimeout > 0
+					? Math.max(1000, Math.min(300000, Math.floor(rawTimeout)))
+					: 30000;
+
+			const params =
+				body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+					? (body.params as Record<string, unknown>)
+					: undefined;
+
+			const res = await executeGeneralQuery(workspace, {
+				connectionId,
+				database: database || undefined,
+				sql,
+				params,
+				txSessionId: typeof body.txSessionId === 'string' && body.txSessionId ? body.txSessionId : null,
+				autoBeginTx: Boolean(body.autoBeginTx),
+				timeoutMs,
+				queryId: typeof body.queryId === 'string' && body.queryId ? body.queryId : undefined
+			});
+
+			if (res.ddlExecuted) {
+				await invalidateConnectionSchemaCache(
+					connectionId,
+					database || undefined,
+					workspace.settings.dataDir
+				).catch(() => {});
+			}
+
+			return json({ ok: true, ...res });
+		}
+
+		return json({ ok: false, error: `Unknown query action: ${action}` }, { status: 400 });
+	} catch (err) {
+		const message = err instanceof Error ? err.message : 'Database query execution failed.';
+		return json({ ok: false, error: message }, { status: 400 });
+	}
+};
