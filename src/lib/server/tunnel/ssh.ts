@@ -192,6 +192,7 @@ interface SshPoolRegistry {
 	clients: Map<string, PooledSshClient>;
 	connecting: Map<string, Promise<PooledSshClient>>;
 	tunnels: Map<string, PooledTunnel>;
+	tunnelsOpening: Map<string, Promise<PooledTunnel>>;
 	knownConnections: Map<string, SshConnection>;
 }
 
@@ -205,8 +206,12 @@ function getPoolRegistry(): SshPoolRegistry {
 			clients: new Map<string, PooledSshClient>(),
 			connecting: new Map<string, Promise<PooledSshClient>>(),
 			tunnels: new Map<string, PooledTunnel>(),
+			tunnelsOpening: new Map<string, Promise<PooledTunnel>>(),
 			knownConnections: new Map<string, SshConnection>()
 		};
+	}
+	if (!globalRegistry.__apiBenchSshPool.tunnelsOpening) {
+		globalRegistry.__apiBenchSshPool.tunnelsOpening = new Map<string, Promise<PooledTunnel>>();
 	}
 	return globalRegistry.__apiBenchSshPool;
 }
@@ -420,67 +425,94 @@ export class Ssh2TunnelProvider implements TunnelProvider {
 			await this.destroyPooledTunnel(existingTunnel);
 		}
 
-		const sockets = new Set<net.Socket>();
-		const server = net.createServer((socket) => {
-			sockets.add(socket);
-			socket.once('close', () => sockets.delete(socket));
-
-			if (!pooled.alive) {
-				socket.destroy(new Error('SSH connection closed'));
-				return;
-			}
-
-			pooled.lastUsedAt = new Date().toISOString();
-			pooled.client.forwardOut(
-				socket.remoteAddress || '127.0.0.1',
-				socket.remotePort || 0,
-				targetHost,
-				targetPort,
-				(err, stream) => {
-					if (err) {
-						if (isConnectionLostError(err)) {
-							void this.destroyPooledClient(pooled);
-						}
-						socket.destroy(err);
-						return;
-					}
-					socket.pipe(stream).pipe(socket);
-					socket.on('error', () => stream.destroy());
-					stream.on('error', () => socket.destroy());
+		const inFlight = pool.tunnelsOpening.get(tunnelKey);
+		if (inFlight) {
+			const entry = await inFlight;
+			entry.lastUsedAt = new Date().toISOString();
+			return {
+				connectionId: ssh.id,
+				localHost: entry.localHost,
+				localPort: entry.localPort,
+				close: async () => {
+					// Persistent tunnel remains open across requests until disconnected or killed.
 				}
-			);
-		});
-
-		await new Promise<void>((resolve, reject) => {
-			server.once('error', reject);
-			server.listen(0, '127.0.0.1', () => {
-				server.off('error', reject);
-				resolve();
-			});
-		});
-
-		const address = server.address();
-		if (!address || typeof address === 'string') {
-			server.close();
-			throw new Error('Failed to bind local SSH tunnel port.');
+			};
 		}
 
-		const now = new Date().toISOString();
-		const tunnelEntry: PooledTunnel = {
-			key: tunnelKey,
-			connectionId: ssh.id,
-			targetHost,
-			targetPort,
-			localHost: '127.0.0.1',
-			localPort: address.port,
-			client: pooled.client,
-			server,
-			sockets,
-			createdAt: now,
-			lastUsedAt: now
-		};
+		const openPromise = (async (): Promise<PooledTunnel> => {
+			const sockets = new Set<net.Socket>();
+			const server = net.createServer((socket) => {
+				sockets.add(socket);
+				socket.once('close', () => sockets.delete(socket));
 
-		pool.tunnels.set(tunnelKey, tunnelEntry);
+				if (!pooled.alive) {
+					socket.destroy(new Error('SSH connection closed'));
+					return;
+				}
+
+				pooled.lastUsedAt = new Date().toISOString();
+				pooled.client.forwardOut(
+					socket.remoteAddress || '127.0.0.1',
+					socket.remotePort || 0,
+					targetHost,
+					targetPort,
+					(err, stream) => {
+						if (err) {
+							if (isConnectionLostError(err)) {
+								void this.destroyPooledClient(pooled);
+							}
+							socket.destroy(err);
+							return;
+						}
+						socket.pipe(stream).pipe(socket);
+						socket.on('error', () => stream.destroy());
+						stream.on('error', () => socket.destroy());
+					}
+				);
+			});
+
+			await new Promise<void>((resolve, reject) => {
+				server.once('error', reject);
+				server.listen(0, '127.0.0.1', () => {
+					server.off('error', reject);
+					resolve();
+				});
+			});
+
+			const address = server.address();
+			if (!address || typeof address === 'string') {
+				server.close();
+				throw new Error('Failed to bind local SSH tunnel port.');
+			}
+
+			const now = new Date().toISOString();
+			const tunnelEntry: PooledTunnel = {
+				key: tunnelKey,
+				connectionId: ssh.id,
+				targetHost,
+				targetPort,
+				localHost: '127.0.0.1',
+				localPort: address.port,
+				client: pooled.client,
+				server,
+				sockets,
+				createdAt: now,
+				lastUsedAt: now
+			};
+
+			pool.tunnels.set(tunnelKey, tunnelEntry);
+			return tunnelEntry;
+		})();
+
+		pool.tunnelsOpening.set(tunnelKey, openPromise);
+		let tunnelEntry: PooledTunnel;
+		try {
+			tunnelEntry = await openPromise;
+		} finally {
+			if (pool.tunnelsOpening.get(tunnelKey) === openPromise) {
+				pool.tunnelsOpening.delete(tunnelKey);
+			}
+		}
 
 		return {
 			connectionId: ssh.id,
@@ -490,6 +522,24 @@ export class Ssh2TunnelProvider implements TunnelProvider {
 				// Persistent tunnel remains open across requests until disconnected or killed.
 			}
 		};
+	}
+
+	isTunnelAlive(tunnel: ActiveTunnel | null): boolean {
+		if (!tunnel) return true;
+		const pool = getPoolRegistry();
+		const clientEntry = pool.clients.get(tunnel.connectionId);
+		if (!clientEntry || !clientEntry.alive) return false;
+		for (const entry of pool.tunnels.values()) {
+			if (
+				entry.connectionId === tunnel.connectionId &&
+				entry.localPort === tunnel.localPort &&
+				entry.client === clientEntry.client &&
+				entry.server.listening
+			) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private async getOrConnectSftp(

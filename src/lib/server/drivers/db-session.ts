@@ -19,12 +19,24 @@ export interface DbSession {
 	driver: SqlDriver;
 	handle: SqlConnectionHandle;
 	tunnel: ActiveTunnel | null;
-	close: () => Promise<void>;
+	ephemeral: boolean;
+	close: (options?: { discard?: boolean }) => Promise<void>;
+}
+
+interface ManagedSession {
+	connection: DbConnection;
+	driver: SqlDriver;
+	handle: SqlConnectionHandle;
+	tunnel: ActiveTunnel | null;
+	ephemeral: boolean;
+	alive: boolean;
+	rawClose: () => Promise<void>;
 }
 
 interface ManagedDbEntry {
 	key: string;
 	connectionId: string;
+	signature: string;
 	name: string;
 	engine: DbConnection['engine'];
 	host: string;
@@ -35,85 +47,201 @@ interface ManagedDbEntry {
 	connectedAt: string;
 	lastUsedAt: string;
 	useCount: number;
-	idleSession: DbSession | null;
-	activeSessions: Set<DbSession>;
+	primarySession: ManagedSession | null;
+	primaryBusy: boolean;
+	primaryConnecting: boolean;
+	ephemeralSessions: Set<ManagedSession>;
 	closed: boolean;
 }
 
-const managedDbConnections = new Map<string, ManagedDbEntry>();
+interface DbPoolRegistry {
+	entries: Map<string, ManagedDbEntry>;
+}
+
+const globalRegistry = globalThis as unknown as {
+	__apiBenchDbPool?: DbPoolRegistry;
+};
+
+function getDbPoolRegistry(): DbPoolRegistry {
+	if (!globalRegistry.__apiBenchDbPool) {
+		globalRegistry.__apiBenchDbPool = {
+			entries: new Map<string, ManagedDbEntry>()
+		};
+	}
+	return globalRegistry.__apiBenchDbPool;
+}
 
 function makeDbKey(connectionId: string, database: string): string {
 	return `${connectionId}::${database}`;
 }
 
-function attachSocketCloseCleanup(entry: ManagedDbEntry, session: DbSession): void {
+function dbConfigSignature(conn: DbConnection): string {
+	const port = conn.port || String(defaultPortForEngine(conn.engine));
+	return `${conn.engine}|${conn.host}|${port}|${conn.user}|${conn.password}|${conn.database}|${conn.via || ''}`;
+}
+
+function isSessionAlive(session: ManagedSession): boolean {
+	if (!session.alive) return false;
+	if (session.tunnel && !sshTunnelProvider.isTunnelAlive(session.tunnel)) {
+		session.alive = false;
+		return false;
+	}
+	if (session.driver.engine === 'postgres') {
+		const client = session.handle.client as
+			| {
+					_ending?: boolean;
+					_ended?: boolean;
+					connection?: { stream?: { destroyed?: boolean } };
+			  }
+			| undefined;
+		if (client?._ending || client?._ended || client?.connection?.stream?.destroyed) {
+			session.alive = false;
+			return false;
+		}
+	} else if (session.driver.engine === 'mysql') {
+		const conn = session.handle.client as
+			| {
+					connection?: {
+						_closing?: boolean;
+						_fatalError?: unknown;
+						stream?: { destroyed?: boolean };
+					};
+			  }
+			| undefined;
+		if (
+			conn?.connection?._closing ||
+			conn?.connection?._fatalError ||
+			conn?.connection?.stream?.destroyed
+		) {
+			session.alive = false;
+			return false;
+		}
+	}
+	return true;
+}
+
+export function isDbConnectionLostError(err: unknown): boolean {
+	if (!err || typeof err !== 'object') return false;
+	const e = err as { code?: unknown; message?: unknown; fatal?: unknown };
+	if (e.fatal === true) return true;
+	const code = typeof e.code === 'string' ? e.code.toUpperCase() : '';
+	if (
+		code === 'ECONNRESET' ||
+		code === 'EPIPE' ||
+		code === 'ETIMEDOUT' ||
+		code === 'ECONNREFUSED' ||
+		code === 'EHOSTUNREACH' ||
+		code === 'ENOTFOUND' ||
+		code === 'ERR_SOCKET_CLOSED' ||
+		code === 'PROTOCOL_CONNECTION_LOST' ||
+		code === 'PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR' ||
+		code === 'PROTOCOL_ENQUEUE_AFTER_QUIT' ||
+		code === 'PROTOCOL_PACKETS_OUT_OF_ORDER' ||
+		code === 'PROTOCOL_SEQUENCE_TIMEOUT' ||
+		code === 'ER_SERVER_SHUTDOWN' ||
+		code === '57P01' ||
+		code === '57P02' ||
+		code === '57P03' ||
+		code.startsWith('08')
+	) {
+		return true;
+	}
+	const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
+	return (
+		msg.includes('connection terminated') ||
+		msg.includes('connection closed') ||
+		msg.includes('client has encountered a connection error') ||
+		msg.includes('not queryable') ||
+		msg.includes('connection is in closed state') ||
+		msg.includes('server closed the connection') ||
+		msg.includes('broken pipe') ||
+		msg.includes('socket hang up') ||
+		msg.includes('ssh connection closed') ||
+		msg.includes('query read timeout') ||
+		msg.includes('econnreset') ||
+		msg.includes('epipe')
+	);
+}
+
+function cleanupEntryIfEmpty(entry: ManagedDbEntry): void {
+	const pool = getDbPoolRegistry();
+	if (
+		!entry.primarySession &&
+		!entry.primaryConnecting &&
+		entry.ephemeralSessions.size === 0 &&
+		pool.entries.get(entry.key) === entry
+	) {
+		pool.entries.delete(entry.key);
+	}
+}
+
+function attachSocketCloseCleanup(entry: ManagedDbEntry, session: ManagedSession): void {
 	const client = session.handle.client as
 		| { on?: (event: string, listener: (...args: unknown[]) => void) => void }
 		| undefined;
 	if (!client?.on) return;
 	const onDrop = () => {
-		if (entry.idleSession === session) {
-			entry.idleSession = null;
-		}
-		entry.activeSessions.delete(session);
-		if (!entry.idleSession && entry.activeSessions.size === 0) {
-			managedDbConnections.delete(entry.key);
+		session.alive = false;
+		if (entry.primarySession === session && !entry.primaryBusy) {
+			entry.primarySession = null;
+			cleanupEntryIfEmpty(entry);
 		}
 	};
 	client.on('end', onDrop);
 	client.on('error', onDrop);
 }
 
+async function resolveTunnelForConnection(
+	workspace: WorkspaceData,
+	effectiveConn: DbConnection,
+	reuseTunnel?: ActiveTunnel | null
+): Promise<ActiveTunnel | null> {
+	if (!effectiveConn.via) return null;
+	if (reuseTunnel && sshTunnelProvider.isTunnelAlive(reuseTunnel)) {
+		return reuseTunnel;
+	}
+	const sshConnections = workspace.connections.filter(
+		(c): c is SshConnection => c.type === 'ssh'
+	);
+	const ssh = sshConnections.find((c) => c.id === effectiveConn.via);
+	if (!ssh) {
+		throw new Error(
+			`SSH tunnel connection "${effectiveConn.via}" referenced by "${effectiveConn.name}" not found.`
+		);
+	}
+	const targetPort = Number(effectiveConn.port) || defaultPortForEngine(effectiveConn.engine);
+	return sshTunnelProvider.openTunnel(ssh, effectiveConn.host, targetPort, sshConnections);
+}
+
 async function createRawDbSession(
 	workspace: WorkspaceData,
-	connectionId: string,
-	databaseOverride?: string
-): Promise<{ session: DbSession; effectiveConn: DbConnection; effectiveDb: string }> {
-	const dbConn = workspace.connections.find(
-		(c): c is DbConnection => c.type === 'db' && c.id === connectionId
-	);
-	if (!dbConn) {
-		throw new Error(`Database connection "${connectionId}" not found.`);
-	}
-
-	const effectiveDb = databaseOverride?.trim() || dbConn.database;
-	const effectiveConn: DbConnection =
-		effectiveDb === dbConn.database ? dbConn : { ...dbConn, database: effectiveDb };
-
-	let tunnel: ActiveTunnel | null = null;
-	if (effectiveConn.via) {
-		const sshConnections = workspace.connections.filter(
-			(c): c is SshConnection => c.type === 'ssh'
-		);
-		const ssh = sshConnections.find((c) => c.id === effectiveConn.via);
-		if (!ssh) {
-			throw new Error(
-				`SSH tunnel connection "${effectiveConn.via}" referenced by "${effectiveConn.name}" not found.`
-			);
-		}
-		const targetPort = Number(effectiveConn.port) || defaultPortForEngine(effectiveConn.engine);
-		tunnel = await sshTunnelProvider.openTunnel(ssh, effectiveConn.host, targetPort, sshConnections);
-	}
-
+	effectiveConn: DbConnection,
+	options: { ephemeral: boolean; reuseTunnel?: ActiveTunnel | null }
+): Promise<ManagedSession> {
+	const tunnel = await resolveTunnelForConnection(workspace, effectiveConn, options.reuseTunnel);
 	const driver = getSqlDriver(effectiveConn.engine);
 	try {
 		const handle = await driver.connect(effectiveConn, tunnel);
 		let closed = false;
-		const session: DbSession = {
+		const session: ManagedSession = {
 			connection: effectiveConn,
 			driver,
 			handle,
 			tunnel,
-			close: async () => {
+			ephemeral: options.ephemeral,
+			alive: true,
+			rawClose: async () => {
 				if (closed) return;
 				closed = true;
+				session.alive = false;
 				await driver.close(handle).catch(() => {});
+				// Never tear down the pooled SSH tunnel when closing a DB handle.
 				if (tunnel) {
 					await sshTunnelProvider.closeTunnel(tunnel).catch(() => {});
 				}
 			}
 		};
-		return { session, effectiveConn, effectiveDb };
+		return session;
 	} catch (err) {
 		if (tunnel) {
 			await sshTunnelProvider.closeTunnel(tunnel).catch(() => {});
@@ -122,23 +250,55 @@ async function createRawDbSession(
 	}
 }
 
-function getOrCreateEntry(effectiveConn: DbConnection, effectiveDb: string): ManagedDbEntry {
-	const key = makeDbKey(effectiveConn.id, effectiveDb);
-	const existing = managedDbConnections.get(key);
-	const now = new Date().toISOString();
-	if (existing && !existing.closed) {
-		existing.name = effectiveConn.name;
-		existing.engine = effectiveConn.engine;
-		existing.host = effectiveConn.host;
-		existing.port = effectiveConn.port || String(defaultPortForEngine(effectiveConn.engine));
-		existing.user = effectiveConn.user;
-		existing.via = effectiveConn.via;
-		existing.lastUsedAt = now;
-		return existing;
+async function closeEntry(entry: ManagedDbEntry): Promise<void> {
+	const pool = getDbPoolRegistry();
+	entry.closed = true;
+	if (pool.entries.get(entry.key) === entry) {
+		pool.entries.delete(entry.key);
 	}
+	const toClose: ManagedSession[] = [];
+	if (entry.primarySession) {
+		toClose.push(entry.primarySession);
+		entry.primarySession = null;
+	}
+	entry.primaryBusy = false;
+	entry.primaryConnecting = false;
+	for (const s of entry.ephemeralSessions) {
+		toClose.push(s);
+	}
+	entry.ephemeralSessions.clear();
+	await Promise.all(toClose.map((s) => s.rawClose().catch(() => {})));
+}
+
+async function getOrCreateEntry(
+	effectiveConn: DbConnection,
+	effectiveDb: string
+): Promise<ManagedDbEntry> {
+	const pool = getDbPoolRegistry();
+	const key = makeDbKey(effectiveConn.id, effectiveDb);
+	const sig = dbConfigSignature(effectiveConn);
+	const existing = pool.entries.get(key);
+	const now = new Date().toISOString();
+
+	if (existing && !existing.closed) {
+		if (existing.signature === sig) {
+			existing.name = effectiveConn.name;
+			existing.engine = effectiveConn.engine;
+			existing.host = effectiveConn.host;
+			existing.port = effectiveConn.port || String(defaultPortForEngine(effectiveConn.engine));
+			existing.user = effectiveConn.user;
+			existing.via = effectiveConn.via;
+			existing.lastUsedAt = now;
+			return existing;
+		}
+		// Config changed -> close old entry and create a fresh one
+		await closeEntry(existing);
+	}
+
 	const entry: ManagedDbEntry = {
 		key,
 		connectionId: effectiveConn.id,
+		signature: sig,
 		name: effectiveConn.name,
 		engine: effectiveConn.engine,
 		host: effectiveConn.host,
@@ -149,51 +309,21 @@ function getOrCreateEntry(effectiveConn: DbConnection, effectiveDb: string): Man
 		connectedAt: now,
 		lastUsedAt: now,
 		useCount: 0,
-		idleSession: null,
-		activeSessions: new Set(),
+		primarySession: null,
+		primaryBusy: false,
+		primaryConnecting: false,
+		ephemeralSessions: new Set(),
 		closed: false
 	};
-	managedDbConnections.set(key, entry);
+	pool.entries.set(key, entry);
 	return entry;
 }
 
-export async function openDbSession(
+function resolveEffectiveConnection(
 	workspace: WorkspaceData,
 	connectionId: string,
 	databaseOverride?: string
-): Promise<DbSession> {
-	const { session, effectiveConn, effectiveDb } = await createRawDbSession(
-		workspace,
-		connectionId,
-		databaseOverride
-	);
-	const entry = getOrCreateEntry(effectiveConn, effectiveDb);
-	entry.useCount += 1;
-	entry.lastUsedAt = new Date().toISOString();
-	entry.activeSessions.add(session);
-	attachSocketCloseCleanup(entry, session);
-
-	const rawClose = session.close;
-	session.close = async () => {
-		entry.activeSessions.delete(session);
-		if (entry.idleSession === session) {
-			entry.idleSession = null;
-		}
-		await rawClose();
-		if (!entry.idleSession && entry.activeSessions.size === 0) {
-			managedDbConnections.delete(entry.key);
-		}
-	};
-
-	return session;
-}
-
-export async function withDbConnection<T>(
-	workspace: WorkspaceData,
-	connectionId: string,
-	fn: (session: DbSession) => Promise<T>,
-	databaseOverride?: string
-): Promise<T> {
+): { effectiveConn: DbConnection; effectiveDb: string } {
 	const dbConn = workspace.connections.find(
 		(c): c is DbConnection => c.type === 'db' && c.id === connectionId
 	);
@@ -203,44 +333,186 @@ export async function withDbConnection<T>(
 	const effectiveDb = databaseOverride?.trim() || dbConn.database;
 	const effectiveConn: DbConnection =
 		effectiveDb === dbConn.database ? dbConn : { ...dbConn, database: effectiveDb };
-	const entry = getOrCreateEntry(effectiveConn, effectiveDb);
+	return { effectiveConn, effectiveDb };
+}
 
-	let session: DbSession | null = null;
-	if (entry.idleSession) {
-		session = entry.idleSession;
-		entry.idleSession = null;
-	} else {
-		const created = await createRawDbSession(workspace, connectionId, databaseOverride);
-		session = created.session;
-		attachSocketCloseCleanup(entry, session);
+async function acquireSession(
+	workspace: WorkspaceData,
+	connectionId: string,
+	databaseOverride?: string
+): Promise<{ entry: ManagedDbEntry; session: ManagedSession; isPrimary: boolean }> {
+	const { effectiveConn, effectiveDb } = resolveEffectiveConnection(
+		workspace,
+		connectionId,
+		databaseOverride
+	);
+	const entry = await getOrCreateEntry(effectiveConn, effectiveDb);
+
+	// Evict dead idle primary session before deciding how to acquire
+	if (entry.primarySession && !entry.primaryBusy && !isSessionAlive(entry.primarySession)) {
+		const dead = entry.primarySession;
+		entry.primarySession = null;
+		await dead.rawClose().catch(() => {});
 	}
 
+	// 1. Reuse the single persistent primary connection if idle
+	if (entry.primarySession && !entry.primaryBusy) {
+		entry.primaryBusy = true;
+		entry.useCount += 1;
+		entry.lastUsedAt = new Date().toISOString();
+		return { entry, session: entry.primarySession, isPrimary: true };
+	}
+
+	// 2. Establish the single persistent primary connection if none exists yet
+	if (!entry.primarySession && !entry.primaryConnecting) {
+		entry.primaryConnecting = true;
+		entry.primaryBusy = true;
+		try {
+			const session = await createRawDbSession(workspace, effectiveConn, { ephemeral: false });
+			attachSocketCloseCleanup(entry, session);
+			const now = new Date().toISOString();
+			entry.primarySession = session;
+			entry.connectedAt = now;
+			entry.lastUsedAt = now;
+			entry.useCount += 1;
+			return { entry, session, isPrimary: true };
+		} catch (err) {
+			entry.primaryBusy = false;
+			entry.primaryConnecting = false;
+			cleanupEntryIfEmpty(entry);
+			throw err;
+		} finally {
+			entry.primaryConnecting = false;
+		}
+	}
+
+	// 3. Primary connection is already executing a query (or connecting):
+	//    open an ephemeral DB connection while reusing the existing SSH tunnel if any.
+	const reuseTunnel = entry.primarySession?.tunnel ?? null;
+	const ephemeral = await createRawDbSession(workspace, effectiveConn, {
+		ephemeral: true,
+		reuseTunnel
+	});
+	attachSocketCloseCleanup(entry, ephemeral);
+	entry.ephemeralSessions.add(ephemeral);
 	entry.useCount += 1;
 	entry.lastUsedAt = new Date().toISOString();
-	entry.activeSessions.add(session);
+	return { entry, session: ephemeral, isPrimary: false };
+}
 
-	let succeeded = false;
-	try {
-		const result = await fn(session);
-		succeeded = true;
-		return result;
-	} finally {
-		entry.activeSessions.delete(session);
-		if (succeeded && !entry.closed && entry.idleSession === null) {
-			entry.idleSession = session;
-		} else {
-			await session.close();
-			if (!entry.idleSession && entry.activeSessions.size === 0) {
-				managedDbConnections.delete(entry.key);
+async function releaseSession(
+	entry: ManagedDbEntry,
+	session: ManagedSession,
+	isPrimary: boolean,
+	discard = false
+): Promise<void> {
+	if (isPrimary) {
+		entry.primaryBusy = false;
+		if (discard || entry.closed || !isSessionAlive(session)) {
+			if (entry.primarySession === session) {
+				entry.primarySession = null;
 			}
+			await session.rawClose().catch(() => {});
+			cleanupEntryIfEmpty(entry);
 		}
+		return;
+	}
+
+	// Ephemeral sessions are always closed on release (keeping the SSH tunnel alive).
+	entry.ephemeralSessions.delete(session);
+	await session.rawClose().catch(() => {});
+	cleanupEntryIfEmpty(entry);
+}
+
+/**
+ * Leases the single persistent DB session for a (connectionId, database) pair
+ * when idle, or opens an ephemeral DB session (reusing the SSH tunnel) if the
+ * primary connection is already executing a query.
+ *
+ * Calling `session.close()` returns the primary session to idle (unless
+ * `{ discard: true }` is passed or the connection dropped) and always closes
+ * ephemeral sessions.
+ */
+export async function openDbSession(
+	workspace: WorkspaceData,
+	connectionId: string,
+	databaseOverride?: string
+): Promise<DbSession> {
+	const { entry, session, isPrimary } = await acquireSession(
+		workspace,
+		connectionId,
+		databaseOverride
+	);
+
+	let released = false;
+	return {
+		connection: session.connection,
+		driver: session.driver,
+		handle: session.handle,
+		tunnel: session.tunnel,
+		ephemeral: session.ephemeral,
+		close: async (options?: { discard?: boolean }) => {
+			if (released) return;
+			released = true;
+			await releaseSession(entry, session, isPrimary, Boolean(options?.discard));
+		}
+	};
+}
+
+/**
+ * Runs `fn` using the single persistent DB connection for `(connectionId, database)`.
+ * If that connection is currently busy executing another query, an ephemeral DB
+ * connection is opened (reusing the existing SSH tunnel if any) and closed when
+ * `fn` completes.
+ */
+export async function withDbConnection<T>(
+	workspace: WorkspaceData,
+	connectionId: string,
+	fn: (session: DbSession) => Promise<T>,
+	databaseOverride?: string
+): Promise<T> {
+	const { entry, session, isPrimary } = await acquireSession(
+		workspace,
+		connectionId,
+		databaseOverride
+	);
+
+	const publicSession: DbSession = {
+		connection: session.connection,
+		driver: session.driver,
+		handle: session.handle,
+		tunnel: session.tunnel,
+		ephemeral: session.ephemeral,
+		close: async () => {
+			// Lifecycle is managed by withDbConnection.
+		}
+	};
+
+	let discard = false;
+	try {
+		return await fn(publicSession);
+	} catch (err) {
+		if (isDbConnectionLostError(err)) {
+			discard = true;
+		}
+		throw err;
+	} finally {
+		await releaseSession(entry, session, isPrimary, discard);
 	}
 }
 
 export function listActiveDbConnections(): ActiveDbSessionInfo[] {
+	const pool = getDbPoolRegistry();
 	const list: ActiveDbSessionInfo[] = [];
-	for (const entry of managedDbConnections.values()) {
-		if (entry.closed || (!entry.idleSession && entry.activeSessions.size === 0)) continue;
+	for (const entry of pool.entries.values()) {
+		if (entry.closed) continue;
+		if (entry.primarySession && !entry.primaryBusy && !isSessionAlive(entry.primarySession)) {
+			const dead = entry.primarySession;
+			entry.primarySession = null;
+			void dead.rawClose().catch(() => {});
+			cleanupEntryIfEmpty(entry);
+		}
+		if (!entry.primarySession && entry.ephemeralSessions.size === 0) continue;
 		list.push({
 			key: entry.key,
 			connectionId: entry.connectionId,
@@ -254,59 +526,48 @@ export function listActiveDbConnections(): ActiveDbSessionInfo[] {
 			connectedAt: entry.connectedAt,
 			lastUsedAt: entry.lastUsedAt,
 			useCount: entry.useCount,
-			inUseCount: entry.activeSessions.size
+			inUseCount: (entry.primaryBusy ? 1 : 0) + entry.ephemeralSessions.size
 		});
 	}
 	return list.sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt));
 }
 
 export async function closeDbConnection(connectionId: string, database?: string): Promise<void> {
+	const pool = getDbPoolRegistry();
 	const targets: ManagedDbEntry[] = [];
 	if (database?.trim()) {
-		const entry = managedDbConnections.get(makeDbKey(connectionId, database.trim()));
+		const entry = pool.entries.get(makeDbKey(connectionId, database.trim()));
 		if (entry) targets.push(entry);
 	} else {
-		for (const entry of managedDbConnections.values()) {
+		for (const entry of pool.entries.values()) {
 			if (entry.connectionId === connectionId) {
 				targets.push(entry);
 			}
 		}
 	}
 
-	for (const entry of targets) {
-		entry.closed = true;
-		managedDbConnections.delete(entry.key);
-		const toClose: DbSession[] = [];
-		if (entry.idleSession) {
-			toClose.push(entry.idleSession);
-			entry.idleSession = null;
+	await Promise.all(targets.map((entry) => closeEntry(entry)));
+}
+
+export async function closeDbConnectionsBySsh(sshConnectionId: string): Promise<void> {
+	const pool = getDbPoolRegistry();
+	const targets: ManagedDbEntry[] = [];
+	for (const entry of pool.entries.values()) {
+		if (
+			entry.via === sshConnectionId ||
+			entry.primarySession?.tunnel?.connectionId === sshConnectionId
+		) {
+			targets.push(entry);
 		}
-		for (const s of entry.activeSessions) {
-			toClose.push(s);
-		}
-		entry.activeSessions.clear();
-		await Promise.all(toClose.map((s) => s.close().catch(() => {})));
 	}
+	await Promise.all(targets.map((entry) => closeEntry(entry)));
 }
 
 export async function closeAllDbConnections(): Promise<void> {
-	const entries = Array.from(managedDbConnections.values());
-	managedDbConnections.clear();
-	await Promise.all(
-		entries.map(async (entry) => {
-			entry.closed = true;
-			const toClose: DbSession[] = [];
-			if (entry.idleSession) {
-				toClose.push(entry.idleSession);
-				entry.idleSession = null;
-			}
-			for (const s of entry.activeSessions) {
-				toClose.push(s);
-			}
-			entry.activeSessions.clear();
-			await Promise.all(toClose.map((s) => s.close().catch(() => {})));
-		})
-	);
+	const pool = getDbPoolRegistry();
+	const entries = Array.from(pool.entries.values());
+	pool.entries.clear();
+	await Promise.all(entries.map((entry) => closeEntry(entry)));
 }
 
 export async function connectDbConnection(

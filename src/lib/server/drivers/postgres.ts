@@ -33,7 +33,9 @@ export class PostgresDriver implements SqlDriver {
 			database: config.database,
 			user: config.user,
 			password: config.password,
-			connectionTimeoutMillis: 10000
+			connectionTimeoutMillis: 10000,
+			keepAlive: true,
+			keepAliveInitialDelayMillis: 15000
 		});
 
 		await client.connect();

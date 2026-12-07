@@ -32,7 +32,9 @@ export class MysqlDriver implements SqlDriver {
 			user: config.user,
 			password: config.password,
 			connectTimeout: 10000,
-			dateStrings: true
+			dateStrings: true,
+			enableKeepAlive: true,
+			keepAliveInitialDelay: 15000
 		});
 
 		return {

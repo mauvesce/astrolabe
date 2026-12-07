@@ -4,6 +4,7 @@ import { getSqlDriver } from '$lib/server/drivers';
 import {
 	closeAllDbConnections,
 	closeDbConnection,
+	closeDbConnectionsBySsh,
 	connectDbConnection,
 	listActiveDbConnections,
 	reconnectDbConnection
@@ -32,7 +33,10 @@ export const PUT: RequestHandler = async ({ request }) => {
 		const workspace = await loadWorkspace();
 		await saveConnection(conn as ConnectionDefinition, workspace.settings.dataDir, previousId);
 		if (conn.type === 'ssh') {
-			await sshTunnelProvider.killConnection(previousId || conn.id);
+			await Promise.all([
+				sshTunnelProvider.killConnection(previousId || conn.id),
+				closeDbConnectionsBySsh(previousId || conn.id)
+			]);
 		} else if (conn.type === 'db') {
 			await closeDbConnection(previousId || conn.id);
 		}
@@ -73,7 +77,10 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		if (body.action === 'kill' && body.id) {
-			await sshTunnelProvider.killConnection(body.id);
+			await Promise.all([
+				sshTunnelProvider.killConnection(body.id),
+				closeDbConnectionsBySsh(body.id)
+			]);
 			return json({
 				ok: true,
 				sessions: sshTunnelProvider.listActiveConnections(),
@@ -91,7 +98,10 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		if (body.action === 'kill-tunnel' && body.id && body.targetHost && body.targetPort) {
-			await sshTunnelProvider.killTunnel(body.id, body.targetHost, Number(body.targetPort));
+			await Promise.all([
+				sshTunnelProvider.killTunnel(body.id, body.targetHost, Number(body.targetPort)),
+				closeDbConnectionsBySsh(body.id)
+			]);
 			return json({
 				ok: true,
 				sessions: sshTunnelProvider.listActiveConnections(),
@@ -175,7 +185,11 @@ export const DELETE: RequestHandler = async ({ request }) => {
 	const { id } = (await request.json()) as { id: string };
 	const workspace = await loadWorkspace();
 	await deleteConnectionFile(id, workspace.settings.dataDir);
-	await Promise.all([sshTunnelProvider.killConnection(id), closeDbConnection(id)]);
+	await Promise.all([
+		sshTunnelProvider.killConnection(id),
+		closeDbConnection(id),
+		closeDbConnectionsBySsh(id)
+	]);
 	return json({
 		ok: true,
 		sessions: sshTunnelProvider.listActiveConnections(),

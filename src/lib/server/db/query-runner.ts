@@ -26,8 +26,27 @@ interface ActiveRunningQuery {
 const TX_IDLE_TTL_MS = 15 * 60 * 1000;
 const MAX_ACTIVE_TX_SESSIONS = 25;
 
-const txSessions = new Map<string, ActiveTxSession>();
-const runningQueries = new Map<string, ActiveRunningQuery>();
+interface QueryRunnerRegistry {
+	txSessions: Map<string, ActiveTxSession>;
+	runningQueries: Map<string, ActiveRunningQuery>;
+}
+
+const globalQueryRegistry = globalThis as unknown as {
+	__apiBenchQueryRegistry?: QueryRunnerRegistry;
+};
+
+function getQueryRegistry(): QueryRunnerRegistry {
+	if (!globalQueryRegistry.__apiBenchQueryRegistry) {
+		globalQueryRegistry.__apiBenchQueryRegistry = {
+			txSessions: new Map<string, ActiveTxSession>(),
+			runningQueries: new Map<string, ActiveRunningQuery>()
+		};
+	}
+	return globalQueryRegistry.__apiBenchQueryRegistry;
+}
+
+const txSessions = getQueryRegistry().txSessions;
+const runningQueries = getQueryRegistry().runningQueries;
 
 // PostgreSQL built-in OID -> readable type name mapping
 const PG_OID_TYPES: Record<number, string> = {
@@ -262,6 +281,7 @@ async function closeTxSession(txSessionId: string, mode: 'commit' | 'rollback'):
 	if (!entry) return;
 	txSessions.delete(txSessionId);
 	clearTimeout(entry.timer);
+	let txEndedCleanly = false;
 	try {
 		if (entry.session.driver.engine === 'postgres') {
 			const client = entry.session.handle.client as pg.Client;
@@ -271,8 +291,9 @@ async function closeTxSession(txSessionId: string, mode: 'commit' | 'rollback'):
 			if (mode === 'commit') await conn.commit();
 			else await conn.rollback();
 		}
+		txEndedCleanly = true;
 	} finally {
-		await entry.session.close();
+		await entry.session.close({ discard: !txEndedCleanly });
 	}
 }
 
@@ -322,7 +343,7 @@ export async function beginTxSession(
 			throw new Error(`Unsupported SQL engine "${session.driver.engine}" for transactions.`);
 		}
 	} catch (err) {
-		await session.close();
+		await session.close({ discard: true });
 		throw err;
 	}
 
