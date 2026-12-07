@@ -3,9 +3,8 @@ build/
 .svelte-kit/
 dist/
 coverage/
-*.png
+/*.png
 workspace/
-embedded-assets.js
 
 embedded-assets.js
 src-tauri/binaries/*
