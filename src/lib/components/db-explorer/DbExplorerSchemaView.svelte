@@ -465,7 +465,7 @@
 						</thead>
 						<tbody class="divide-y divide-line">
 							{#each draft.columns as col, idx (col.id)}
-								<tr class="h-10 hover:bg-hover/40">
+								<tr class="h-10 transition-colors duration-100 ease-ui hover:bg-hover/40">
 									<td class="px-1">
 										<div class="flex items-center gap-0.5">
 											<Button
@@ -612,7 +612,8 @@
 										onclick={() => toggleIndexPrimary(idxObj)}
 									>
 										<PhIcon
-											name={idxObj.isPrimary ? 'key-fill' : 'key'}
+											name="key"
+											active={Boolean(idxObj.isPrimary)}
 											size={16}
 											class={idxObj.isPrimary
 												? 'text-amber-500'

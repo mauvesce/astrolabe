@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
+	import { NOTICE_IN, subtleShift } from './ui/transitions';
 	import { Button, Modal, StatusNotice } from './ui';
 
 	interface Props {
@@ -58,7 +59,7 @@
 					<PhIcon name="warning-circle" size={17} class="text-danger" />
 					<span>Export Failed</span>
 				{:else}
-					<PhIcon name="check-circle" size={17} class="text-method-get" />
+					<PhIcon name="check-circle" weight="fill" size={17} class="text-method-get" />
 					<span>Export Ready</span>
 				{/if}
 			</div>
@@ -104,9 +105,12 @@
 			<div class="mb-4 space-y-1.5">
 				<div class="text-xs font-semibold text-ink-muted">Queries Executed</div>
 				{#each store.exportProgressQueries as item (item.queryId)}
-					<div class="panel-enter flex items-center justify-between gap-2 rounded-r2 bg-field px-3 py-2 text-xs">
+					<div
+						in:subtleShift={NOTICE_IN}
+						class="flex items-center justify-between gap-2 rounded-r2 bg-field px-3 py-2 text-xs"
+					>
 						<div class="flex min-w-0 items-center gap-2">
-							<PhIcon name="check-circle" size={14} class="shrink-0 text-method-get" />
+							<PhIcon name="check-circle" weight="fill" size={14} class="shrink-0 text-method-get" />
 							<span class="truncate font-medium text-ink">{item.queryName}</span>
 							<span class="text-ink-muted">·</span>
 							<span class="truncate font-mono text-ink-muted">{item.sheetName}</span>
@@ -120,7 +124,7 @@
 		{/if}
 
 		{#if result && !store.exportRunning}
-			<div class="panel-enter space-y-3">
+			<div in:subtleShift={NOTICE_IN} class="space-y-3">
 				<div class="flex items-center justify-between text-xs text-ink-muted">
 					<span>
 						Output: <span class="font-mono font-medium text-ink">{result.filename}</span>
@@ -151,7 +155,7 @@
 							<span class="text-ink-muted">JSON download triggered for {result.filename}.</span>
 							<div class="flex items-center gap-1.5">
 								<Button size="sm" onclick={copyJsonAgain}>
-									<PhIcon name={store.exportCopiedJsonNotice ? 'check' : 'copy'} size={13} />
+									<PhIcon name="copy" activeName="check" active={store.exportCopiedJsonNotice} size={13} />
 									<span>{store.exportCopiedJsonNotice ? 'Copied' : 'Copy JSON'}</span>
 								</Button>
 								<Button size="sm" onclick={downloadJsonAgain}>

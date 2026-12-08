@@ -366,7 +366,7 @@
 
 {#snippet apiSchemaEditor()}
 	{#if api}
-		<div class="mb-4 rounded-r2 bg-field p-3.5 shadow-inset-field">
+		<div class="mb-4 rounded-r3 bg-field p-3 shadow-inset-field">
 			<div class="mb-2.5 flex items-center justify-between gap-2">
 				<div>
 					<div class="text-xs font-semibold text-ink">
@@ -978,13 +978,13 @@
 
 							<div class="mb-2 mt-4 flex items-center gap-2">
 								<div class="flex-1 text-xs font-semibold text-ink-muted">Loaded values</div>
-								<span class="text-ink-muted">
+								<span class="tabular-nums text-ink-muted">
 									{cred.queryConfig.cachedValues
 										? `Cached ${cred.queryConfig.cachedAt || ''}`
 										: 'Not loaded'}
 								</span>
 								<Button disabled={refreshing} onclick={handleRefreshCredential}>
-									<PhIcon name="arrows-clockwise" />
+									<PhIcon name="arrows-clockwise" class={refreshing ? 'animate-spin' : ''} />
 									<span>{refreshing ? 'Loading…' : cred.queryConfig.cachedValues ? 'Refresh' : 'Load'}</span>
 								</Button>
 								<Button
@@ -1059,7 +1059,7 @@
 					/>
 
 					{#if cred.authMode === 'custom'}
-						<div class="mb-3 rounded-r2 bg-field p-3 shadow-inset-field">
+						<div class="mb-3 rounded-r3 bg-field p-3 shadow-inset-field">
 							<div class="mb-2 flex flex-wrap gap-1.5">
 								<Button onclick={() => applyCredentialAuthPreset('bearer')}>
 									<PhIcon name="plus" size={14} />

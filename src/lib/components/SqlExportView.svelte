@@ -274,13 +274,13 @@
 						{@const isActive = !isScratch && activeQuery?.id === eq.id}
 						{@const isQueued = store.isExportQueued(eq.id)}
 						<div
-							class="row-reveal flex min-h-8 items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors {isActive
+							class="row-reveal flex min-h-8 items-center gap-1.5 rounded-r1 px-1.5 py-1 transition-colors duration-100 ease-ui {isActive
 								? 'bg-sel font-medium'
 								: 'hover:bg-hover'}"
 						>
 							<button
 								type="button"
-								class="grid h-6 w-6 shrink-0 place-items-center rounded transition-opacity {isQueued
+								class="relative grid h-6 w-6 shrink-0 place-items-center rounded transition-[opacity,color,transform] duration-150 ease-ui active:scale-[0.96] after:absolute after:-inset-1.5 {isQueued
 									? 'text-acc opacity-100'
 									: 'text-ink-muted opacity-40 hover:text-ink hover:opacity-100'}"
 								aria-label={isQueued
@@ -292,7 +292,7 @@
 									: 'Include in multi-query XLSX workbook'}
 								onclick={() => store.toggleExportBundleItem(eq)}
 							>
-								<PhIcon name={isQueued ? 'check-square' : 'square'} size={15} />
+								<PhIcon name="square" activeName="check-square" active={isQueued} size={15} />
 							</button>
 
 							<button
@@ -353,7 +353,7 @@
 										<span class="truncate font-medium text-ink">{qItem.name}</span>
 										<button
 											type="button"
-											class="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted hover:bg-hover hover:text-ink"
+											class="relative grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.96] after:absolute after:-inset-1.5"
 											aria-label="Remove {qItem.name}"
 											onclick={() => store.toggleExportBundleItem(qItem)}
 										>
@@ -715,7 +715,7 @@
 		<Sheet>
 			<EmptyState description="Write a SQL query to run results and export directly, or save reusable queries.">
 				<Button variant="primary" onclick={() => store.startScratchExportQuery(true)}>
-					<PhIcon name="play" size={15} />
+					<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
 					<span>Start Quick Query</span>
 				</Button>
 			</EmptyState>
@@ -753,7 +753,7 @@
 					type="button"
 					role="option"
 					aria-selected={isSelected}
-					class="flex h-8 w-full items-center gap-2 rounded-r1 px-2.5 text-left text-xs transition-colors {isSelected
+					class="flex h-8 w-full items-center gap-2 rounded-r1 px-2.5 text-left text-xs transition-colors duration-100 ease-ui {isSelected
 						? 'bg-sel font-medium text-ink'
 						: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 					onclick={() => {

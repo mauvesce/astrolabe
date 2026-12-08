@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './ui/transitions';
 	import {
 		Button,
 		CodeMirror,
@@ -224,7 +225,7 @@
 					class="flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium text-ink-muted hover:text-ink"
 					onclick={() => (showAuth = !showAuth)}
 				>
-					<span class="inline-grid transition-transform duration-150 {showAuth ? 'rotate-90' : ''}">
+					<span class="inline-grid transition-transform duration-150 ease-ui {showAuth ? 'rotate-90' : ''}">
 						<PhIcon name="caret-right" size={13} />
 					</span>
 					<span>
@@ -235,7 +236,11 @@
 				</button>
 
 				{#if showAuth}
-					<div class="panel-enter mt-2 grid grid-cols-1 gap-x-3 md:grid-cols-2">
+					<div
+						in:subtleShift={PANEL_IN}
+						out:subtleShift={PANEL_OUT}
+						class="mt-2 grid grid-cols-1 gap-x-3 md:grid-cols-2"
+					>
 						<Field label="Username" class="mb-2">
 							<Input autocomplete="off" bind:value={basicUser} />
 						</Field>

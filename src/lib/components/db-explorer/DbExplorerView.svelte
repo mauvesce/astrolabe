@@ -4,6 +4,7 @@
 	import type { DbExplorerTab } from '$lib/types/db-explorer';
 	import type { DbConnection } from '$lib/types/workspace';
 	import PhIcon from '../PhIcon.svelte';
+	import { NOTICE_IN, NOTICE_OUT, subtleShift } from '../ui/transitions';
 	import {
 		Button,
 		CollapsibleDrawer,
@@ -226,7 +227,7 @@
 					{@const isActive = activeTab?.id === tab.id}
 					{@const dirty = explorer.hasUnsavedChanges(tab)}
 					<div
-						class="group flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-t-r1 px-2.5 text-xs transition-colors {isActive
+						class="group flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-t-r1 px-2.5 text-xs transition-colors duration-100 ease-ui {isActive
 							? 'bg-field font-medium text-ink shadow-inset-tab'
 							: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 						data-tip={tabContextTooltip(tab)}
@@ -240,6 +241,7 @@
 						>
 							<PhIcon
 								name={tabIcon(tab.kind)}
+								active={isActive}
 								size={13}
 								class="shrink-0 {isActive ? 'text-acc' : 'text-ink-muted'}"
 							/>
@@ -253,7 +255,7 @@
 						</button>
 						<button
 							type="button"
-							class="flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted opacity-70 hover:bg-sel hover:text-ink hover:opacity-100"
+							class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.96] after:absolute after:-inset-1.5"
 							aria-label={`Close ${tab.title}`}
 							onclick={(e) => {
 								e.stopPropagation();
@@ -418,7 +420,7 @@
 						tooltip="Apply clauses & run query"
 						onclick={() => explorer.runTabQuery(tab.id, true)}
 					>
-						<PhIcon name="play" size={14} class="text-acc" />
+						<PhIcon name="play" size={14} class="translate-x-[1px] text-acc" />
 					</Button>
 
 					<Button
@@ -775,7 +777,9 @@
 		<!-- Subtle Floating Feedback Toast -->
 		{#if explorer.toast}
 			<div
-				class="toast-enter pointer-events-none absolute bottom-12 right-4 z-30 flex items-center gap-2 rounded-r2 bg-sheet px-3 py-1.5 text-xs font-medium shadow-pop"
+				in:subtleShift={NOTICE_IN}
+				out:subtleShift={NOTICE_OUT}
+				class="pointer-events-none absolute bottom-12 right-4 z-30 flex items-center gap-2 rounded-r2 bg-sheet px-3 py-1.5 text-xs font-medium shadow-pop"
 			>
 				<PhIcon
 					name={explorer.toast.tone === 'error'
@@ -783,6 +787,7 @@
 						: explorer.toast.tone === 'success'
 							? 'check-circle'
 							: 'info'}
+					weight="fill"
 					size={14}
 					class={explorer.toast.tone === 'error'
 						? 'text-danger'

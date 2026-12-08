@@ -165,12 +165,13 @@
 						onclick={() => explorer.toggleConnectionNode(conn.id)}
 					>
 						<PhIcon
-							name={connOpen ? 'caret-down' : 'caret-right'}
+							name="caret-right"
 							size={11}
-							class="shrink-0 text-ink-muted"
+							class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {connOpen ? 'rotate-90' : ''}"
 						/>
 						<PhIcon
 							name="database"
+							active={conn.connected}
 							size={14}
 							class="shrink-0 {conn.connected ? 'text-acc' : 'text-ink-muted'}"
 						/>
@@ -197,7 +198,7 @@
 					<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel="Connection options">
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								closeMenu();
 								explorer.openConsoleTab({ connectionId: conn.id });
@@ -208,7 +209,7 @@
 						</button>
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								closeMenu();
 								explorer.openCreateDatabaseModal(conn.id);
@@ -219,7 +220,7 @@
 						</button>
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								closeMenu();
 								explorer.openVisibleDbModal(conn.id);
@@ -230,7 +231,7 @@
 						</button>
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								closeMenu();
 								explorer.expandedNodes[connKey] = true;
@@ -242,7 +243,7 @@
 						</button>
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								closeMenu();
 								if (conn.connected) {
@@ -286,9 +287,9 @@
 											onclick={() => explorer.toggleDatabaseNode(conn.id, db.name)}
 										>
 											<PhIcon
-												name={dbOpen ? 'caret-down' : 'caret-right'}
+												name="caret-right"
 												size={10}
-												class="shrink-0 text-ink-muted"
+												class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {dbOpen ? 'rotate-90' : ''}"
 											/>
 											<PhIcon name="cylinder" size={13} class="shrink-0 text-ink-muted" />
 											<span class="min-w-0 flex-1 truncate font-mono text-ink">{db.name}</span>
@@ -310,7 +311,7 @@
 										<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel="Database options">
 											<button
 												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 												onclick={() => {
 													closeMenu();
 													explorer.openSchemaModal(conn.id, db.name);
@@ -321,7 +322,7 @@
 											</button>
 											<button
 												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 												onclick={() => {
 													closeMenu();
 													explorer.openConsoleTab({ connectionId: conn.id, database: db.name });
@@ -332,7 +333,7 @@
 											</button>
 											<button
 												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 												onclick={() => {
 													closeMenu();
 													explorer.openCreateCustomFromModal(conn.id, db.name);
@@ -343,7 +344,7 @@
 											</button>
 											<button
 												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 												onclick={() => {
 													closeMenu();
 													explorer.expandedNodes[dbKey] = true;
@@ -355,7 +356,7 @@
 											</button>
 											<button
 												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 												onclick={() => {
 													closeMenu();
 													explorer.openEditDatabaseModal(conn.id, db.name);
@@ -367,7 +368,7 @@
 											<div class="my-1 shadow-inset-line">&nbsp;</div>
 											<button
 												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger hover:bg-hover"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
 												onclick={() => {
 													closeMenu();
 													explorer.requestDropDatabase(conn.id, db.name);
@@ -392,9 +393,9 @@
 													onclick={() => explorer.toggleNode(tablesKey)}
 												>
 													<PhIcon
-														name={isExpanded(tablesKey) ? 'caret-down' : 'caret-right'}
+														name="caret-right"
 														size={10}
-														class="shrink-0"
+														class="shrink-0 transition-transform duration-150 ease-ui {isExpanded(tablesKey) ? 'rotate-90' : ''}"
 													/>
 													<PhIcon name="folders" size={12} class="shrink-0" />
 													<span class="flex-1 truncate">Tables</span>
@@ -423,7 +424,11 @@
 																		aria-label="Expand table columns"
 																		onclick={() => explorer.toggleTableNode(conn.id, db.name, tbl.name)}
 																	>
-																		<PhIcon name={tblOpen ? 'caret-down' : 'caret-right'} size={10} />
+																		<PhIcon
+																			name="caret-right"
+																			size={10}
+																			class="transition-transform duration-150 ease-ui {tblOpen ? 'rotate-90' : ''}"
+																		/>
 																	</button>
 																	<button
 																		type="button"
@@ -432,6 +437,7 @@
 																	>
 																		<PhIcon
 																			name="table"
+																			active={isActiveTab}
 																			size={13}
 																			class="shrink-0 {isActiveTab ? 'text-acc' : 'text-ink-muted'}"
 																		/>
@@ -457,7 +463,7 @@
 																	<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel="Table options">
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				void explorer.openTableTab(conn.id, db.name, tbl.name);
@@ -468,7 +474,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.openSchemaModal(conn.id, db.name, tbl.name);
@@ -479,7 +485,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.openDdlForObject(conn.id, db.name, 'table', tbl.name);
@@ -490,7 +496,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.openConsoleTab({
@@ -505,7 +511,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				void explorer.loadTableDetail(conn.id, db.name, tbl.name, true);
@@ -517,7 +523,7 @@
 																		<div class="my-1 shadow-inset-line">&nbsp;</div>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.requestTruncateTable(conn.id, db.name, tbl.name);
@@ -528,7 +534,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.requestDropTable(conn.id, db.name, tbl.name);
@@ -595,9 +601,9 @@
 														onclick={() => explorer.toggleNode(viewsKey)}
 													>
 														<PhIcon
-															name={isExpanded(viewsKey) ? 'caret-down' : 'caret-right'}
+															name="caret-right"
 															size={10}
-															class="shrink-0"
+															class="shrink-0 transition-transform duration-150 ease-ui {isExpanded(viewsKey) ? 'rotate-90' : ''}"
 														/>
 														<PhIcon name="eye" size={12} class="shrink-0" />
 														<span class="flex-1 truncate">Views</span>
@@ -645,7 +651,7 @@
 																	<PopoverMenu open={true} position={menuPos} widthClass="w-44" ariaLabel="View options">
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				void explorer.openViewTab(conn.id, db.name, vw.name);
@@ -656,7 +662,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.openDdlForObject(conn.id, db.name, 'view', vw.name);
@@ -667,7 +673,7 @@
 																		</button>
 																		<button
 																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger hover:bg-hover"
+																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
 																			onclick={() => {
 																				closeMenu();
 																				explorer.requestDropView(conn.id, db.name, vw.name);
@@ -693,9 +699,9 @@
 														onclick={() => explorer.toggleNode(routinesKey)}
 													>
 														<PhIcon
-															name={isExpanded(routinesKey) ? 'caret-down' : 'caret-right'}
+															name="caret-right"
 															size={10}
-															class="shrink-0"
+															class="shrink-0 transition-transform duration-150 ease-ui {isExpanded(routinesKey) ? 'rotate-90' : ''}"
 														/>
 														<PhIcon name="function" size={12} class="shrink-0" />
 														<span class="flex-1 truncate">Routines & Objects</span>
@@ -750,8 +756,9 @@
 					onclick={() => explorer.toggleNode('section:custom_froms')}
 				>
 					<PhIcon
-						name={isExpanded('section:custom_froms') ? 'caret-down' : 'caret-right'}
+						name="caret-right"
 						size={10}
+						class="transition-transform duration-150 ease-ui {isExpanded('section:custom_froms') ? 'rotate-90' : ''}"
 					/>
 					<span>Custom Froms</span>
 					<span class="font-mono text-method font-normal tabular-nums">
@@ -818,7 +825,7 @@
 								<PopoverMenu open={true} position={menuPos} widthClass="w-44" ariaLabel="Custom from options">
 									<button
 										type="button"
-										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 										onclick={() => {
 											closeMenu();
 											void explorer.openCustomFromTab(cf.id);
@@ -829,7 +836,7 @@
 									</button>
 									<button
 										type="button"
-										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 										onclick={() => {
 											closeMenu();
 											explorer.openEditCustomFromModal(cf.id);
@@ -840,7 +847,7 @@
 									</button>
 									<button
 										type="button"
-										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 										onclick={() => {
 											closeMenu();
 											explorer.openDdlForObject(cf.connectionId, cf.database, 'custom_from', cf.name, cf.id);
@@ -851,7 +858,7 @@
 									</button>
 									<button
 										type="button"
-										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger hover:bg-hover"
+										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
 										onclick={() => {
 											closeMenu();
 											explorer.requestDeleteCustomFrom(cf.id);
@@ -877,8 +884,9 @@
 					onclick={() => explorer.toggleNode('section:saved_queries')}
 				>
 					<PhIcon
-						name={isExpanded('section:saved_queries') ? 'caret-down' : 'caret-right'}
+						name="caret-right"
 						size={10}
+						class="transition-transform duration-150 ease-ui {isExpanded('section:saved_queries') ? 'rotate-90' : ''}"
 					/>
 					<span>Saved Queries</span>
 					<span class="font-mono text-method font-normal tabular-nums">

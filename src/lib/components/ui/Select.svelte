@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import PhIcon from '../PhIcon.svelte';
 	import SearchInput from './SearchInput.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
 
 	export interface SelectOption {
 		value: string | number;
@@ -134,10 +135,10 @@
 
 	let variantClass = $derived.by(() => {
 		if (variant === 'elevated') {
-			return 'inline-flex h-9 min-w-api-select items-center justify-between gap-2 rounded-r2 border-0 bg-sheet pl-3 pr-2.5 text-left text-sm font-semibold text-ink shadow-elev transition-colors hover:bg-sheet-h disabled:pointer-events-none disabled:opacity-45';
+			return 'inline-flex h-9 min-w-api-select items-center justify-between gap-2 rounded-r2 border-0 bg-sheet pl-3 pr-2.5 text-left text-sm font-semibold text-ink shadow-elev transition-[background-color,box-shadow,transform] duration-150 ease-ui hover:bg-sheet-h active:enabled:scale-[0.96] disabled:pointer-events-none disabled:opacity-45';
 		}
 		if (variant === 'ghost') {
-			return 'inline-flex items-center justify-between gap-1.5 rounded-r1 border-0 bg-transparent text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45';
+			return 'inline-flex items-center justify-between gap-1.5 rounded-r1 border-0 bg-transparent text-left text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:enabled:scale-[0.96] disabled:pointer-events-none disabled:opacity-45';
 		}
 		if (variant === 'sheet') {
 			return 'bench-select bg-sheet hover:!bg-sheet-h';
@@ -395,7 +396,7 @@
 		<PhIcon
 			name="caret-down"
 			size={variant === 'elevated' ? 14 : size === 'sm' ? 11 : 12}
-			class="shrink-0 text-ink-muted transition-transform duration-150 {open ? 'rotate-180' : ''}"
+			class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {open ? 'rotate-180' : ''}"
 		/>
 	{/if}
 </button>
@@ -404,7 +405,9 @@
 	<div
 		use:portal
 		bind:this={menuEl}
-		class="panel-enter fixed z-50 flex flex-col overflow-hidden rounded-r2 bg-sheet shadow-pop {menuClass}"
+		in:subtleShift={PANEL_IN}
+		out:subtleShift={PANEL_OUT}
+		class="fixed z-50 flex flex-col overflow-hidden rounded-r2 bg-sheet shadow-pop {menuClass}"
 		style:left="{menuStyle.left}px"
 		style:top={menuStyle.top !== undefined ? `${menuStyle.top}px` : undefined}
 		style:bottom={menuStyle.bottom !== undefined ? `${menuStyle.bottom}px` : undefined}
@@ -412,7 +415,7 @@
 		style:max-width="{menuStyle.maxWidth}px"
 	>
 		{#if searchable}
-			<div class="shrink-0 p-1.5 shadow-inset-line">
+			<div class="shrink-0 p-1 shadow-inset-line">
 				<SearchInput
 					bind:value={searchQuery}
 					bind:inputEl={searchInputEl}
@@ -447,7 +450,7 @@
 						data-opt-idx={idx}
 						aria-selected={isSelected}
 						disabled={opt.disabled}
-						class="flex min-h-7 w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs transition-colors {isSelected
+						class="flex min-h-7 w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs transition-colors duration-100 ease-ui {isSelected
 							? 'bg-sel font-medium text-ink'
 							: isHighlighted
 								? 'bg-hover text-ink'
@@ -466,7 +469,7 @@
 							{opt.label}
 						</span>
 						{#if opt.meta}
-							<span class="shrink-0 font-mono text-ink-muted">{opt.meta}</span>
+							<span class="shrink-0 font-mono tabular-nums text-ink-muted">{opt.meta}</span>
 						{/if}
 						{#if isSelected}
 							<PhIcon name="check" size={13} class="shrink-0 text-acc" />

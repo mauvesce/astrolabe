@@ -640,7 +640,7 @@
 						{@const isDel = isRowDeleted(row)}
 						{@const isRowSel = tab.selectedRowKeys.includes(row.__rowKey)}
 						<tr
-							class="row-reveal h-8 transition-colors {isDel
+							class="row-reveal h-8 transition-colors duration-100 ease-ui {isDel
 								? 'diff-row-rem line-through opacity-75'
 								: isNew
 									? 'diff-row-add'
@@ -756,14 +756,14 @@
 
 											{#if isExpandable || isSelCell}
 												<span
-													class="flex shrink-0 items-center gap-0.5 {isSelCell
+													class="flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ease-ui {isSelCell
 														? 'opacity-100'
 														: 'opacity-0 group-hover/cell:opacity-100'}"
 												>
 													{#if isExpandable}
 														<button
 															type="button"
-															class="flex h-5 items-center gap-0.5 rounded bg-sheet px-1 text-method text-ink-muted shadow-elev-s hover:text-acc"
+															class="flex h-5 items-center gap-0.5 rounded bg-sheet px-1 text-method text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-acc active:scale-[0.96]"
 															aria-label={`Inspect ${col.name} value`}
 															data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
 															onclick={(e) => {
@@ -784,7 +784,7 @@
 													{/if}
 													<button
 														type="button"
-														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s hover:text-ink"
+														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-ink active:scale-[0.96]"
 														aria-label="Cell actions"
 														data-tip="Cell menu"
 														onclick={(e) => openCellContextMenu(e, row.__rowKey, col.name)}
@@ -826,7 +826,7 @@
 				{@const cellVal = getEffectiveValue(targetRow, targetCol.name)}
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const rowKey = targetRow.__rowKey;
 						const colName = targetCol.name;
@@ -844,7 +844,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const rowKey = targetRow.__rowKey;
 						ctxMenu = null;
@@ -860,7 +860,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const txt = cellVal === null || cellVal === undefined ? 'NULL' : String(cellVal);
 						ctxMenu = null;
@@ -872,7 +872,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const lit = formatSqlLiteral(cellVal);
 						ctxMenu = null;
@@ -887,7 +887,7 @@
 					<div class="my-1 shadow-inset-line">&nbsp;</div>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 						onclick={() => {
 							const expr =
 								cellVal === null || cellVal === undefined
@@ -902,7 +902,7 @@
 					</button>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 						onclick={() => {
 							const expr =
 								cellVal === null || cellVal === undefined
@@ -922,7 +922,7 @@
 					{#if targetCol.nullable}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								const rowKey = targetRow.__rowKey;
 								const colName = targetCol.name;
@@ -937,7 +937,7 @@
 					{#if isCellModified(targetRow, targetCol.name)}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 							onclick={() => {
 								const rowKey = targetRow.__rowKey;
 								const colName = targetCol.name;
@@ -953,7 +953,7 @@
 			{:else if targetRow}
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const rowKey = targetRow.__rowKey;
 						ctxMenu = null;
@@ -969,7 +969,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const json = buildRowJson(targetRow);
 						ctxMenu = null;
@@ -981,7 +981,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 					onclick={() => {
 						const sql = buildRowInsertSql(targetRow);
 						ctxMenu = null;
@@ -995,7 +995,7 @@
 					<div class="my-1 shadow-inset-line">&nbsp;</div>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
 						onclick={() => {
 							const rowCopy = targetRow;
 							ctxMenu = null;
@@ -1007,7 +1007,7 @@
 					</button>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
 						onclick={() => {
 							const rowKey = targetRow.__rowKey;
 							ctxMenu = null;

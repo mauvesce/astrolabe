@@ -199,7 +199,11 @@
 			<PhIcon name="key" size={15} class="flex-none text-ink-muted" />
 			<span class="truncate">{summaryText}</span>
 		</span>
-		<PhIcon name="caret-down" size={13} class="flex-none text-ink-muted" />
+		<PhIcon
+			name="caret-down"
+			size={13}
+			class="flex-none text-ink-muted transition-transform duration-150 ease-ui {open ? 'rotate-180' : ''}"
+		/>
 	</Button>
 {/if}
 
@@ -226,7 +230,7 @@
 			{#if allowInherit}
 				<button
 					type="button"
-					class="flex items-center justify-between rounded-r2 px-3 py-2 text-left transition-colors {!draftCredId
+					class="flex items-center justify-between rounded-r2 px-3 py-2 text-left transition-colors duration-100 ease-ui {!draftCredId
 						? 'bg-sel font-medium'
 						: 'hover:bg-hover'}"
 					onclick={() => {
@@ -244,7 +248,7 @@
 				{@const cTags = c.queryConfig.availableTags ?? []}
 				<button
 					type="button"
-					class="flex items-center justify-between rounded-r2 px-3 py-2 text-left transition-colors {draftCredId === c.id
+					class="flex items-center justify-between rounded-r2 px-3 py-2 text-left transition-colors duration-100 ease-ui {draftCredId === c.id
 						? 'bg-sel font-medium'
 						: 'hover:bg-hover'}"
 					onclick={() => {
@@ -254,7 +258,7 @@
 					}}
 				>
 					<span class="min-w-0 truncate">{c.name}</span>
-					<span class="ml-2 flex-none font-mono text-xs text-ink-muted">
+					<span class="ml-2 flex-none font-mono text-xs tabular-nums text-ink-muted">
 						{#if c.source === 'manual'}
 							manual
 						{:else if cTags.length > 0}
@@ -268,7 +272,7 @@
 
 			<button
 				type="button"
-				class="flex items-center justify-between rounded-r2 px-3 py-2 text-left transition-colors {draftCredId === 'q'
+				class="flex items-center justify-between rounded-r2 px-3 py-2 text-left transition-colors duration-100 ease-ui {draftCredId === 'q'
 					? 'bg-sel font-medium'
 					: 'hover:bg-hover'}"
 				onclick={() => {

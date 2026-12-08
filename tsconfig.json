@@ -1,7 +1,7 @@
 {
 	"extends": "$app/tsconfig",
 	"include": ["src", "test", "*"],
-	"exclude": ["src/service-worker"],
+	"exclude": ["node_modules", "src/lib/icons/**", "src/assets/**/*.svg", "src-tauri/**", "server-entry.js", "src/service-worker", "build-sidecar.mjs", "embedded-assets.js", "build/**"],
 	"compilerOptions": {
 		"allowJs": true,
 		"checkJs": true,

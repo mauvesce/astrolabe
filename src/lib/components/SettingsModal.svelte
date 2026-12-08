@@ -252,7 +252,7 @@
 		{#each navItems as item (item.id)}
 			<button
 				type="button"
-				class="flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 text-left transition-colors {store.settingsSection === item.id
+				class="flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-r1 px-2.5 text-left transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.96] {store.settingsSection === item.id
 					? 'bg-sel font-medium'
 					: 'hover:bg-hover'}"
 				onclick={() => (store.settingsSection = item.id)}
@@ -265,7 +265,7 @@
 
 		<button
 			type="button"
-			class="flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 text-left hover:bg-hover"
+			class="flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-r1 px-2.5 text-left transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.96]"
 			onclick={onClose}
 		>
 			Close

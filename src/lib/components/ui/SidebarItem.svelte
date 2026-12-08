@@ -23,7 +23,7 @@
 </script>
 
 <div
-	class="row-reveal flex min-h-8 w-full items-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors {active
+	class="row-reveal flex min-h-8 w-full items-center gap-1.5 rounded-r1 px-2.5 py-1 transition-colors duration-100 ease-ui {active
 		? 'bg-sel font-medium text-ink'
 		: 'text-ink hover:bg-hover'} {disabled ? 'pointer-events-none opacity-45' : ''} {extraClass}"
 >

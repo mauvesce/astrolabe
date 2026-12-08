@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { CommandProgressStatus } from '$lib/types/workspace';
 	import PhIcon from '../PhIcon.svelte';
+	import { NOTICE_IN, NOTICE_OUT, subtleShift } from './transitions';
 
 	interface Props {
 		label: string;
@@ -67,16 +68,20 @@
 	);
 </script>
 
-<div class="panel-enter {compact ? 'space-y-1' : 'space-y-1.5'} {className}">
+<div
+	in:subtleShift={NOTICE_IN}
+	out:subtleShift={NOTICE_OUT}
+	class="{compact ? 'space-y-1' : 'space-y-1.5'} {className}"
+>
 	<div class="flex items-center justify-between gap-2 text-xs">
 		<div class="flex min-w-0 items-center gap-1.5">
 			{#if showStatusIcon}
 				{#if status === 'running'}
 					<PhIcon name="arrows-clockwise" size={13} class="shrink-0 animate-spin text-acc" />
 				{:else if status === 'done'}
-					<PhIcon name="check-circle" size={13} class="shrink-0 text-method-get" />
+					<PhIcon name="check-circle" weight="fill" size={13} class="shrink-0 text-method-get" />
 				{:else}
-					<PhIcon name="warning-circle" size={13} class="shrink-0 text-danger" />
+					<PhIcon name="warning-circle" weight="fill" size={13} class="shrink-0 text-danger" />
 				{/if}
 			{/if}
 			<span class="truncate font-medium text-ink">{label}</span>

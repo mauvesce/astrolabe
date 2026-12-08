@@ -39,7 +39,7 @@
 
 {#if label || children}
 	<label
-		class="inline-flex cursor-pointer items-center gap-1.5 select-none {disabled
+		class="relative inline-flex cursor-pointer items-center gap-1.5 select-none after:absolute after:-inset-y-1.5 after:-inset-x-1 {disabled
 			? 'pointer-events-none opacity-45'
 			: ''} {extraClass}"
 		data-tip={tooltip}
@@ -50,7 +50,7 @@
 			{indeterminate}
 			{disabled}
 			aria-label={ariaLabel}
-			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc {inputClass}"
+			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.96] {inputClass}"
 			onchange={handleChange}
 			{...rest as HTMLInputAttributes}
 		/>
@@ -61,15 +61,21 @@
 		{/if}
 	</label>
 {:else}
-	<input
-		type="checkbox"
-		bind:checked
-		{indeterminate}
-		{disabled}
-		aria-label={ariaLabel}
+	<label
+		class="relative inline-flex shrink-0 cursor-pointer items-center justify-center after:absolute after:-inset-2 {disabled
+			? 'pointer-events-none opacity-45'
+			: ''} {extraClass}"
 		data-tip={tooltip}
-		class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc {inputClass} {extraClass}"
-		onchange={handleChange}
-		{...rest as HTMLInputAttributes}
-	/>
+	>
+		<input
+			type="checkbox"
+			bind:checked
+			{indeterminate}
+			{disabled}
+			aria-label={ariaLabel}
+			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.96] {inputClass}"
+			onchange={handleChange}
+			{...rest as HTMLInputAttributes}
+		/>
+	</label>
 {/if}

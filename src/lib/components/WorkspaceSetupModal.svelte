@@ -67,7 +67,7 @@
 	showClose={false}
 >
 	<div class="p-5">
-		<p class="mb-4 mt-0 text-sm text-ink-muted">
+		<p class="mb-4 mt-0 text-pretty text-sm text-ink-muted">
 			Your workspace files are stored as plain JSON and script files in this folder. App preferences
 			and the workspace path are saved in your OS configuration directory.
 		</p>

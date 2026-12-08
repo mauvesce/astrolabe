@@ -23,6 +23,8 @@
 	let { explorer, tab, class: extraClass = '' }: Props = $props();
 
 	let scriptFileInput = $state<HTMLInputElement | null>(null);
+	let copied = $state<boolean>(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let result = $derived(tab.result);
 
@@ -114,6 +116,9 @@
 				explorer.copyScripts
 			);
 			await navigator.clipboard?.writeText(text);
+			copied = true;
+			if (copiedTimer) clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => (copied = false), 1200);
 			explorer.showToast(
 				`Copied ${targetRows.length} row${targetRows.length === 1 ? '' : 's'} as ${label}`,
 				'info'
@@ -199,7 +204,13 @@
 			tooltip={selectedRowCount > 0 ? 'Copy selected rows (⌘C)' : 'Copy all visible rows'}
 			onclick={() => void copySelection()}
 		>
-			<PhIcon name="copy" size={14} />
+			<PhIcon
+				name="copy"
+				activeName="check"
+				active={copied}
+				size={14}
+				class={copied ? 'text-method-get' : ''}
+			/>
 		</Button>
 	</div>
 </div>

@@ -283,7 +283,7 @@
 			description="Select a database connection, fill any required arguments, and click Run to load query results."
 		>
 			<Button variant="primary" onclick={onRunPreview}>
-				<PhIcon name="play" size={14} />
+				<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
 				<span>Run Query</span>
 			</Button>
 		</EmptyState>
@@ -291,7 +291,7 @@
 		<div class="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
 			<div class="max-w-lg space-y-3 rounded-r2 bg-field px-4 py-4 text-left shadow-elev-s">
 				<div class="flex items-center gap-2 text-xs font-semibold text-danger">
-					<PhIcon name="warning-circle" size={16} />
+					<PhIcon name="warning-circle" weight="fill" size={16} />
 					<span>Query execution failed</span>
 				</div>
 				<pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-ink">{preview.error}</pre>

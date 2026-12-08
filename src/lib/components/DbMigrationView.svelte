@@ -290,7 +290,7 @@
 							disabled={store.migDataRunning || !canCompare || store.migDataColumns.length === 0}
 							onclick={() => handleRunDataMigration()}
 						>
-							<PhIcon name="play" size={14} />
+							<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
 							<span>{store.migDataRunning ? 'Migrating…' : 'Run migration'}</span>
 						</Button>
 					{/if}
@@ -628,7 +628,7 @@
 								void store.applyMigrationSchema();
 							}}
 						>
-							<PhIcon name="play" size={13} />
+							<PhIcon name="play" size={13} class="translate-x-[0.5px]" />
 							<span>{store.migApplyingSchema ? 'Applying…' : `Apply (${selectedDiffCount})`}</span>
 						</Button>
 					{/snippet}

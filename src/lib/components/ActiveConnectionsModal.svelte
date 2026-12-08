@@ -177,8 +177,8 @@
 
 		<!-- Open Database sessions -->
 		<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
-			<span>Open Database sessions ({store.activeDbConnections.length})</span>
-			<span class="font-normal">
+			<span class="tabular-nums">Open Database sessions ({store.activeDbConnections.length})</span>
+			<span class="text-pretty font-normal">
 				Active database handles stay warm between queries and can be closed or reconnected here.
 			</span>
 		</div>
@@ -204,7 +204,7 @@
 									</span>
 									<span class="font-mono text-xs text-ink-muted">{dbSession.database}</span>
 								</div>
-								<div class="mt-0.5 font-mono text-xs text-ink-muted">
+								<div class="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
 									{dbSession.user ? `${dbSession.user}@` : ''}{dbSession.host}:{dbSession.port}{dbSession.via ? ` · via ${sshName(dbSession.via)}` : ''} · Connected {formatTime(dbSession.connectedAt)} · Last used {formatTime(dbSession.lastUsedAt)} · {dbSession.useCount} use{dbSession.useCount === 1 ? '' : 's'}{dbSession.inUseCount > 0 ? ` · ${dbSession.inUseCount} active` : ''}
 								</div>
 							</div>
@@ -240,7 +240,7 @@
 
 		<!-- Configured Database connections -->
 		<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
-			<span>Configured Database connections ({store.dbConnections.length})</span>
+			<span class="tabular-nums">Configured Database connections ({store.dbConnections.length})</span>
 			<Button variant="ghost" size="sm" onclick={() => openInSettings()}>
 				Edit in Settings
 			</Button>

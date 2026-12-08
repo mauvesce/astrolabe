@@ -46,9 +46,9 @@
 				<PhIcon name={danger ? 'warning-circle' : 'question'} size={16} />
 			</div>
 			<div class="min-w-0 flex-1 space-y-1">
-				<p class="text-sm text-ink">{message}</p>
+				<p class="text-pretty text-sm text-ink">{message}</p>
 				{#if detail}
-					<p class="text-xs text-ink-muted">{detail}</p>
+					<p class="text-pretty text-xs text-ink-muted">{detail}</p>
 				{/if}
 			</div>
 		</div>

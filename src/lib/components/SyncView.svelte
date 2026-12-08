@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { SyncTarget } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './ui/transitions';
 	import SyncDiffViewer from './SyncDiffViewer.svelte';
 	import {
 		Button,
@@ -36,9 +37,6 @@
 	]);
 	let editingTargetId = $state<string>('');
 	let fileFilter = $state<string>('');
-	let jumpMode = $state<boolean>(false);
-	let jumpPathDraft = $state<string>('');
-	let jumpInputEl = $state<HTMLInputElement | null>(null);
 
 	let masterTarget = $derived(
 		sw ? sw.targets.find((t) => t.id === sw.masterTargetId) ?? sw.targets[0] : undefined
@@ -49,16 +47,6 @@
 			? sw.targets.filter((t) => t.id !== masterTarget.id && t.enabled).length
 			: 0
 	);
-
-	let breadcrumbs = $derived.by(() => {
-		const dir = store.syncCurrentDir.replace(/^\/+|\/+$/g, '');
-		if (!dir) return [];
-		const parts = dir.split('/');
-		return parts.map((name, idx) => ({
-			name,
-			path: parts.slice(0, idx + 1).join('/')
-		}));
-	});
 
 	let filteredMasterEntries = $derived.by(() => {
 		const entries = store.syncCompare?.masterEntries ?? [];
@@ -186,21 +174,6 @@
 		if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
 		return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 	}
-
-	async function openJumpMode() {
-		jumpPathDraft = store.syncSelectedPath || store.syncCurrentDir || '';
-		jumpMode = true;
-		await tick();
-		jumpInputEl?.focus();
-		jumpInputEl?.select();
-	}
-
-	async function submitJumpPath() {
-		await store.jumpToSyncPath(jumpPathDraft.trim());
-		if (!store.syncError) {
-			jumpMode = false;
-		}
-	}
 </script>
 
 <main
@@ -286,7 +259,7 @@
 					{@const isEditing = editingTargetId === target.id}
 					{@const conn = connFor(target)}
 					<div
-						class="rounded-lg transition-colors {isMaster
+						class="rounded-r1 transition-colors duration-100 ease-ui {isMaster
 							? 'bg-sel font-medium'
 							: isEditing
 								? 'bg-hover'
@@ -295,7 +268,7 @@
 						<div class="row-reveal flex min-h-8 items-center gap-2 px-2 py-1">
 							<button
 								type="button"
-								class="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted hover:text-ink {isMaster
+								class="relative grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted transition-[opacity,color,transform] duration-150 ease-ui hover:text-ink active:enabled:scale-[0.96] after:absolute after:-inset-1.5 {isMaster
 									? 'opacity-40'
 									: ''}"
 								disabled={isMaster}
@@ -312,11 +285,15 @@
 								onclick={() => toggleTargetEnabled(target)}
 							>
 								{#if isMaster}
-									<PhIcon name="crown" size={14} class="text-acc" />
-								{:else if target.enabled}
-									<PhIcon name="check-circle" size={15} class="text-acc" />
+									<PhIcon name="crown" weight="fill" size={14} class="text-acc" />
 								{:else}
-									<PhIcon name="circle" size={15} class="text-ink-muted" />
+									<PhIcon
+										name="circle"
+										activeName="check-circle"
+										active={target.enabled}
+										size={15}
+										class={target.enabled ? 'text-acc' : 'text-ink-muted'}
+									/>
 								{/if}
 							</button>
 
@@ -347,7 +324,11 @@
 						</div>
 
 						{#if isEditing}
-							<div class="panel-enter space-y-2 px-2.5 pb-2.5 pt-1 shadow-inset-top">
+							<div
+								in:subtleShift={PANEL_IN}
+								out:subtleShift={PANEL_OUT}
+								class="space-y-2 px-2.5 pb-2.5 pt-1 shadow-inset-top"
+							>
 								<Field label="Label">
 									<Input
 										size="sm"
@@ -449,175 +430,45 @@
 		<!-- Pane 2: Master Files & Directories -->
 		<Sheet>
 			<!-- Header & Sync Action -->
-			<Toolbar borderBottom>
-				<div class="flex min-w-0 flex-1 items-center gap-1.5">
-					<PhIcon name="hard-drives" size={15} class="shrink-0 text-ink-muted" />
-					<span class="truncate text-xs font-semibold text-ink">
-						{masterTarget ? (masterTarget.label || connFor(masterTarget)?.name || 'Files') : 'Files'}
+			<Toolbar borderBottom class="!justify-end gap-1">
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					aria-label="Reload files"
+					tooltip="Reload files and comparison"
+					disabled={store.syncLoading}
+					onclick={() => store.refreshSyncCompare()}
+				>
+					<PhIcon name="arrows-clockwise" size={14} class={store.syncLoading ? 'animate-spin' : ''} />
+				</Button>
+
+				<Button
+					variant="primary"
+					size="sm"
+					disabled={store.syncPushing || (enabledTargetsCount === 0 && !store.syncCustomMaster?.includeMaster)}
+					tooltip={enabledTargetsCount === 0 && !store.syncCustomMaster?.includeMaster
+						? 'Enable at least one target server in the left pane to sync'
+						: store.syncSelectedQueue.length > 0
+							? `Sync ${store.syncSelectedQueue.length} selected item${store.syncSelectedQueue.length === 1 ? '' : 's'} to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`
+							: `Push ${store.syncCompare?.entryType === 'file' ? 'selected file' : 'directory'} to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`}
+					onclick={() => store.pushSync()}
+				>
+					<PhIcon name="paper-plane-tilt" size={13} />
+					<span>
+						{#if store.syncPushing}
+							Syncing…
+						{:else}
+							Sync ({enabledTargetsCount})
+						{/if}
 					</span>
-				</div>
-
-				<div class="flex shrink-0 items-center gap-1">
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						aria-label="Reload files"
-						tooltip="Reload files and comparison"
-						disabled={store.syncLoading}
-						onclick={() => store.refreshSyncCompare()}
-					>
-						<PhIcon name="arrows-clockwise" size={14} class={store.syncLoading ? 'animate-spin' : ''} />
-					</Button>
-
-					<Button
-						variant="primary"
-						size="sm"
-						disabled={store.syncPushing || (enabledTargetsCount === 0 && !store.syncCustomMaster?.includeMaster)}
-						tooltip={enabledTargetsCount === 0 && !store.syncCustomMaster?.includeMaster
-							? 'Enable at least one target server in the left pane to sync'
-							: store.syncSelectedQueue.length > 0
-								? `Sync ${store.syncSelectedQueue.length} selected item${store.syncSelectedQueue.length === 1 ? '' : 's'} to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`
-								: `Push ${store.syncCompare?.entryType === 'file' ? 'selected file' : 'directory'} to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`}
-						onclick={() => store.pushSync()}
-					>
-						<PhIcon name="paper-plane-tilt" size={13} />
-						<span>
-							{#if store.syncPushing}
-								Syncing…
-							{:else}
-								Sync ({enabledTargetsCount})
-							{/if}
-						</span>
-					</Button>
-				</div>
-			</Toolbar>
-
-			<!-- Breadcrumbs, Direct Path Jump & Directory Actions -->
-			<Toolbar density="sm" borderBottom class="gap-1.5">
-				{#if jumpMode}
-					<form
-						class="flex min-w-0 flex-1 items-center gap-1"
-						onsubmit={(e: SubmitEvent) => {
-							e.preventDefault();
-							void submitJumpPath();
-						}}
-					>
-						<Input
-							bind:el={jumpInputEl}
-							size="sm"
-							mono
-							class="min-w-0 flex-1"
-							placeholder="path/to/dir or path/to/file.ext"
-							aria-label="Jump to remote directory or file path"
-							autocomplete="off"
-							spellcheck={false}
-							bind:value={jumpPathDraft}
-							onkeydown={(e: KeyboardEvent) => {
-								if (e.key === 'Escape') {
-									jumpMode = false;
-								}
-							}}
-						/>
-						<Button
-							type="submit"
-							variant="primary"
-							size="sm"
-							class="shrink-0 gap-1 !px-2"
-							disabled={store.syncLoading}
-							tooltip="Navigate directly to path"
-						>
-							<PhIcon name="arrow-right" size={13} />
-							<span>Go</span>
-						</Button>
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							class="shrink-0"
-							aria-label="Cancel path jump"
-							tooltip="Back to breadcrumbs"
-							onclick={() => (jumpMode = false)}
-						>
-							<PhIcon name="x" size={13} />
-						</Button>
-					</form>
-				{:else}
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-					<nav
-						class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto font-mono text-xs"
-						aria-label="Working directory path"
-						ondblclick={() => void openJumpMode()}
-					>
-						<button
-							type="button"
-							class="shrink-0 rounded px-1.5 py-0.5 transition-colors {!store.syncCurrentDir && store.syncCompare?.entryType === 'directory'
-								? 'bg-sel font-semibold text-ink'
-								: 'text-ink-muted hover:bg-hover hover:text-ink'}"
-							onclick={() => navigateToDir('')}
-						>
-							/
-						</button>
-						{#each breadcrumbs as crumb (crumb.path)}
-							<span class="text-ink-muted">/</span>
-							<button
-								type="button"
-								class="shrink-0 rounded px-1.5 py-0.5 transition-colors {store.syncCurrentDir === crumb.path && store.syncCompare?.entryType === 'directory'
-									? 'bg-sel font-semibold text-ink'
-									: 'text-ink-muted hover:bg-hover hover:text-ink'}"
-								onclick={() => navigateToDir(crumb.path)}
-							>
-								{crumb.name}
-							</button>
-						{/each}
-					</nav>
-
-					<div class="flex shrink-0 items-center gap-0.5">
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							aria-label="Go to path"
-							tooltip="Go to specific directory or file path"
-							onclick={() => void openJumpMode()}
-						>
-							<PhIcon name="signpost" size={14} />
-						</Button>
-						{#if store.syncCompare?.entryType === 'file'}
-							<Button
-								variant="ghost"
-								size="sm"
-								iconOnly
-								aria-label="Sync entire folder"
-								tooltip={enabledTargetsCount === 0
-									? 'Enable at least one target server in the left pane'
-									: `Sync entire folder (${store.syncCurrentDir || '/'}) to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`}
-								disabled={store.syncPushing || enabledTargetsCount === 0}
-								onclick={() => store.pushSync(store.syncCurrentDir)}
-							>
-								<PhIcon name="cloud-arrow-up" size={15} />
-							</Button>
-						{/if}
-						{#if store.syncCurrentDir}
-							<Button
-								variant="ghost"
-								size="sm"
-								iconOnly
-								aria-label="Go to parent directory"
-								tooltip="Go to parent directory"
-								onclick={navigateUp}
-							>
-								<PhIcon name="arrow-up" size={14} />
-							</Button>
-						{/if}
-					</div>
-				{/if}
+				</Button>
 			</Toolbar>
 
 			<div class="px-3 pt-2">
 				<SearchInput
 					bind:value={fileFilter}
-					size="sm"
+					size="md"
 					placeholder="Filter files in current folder…"
 					ariaLabel="Filter master files"
 				/>

@@ -8,6 +8,7 @@
 	} from '$lib/utils/db-explorer-engine';
 	import JsonTreeNode from '../JsonTreeNode.svelte';
 	import PhIcon from '../PhIcon.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from '../ui/transitions';
 	import {
 		Button,
 		CodeMirror,
@@ -243,7 +244,7 @@
 					tooltip={insp.fullScreen ? 'Exit full screen' : 'Full screen'}
 					onclick={() => (explorer.inspector.fullScreen = !explorer.inspector.fullScreen)}
 				>
-					<PhIcon name={insp.fullScreen ? 'arrows-in' : 'arrows-out'} size={14} />
+					<PhIcon name="arrows-out" activeName="arrows-in" active={insp.fullScreen} size={14} />
 				</Button>
 				<Button
 					variant="ghost"
@@ -572,7 +573,9 @@
 		</Modal>
 	{:else}
 		<aside
-			class="panel-enter flex min-h-0 w-full flex-none flex-col overflow-hidden bg-sheet shadow-inset-top lg:w-[440px] lg:shadow-[inset_1px_0_var(--line)]"
+			in:subtleShift={PANEL_IN}
+			out:subtleShift={PANEL_OUT}
+			class="flex min-h-0 w-full flex-none flex-col overflow-hidden bg-sheet shadow-inset-top lg:w-[440px] lg:shadow-[inset_1px_0_var(--line)]"
 		>
 			{@render inspectorBody()}
 		</aside>

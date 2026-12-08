@@ -2,6 +2,7 @@
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { CommandScript, ResponsePayload } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './ui/transitions';
 	import ResponseViewer from './ResponseViewer.svelte';
 	import {
 		Button,
@@ -183,7 +184,14 @@
 						}}
 					/>
 
-					<Button variant="ghost" iconOnly={true} active={showContextRef} onclick={() => (showContextRef = !showContextRef)}>
+					<Button
+						variant="ghost"
+						iconOnly={true}
+						active={showContextRef}
+						aria-label="Toggle runtime context reference"
+						tooltip="Runtime context reference"
+						onclick={() => (showContextRef = !showContextRef)}
+					>
 						<PhIcon name="question-mark" />
 					</Button>
 
@@ -199,7 +207,7 @@
 							disabled={store.commandRunning}
 							onclick={() => store.runCommand()}
 						>
-							<PhIcon name="play" size={15} />
+							<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
 							<span>{store.commandRunning ? 'Running…' : 'Run'}</span>
 						</Button>
 					{/if}
@@ -217,7 +225,11 @@
 				</Toolbar>
 
 				{#if showContextRef}
-					<div class="bg-field px-4 py-3 text-xs shadow-inset-line">
+					<div
+						in:subtleShift={PANEL_IN}
+						out:subtleShift={PANEL_OUT}
+						class="bg-field px-4 py-3 text-xs shadow-inset-line"
+					>
 						<div class="mb-1.5 font-semibold text-ink">Available runtime context (<code class="font-mono">ctx</code>)</div>
 						<div class="grid grid-cols-1 gap-1 font-mono text-ink-muted md:grid-cols-2">
 							<div>ctx.db(connId).query(sql, params)</div>

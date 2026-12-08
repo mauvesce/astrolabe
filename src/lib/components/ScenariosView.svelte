@@ -13,6 +13,7 @@
 	import { buildCurlCommand } from '$lib/utils/curl';
 	import CredentialPicker from './CredentialPicker.svelte';
 	import PhIcon from './PhIcon.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './ui/transitions';
 	import ResponseViewer from './ResponseViewer.svelte';
 	import VariableAutocompleteInput from './VariableAutocompleteInput.svelte';
 	import {
@@ -425,7 +426,7 @@
 					</div>
 
 					<Button variant="primary" disabled={running} onclick={handleRun}>
-						<PhIcon name="play" size={15} />
+						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
 						<span>{running ? 'Running…' : 'Run'}</span>
 					</Button>
 
@@ -699,7 +700,7 @@
 												aria-expanded={headersExpanded}
 												onclick={() => toggleStepHeaders(viewerKey, headersExpanded)}
 											>
-												<span class="inline-grid transition-transform duration-150 {headersExpanded ? 'rotate-90' : ''}">
+												<span class="inline-grid transition-transform duration-150 ease-ui {headersExpanded ? 'rotate-90' : ''}">
 													<PhIcon name="caret-right" size={12} />
 												</span>
 												<span>
@@ -727,7 +728,11 @@
 										</div>
 
 										{#if headersExpanded}
-											<div class="panel-enter mt-2">
+											<div
+												in:subtleShift={PANEL_IN}
+												out:subtleShift={PANEL_OUT}
+												class="mt-2"
+											>
 												{#if stepHeaders.length === 0}
 													<div class="text-xs text-ink-muted">
 														{(api.headers?.length ?? 0) > 0
@@ -821,7 +826,7 @@
 												}}
 											>
 												<span
-													class="inline-grid transition-transform duration-150 {act.open ? 'rotate-90' : ''}"
+													class="inline-grid transition-transform duration-150 ease-ui {act.open ? 'rotate-90' : ''}"
 												>
 													<PhIcon name="caret-right" size={14} />
 												</span>
@@ -849,7 +854,11 @@
 										</div>
 
 										{#if act.open}
-											<div class="panel-enter pl-6 pt-3">
+											<div
+												in:subtleShift={PANEL_IN}
+												out:subtleShift={PANEL_OUT}
+												class="pl-6 pt-3"
+											>
 												{#if act.type === 'call'}
 													<Field label="Endpoint" class="mb-3">
 														<Select

@@ -3,6 +3,7 @@
 	import PhIcon from '../PhIcon.svelte';
 	import Button from './Button.svelte';
 	import Modal from './Modal.svelte';
+	import { subtleShift } from './transitions';
 
 	interface Props {
 		open?: boolean;
@@ -46,7 +47,11 @@
 			aria-expanded={open}
 			onclick={() => (open = !open)}
 		>
-			<PhIcon name={open ? 'caret-down' : 'caret-up'} size={13} />
+			<PhIcon
+				name="caret-up"
+				size={13}
+				class="transition-transform duration-150 ease-ui {open ? 'rotate-180' : ''}"
+			/>
 			{#if icon}
 				<PhIcon name={icon} size={14} class="text-ink-muted" />
 			{/if}
@@ -59,7 +64,7 @@
 		<div class="flex shrink-0 items-center gap-1.5">
 			{#if toggleViewLabel}
 				<Button variant="ghost" size="sm" class="!px-2" onclick={() => (open = !open)}>
-					<PhIcon name="eye" size={13} />
+					<PhIcon name="eye" activeName="eye-slash" active={open} size={13} />
 					<span>{open ? toggleViewLabel[1] : toggleViewLabel[0]}</span>
 				</Button>
 			{/if}
@@ -82,7 +87,11 @@
 	</div>
 
 	{#if open}
-		<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+		<div
+			in:subtleShift={{ duration: 160, y: 6 }}
+			out:subtleShift={{ duration: 110, y: 6 }}
+			class="flex min-h-0 flex-1 flex-col overflow-hidden"
+		>
 			{@render children?.()}
 		</div>
 	{/if}

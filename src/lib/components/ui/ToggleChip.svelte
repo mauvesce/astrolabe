@@ -32,9 +32,13 @@
 	{disabled}
 	aria-pressed={active}
 	data-tip={tooltip}
-	class="inline-flex items-center gap-1 rounded-r1 font-medium transition-colors {size === 'sm'
-		? 'h-7 px-2.5 text-xs'
-		: 'h-6 px-2 text-xs'} {active
+	class="relative inline-flex items-center gap-1 rounded-r1 font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-ui active:enabled:scale-[0.96] after:absolute after:-inset-y-1.5 after:inset-x-0 {size === 'sm'
+		? icon
+			? 'h-7 pl-2 pr-2.5 text-xs'
+			: 'h-7 px-2.5 text-xs'
+		: icon
+			? 'h-6 pl-1.5 pr-2 text-xs'
+			: 'h-6 px-2 text-xs'} {active
 		? 'bg-acc text-acc-ink shadow-inset-pri'
 		: 'bg-field text-ink-muted shadow-inset-field hover:bg-field-hover hover:text-ink'} {disabled
 		? 'pointer-events-none opacity-45'
@@ -42,7 +46,7 @@
 	{onclick}
 >
 	{#if icon}
-		<PhIcon name={icon} size={12} />
+		<PhIcon name={icon} {active} size={12} />
 	{/if}
 	{#if children}
 		{@render children()}

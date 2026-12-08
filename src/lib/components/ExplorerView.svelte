@@ -265,7 +265,12 @@
 						tooltip={copiedCurl ? 'Copied cURL' : 'Copy as cURL'}
 						onclick={copyCurl}
 					>
-						<PhIcon name={copiedCurl ? 'check' : 'terminal'} />
+						<PhIcon
+							name="terminal"
+							activeName="check"
+							active={copiedCurl}
+							class={copiedCurl ? 'text-method-get' : ''}
+						/>
 					</Button>
 
 					<Button
@@ -274,7 +279,7 @@
 						disabled={store.responseLoading}
 						onclick={() => store.sendRequest()}
 					>
-						<PhIcon name="play" size={15} />
+						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
 						<span>Send</span>
 					</Button>
 				</div>

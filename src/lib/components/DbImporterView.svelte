@@ -1129,7 +1129,12 @@
 							: 'Save as preset'}
 					onclick={() => openSavePrompt(false)}
 				>
-					<PhIcon name={savedFeedback ? 'check' : 'floppy-disk'} />
+					<PhIcon
+						name="floppy-disk"
+						activeName="check"
+						active={savedFeedback}
+						class={savedFeedback ? 'text-method-get' : ''}
+					/>
 				</Button>
 
 				<Button
@@ -1138,8 +1143,8 @@
 					disabled={store.impRunning || includedRunnablePlans.length === 0}
 					onclick={() => startImport()}
 				>
-					<PhIcon name="play" size={14} />
-					<span>
+					<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
+					<span class="tabular-nums">
 						{#if store.impRunning}
 							Importing…
 						{:else if store.impDatasetPlans.length > 1}
@@ -1182,7 +1187,11 @@
 								{#if visibleMismatches.length > 0}
 									<span class="h-1.5 w-1.5 rounded-full bg-method-put" data-tip="{visibleMismatches.length} mismatch(es)"></span>
 								{/if}
-								<PhIcon name="caret-down" size={12} class="text-ink-muted" />
+								<PhIcon
+									name="caret-down"
+									size={12}
+									class="text-ink-muted transition-transform duration-150 ease-ui {sourceMenuOpen ? 'rotate-180' : ''}"
+								/>
 							</button>
 						</div>
 					{/if}

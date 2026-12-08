@@ -1,7 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { fade } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import PhIcon from '../PhIcon.svelte';
 	import Button from './Button.svelte';
+	import { DIALOG_IN, DIALOG_OUT, subtleShift } from './transitions';
 
 	type ModalSize = 'xs' | 'sm' | 'md' | 'lg' | 'full';
 
@@ -59,7 +62,9 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
-		class="scrim-enter fixed inset-0 z-40 grid place-items-center bg-scrim p-3"
+		in:fade={{ duration: 150, easing: cubicOut }}
+		out:fade={{ duration: 120, easing: cubicOut }}
+		class="fixed inset-0 z-40 grid place-items-center bg-scrim p-3"
 		role="presentation"
 		onclick={(e) => {
 			if (closeOnBackdrop && e.target === e.currentTarget) {
@@ -68,7 +73,9 @@
 		}}
 	>
 		<div
-			class="dlg-enter flex flex-col overflow-hidden rounded-r4 bg-sheet shadow-pop {sizeClass} {extraClass}"
+			in:subtleShift={DIALOG_IN}
+			out:subtleShift={DIALOG_OUT}
+			class="flex flex-col overflow-hidden rounded-r4 bg-sheet shadow-pop {sizeClass} {extraClass}"
 			role="dialog"
 			aria-modal="true"
 			aria-label={ariaLabel || title || 'Dialog'}
@@ -80,10 +87,10 @@
 				<div class="flex flex-none items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
 					<div class="min-w-0">
 						{#if title}
-							<h2 class="truncate text-base font-semibold tracking-tight">{title}</h2>
+							<h2 class="truncate text-balance text-base font-semibold tracking-tight">{title}</h2>
 						{/if}
 						{#if subtitle}
-							<div class="mt-0.5 truncate text-xs text-ink-muted">{subtitle}</div>
+							<div class="mt-0.5 truncate text-pretty text-xs text-ink-muted">{subtitle}</div>
 						{/if}
 					</div>
 					{#if showClose && onClose}

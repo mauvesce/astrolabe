@@ -25,11 +25,13 @@
 		onclick={() => explorer.toggleAutoCommit(tab.id)}
 	>
 		<PhIcon
-			name={tab.autoCommit ? 'lightning' : 'lock-simple'}
+			name="lightning"
+			activeName="lock-simple"
+			active={!tab.autoCommit}
 			size={13}
 			class={tab.autoCommit ? 'text-method-get' : 'text-method-put'}
 		/>
-		<span>
+		<span class="tabular-nums">
 			{tab.autoCommit
 				? 'Tx: Auto'
 				: tab.inTransaction

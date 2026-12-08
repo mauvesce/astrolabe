@@ -60,7 +60,7 @@
 		</Field>
 
 		{#if description}
-			<p class="mt-1.5 text-xs text-ink-muted">{description}</p>
+			<p class="mt-1.5 text-pretty text-xs text-ink-muted">{description}</p>
 		{/if}
 
 		<div class="mt-4 flex justify-end gap-2">

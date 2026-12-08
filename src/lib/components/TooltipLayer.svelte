@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { subtleShift } from './ui/transitions';
+
 	let text = $state<string>('');
 	let visible = $state<boolean>(false);
 	let left = $state<number>(0);
@@ -123,7 +125,9 @@
 
 {#if visible && text}
 	<div
-		class="bench-tooltip toast-enter pointer-events-none fixed z-50 max-w-xs -translate-x-1/2 break-words rounded-r1 px-2 py-1 text-xs font-medium leading-snug shadow-pop {placement === 'top'
+		in:subtleShift={{ duration: 110, y: placement === 'top' ? 3 : -3 }}
+		out:subtleShift={{ duration: 80, y: placement === 'top' ? 2 : -2 }}
+		class="bench-tooltip pointer-events-none fixed z-50 max-w-xs -translate-x-1/2 break-words text-pretty rounded-r1 px-2 py-1 text-xs font-medium leading-snug shadow-pop {placement === 'top'
 			? '-translate-y-full'
 			: ''}"
 		style:left="{left}px"

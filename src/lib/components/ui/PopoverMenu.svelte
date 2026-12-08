@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
 
 	interface FixedPosition {
 		top: number;
@@ -65,7 +66,9 @@
 {#if open}
 	<div
 		bind:this={menuEl}
-		class="panel-enter z-40 rounded-r2 bg-sheet p-1 shadow-pop {position
+		in:subtleShift={PANEL_IN}
+		out:subtleShift={PANEL_OUT}
+		class="z-40 rounded-r2 bg-sheet p-1 shadow-pop {position
 			? 'fixed'
 			: `absolute top-full mt-1 ${align === 'right' ? 'right-0' : 'left-0'}`} {widthClass} {extraClass}"
 		style:left={position ? `${position.left}px` : undefined}

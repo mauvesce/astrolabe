@@ -157,12 +157,12 @@
 	</div>
 {:else if isObject}
 	<details bind:open={detailsOpen}>
-		<summary class="row-reveal flex items-center gap-1 rounded pr-1 hover:bg-hover">
+		<summary class="row-reveal flex items-center gap-1 rounded pr-1 transition-colors duration-100 ease-ui hover:bg-hover">
 			<span class="min-w-0 flex-1 truncate">
 				{#if keyName !== null && keyName !== ''}
 					<span class="text-syntax-key">{@html highlight(keyName, normalizedQuery)}</span>:
 				{/if}
-				<span class="text-ink-muted">
+				<span class="tabular-nums text-ink-muted">
 					{isArray ? `[${entries.length}]` : `{${entries.length}}`}
 				</span>
 			</span>
@@ -170,7 +170,7 @@
 				<span class="row-action flex flex-none items-center gap-1 font-sans text-xs">
 					<button
 						type="button"
-						class="rounded px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-sel hover:text-ink"
+						class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
 						title="Copy JSON value"
 						onclick={(e) => {
 							e.preventDefault();
@@ -183,7 +183,7 @@
 					{#if path}
 						<button
 							type="button"
-							class="rounded px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-sel hover:text-ink"
+							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
 							title="Copy path"
 							onclick={(e) => {
 								e.preventDefault();
@@ -197,7 +197,7 @@
 					{#if keyName !== null && keyName !== ''}
 						<button
 							type="button"
-							class="rounded px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-sel hover:text-ink"
+							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
 							title="Copy key and value"
 							onclick={(e) => {
 								e.preventDefault();
@@ -234,7 +234,7 @@
 		</div>
 	</details>
 {:else if interactive}
-	<div class="row-reveal flex items-center gap-1.5 rounded pl-4 pr-1 hover:bg-hover">
+	<div class="row-reveal flex items-center gap-1.5 rounded pl-4 pr-1 transition-colors duration-100 ease-ui hover:bg-hover">
 		<button
 			type="button"
 			class="min-w-0 flex-1 cursor-copy truncate border-0 bg-transparent p-0 text-left"
@@ -249,7 +249,7 @@
 		<span class="row-action flex flex-none items-center gap-1 font-sans text-xs">
 			<button
 				type="button"
-				class="rounded px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-sel hover:text-ink"
+				class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
 				title="Copy value"
 				onclick={() => triggerCopy('value')}
 			>
@@ -258,7 +258,7 @@
 			{#if path}
 				<button
 					type="button"
-					class="rounded px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-sel hover:text-ink"
+					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
 					title="Copy path"
 					onclick={() => triggerCopy('path')}
 				>
@@ -268,7 +268,7 @@
 			{#if keyName !== null && keyName !== ''}
 				<button
 					type="button"
-					class="rounded px-1.5 py-0.5 text-ink-muted transition-colors hover:bg-sel hover:text-ink"
+					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
 					title="Copy key and value"
 					onclick={() => triggerCopy('both')}
 				>

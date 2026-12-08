@@ -235,7 +235,7 @@
 								/>
 								<span>{d.name}</span>
 							</span>
-							<span class="font-mono text-method text-ink-muted">
+							<span class="font-mono text-method tabular-nums text-ink-muted">
 								{d.sizeLabel}
 							</span>
 						</label>

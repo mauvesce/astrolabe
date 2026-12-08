@@ -33,23 +33,25 @@
 
 	let containerClass = $derived.by(() => {
 		const layout = fill ? 'flex w-full' : 'inline-flex shrink-0';
-		const radius = size === 'xs' ? 'rounded-r1 p-0.5' : size === 'nav' ? 'rounded-r2 p-1' : 'rounded-r2 p-0.5';
+		// Concentric radii: xs = 4px inner + 2px pad = 6px (r1); sm/md/nav = 6px inner (r1) + 4px pad (p-1) = 10px (r2)
+		const radius = size === 'xs' ? 'rounded-r1 p-0.5' : 'rounded-r2 p-1';
 		return `${layout} gap-0.5 ${radius} bg-sel ${extraClass}`;
 	});
 
-	let itemBaseClass = $derived.by(() => {
+	function getItemClass(hasIcon: boolean): string {
 		const flexItem = fill ? 'flex-1 justify-center' : '';
+		const motion = 'transition-colors duration-100 ease-ui';
 		if (size === 'xs') {
-			return `inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium transition-colors ${flexItem}`;
+			return `inline-flex items-center gap-1 whitespace-nowrap rounded ${hasIcon ? 'pl-1.5 pr-2' : 'px-2'} py-0.5 text-xs font-medium ${motion} ${flexItem}`;
 		}
 		if (size === 'sm') {
-			return `inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-r1 px-2.5 text-xs font-medium transition-colors ${flexItem}`;
+			return `inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-r1 ${hasIcon ? 'pl-2 pr-2.5' : 'px-2.5'} text-xs font-medium ${motion} ${flexItem}`;
 		}
 		if (size === 'nav') {
-			return `inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-r1 px-3.5 font-medium transition-colors ${flexItem}`;
+			return `inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-r1 ${hasIcon ? 'pl-3 pr-3.5' : 'px-3.5'} font-medium ${motion} ${flexItem}`;
 		}
-		return `inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-r1 px-3 font-medium transition-colors ${flexItem}`;
-	});
+		return `inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-r1 ${hasIcon ? 'pl-2.5 pr-3' : 'px-3'} font-medium ${motion} ${flexItem}`;
+	}
 
 	function select(id: string, disabled?: boolean) {
 		if (disabled) return;
@@ -68,7 +70,7 @@
 			aria-pressed={role === 'group' ? active : undefined}
 			disabled={item.disabled}
 			data-tip={item.tooltip}
-			class="{itemBaseClass} {active
+			class="{getItemClass(Boolean(item.icon))} {active
 				? 'bg-sheet text-ink shadow-elev-s'
 				: 'text-ink-muted hover:text-ink'} {item.disabled
 				? 'pointer-events-none opacity-45'
@@ -76,7 +78,7 @@
 			onclick={() => select(item.id, item.disabled)}
 		>
 			{#if item.icon}
-				<PhIcon name={item.icon} size={size === 'xs' || size === 'sm' ? 13 : 15} />
+				<PhIcon name={item.icon} {active} size={size === 'xs' || size === 'sm' ? 13 : 15} />
 			{/if}
 			<span>{item.label}</span>
 		</button>

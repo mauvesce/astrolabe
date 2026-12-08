@@ -531,7 +531,7 @@
 				<button
 					type="button"
 					aria-pressed={Boolean(zipCfg.autoDetectJsonXml)}
-					class="flex w-full items-start gap-2.5 rounded-r2 px-3 py-2.5 text-left transition-colors {zipCfg.autoDetectJsonXml
+					class="flex w-full items-start gap-2.5 rounded-r2 px-3 py-2.5 text-left transition-[background-color,color,box-shadow] duration-150 ease-ui {zipCfg.autoDetectJsonXml
 						? 'bg-acc-soft text-ink shadow-elev-s'
 						: 'bg-field text-ink-muted hover:bg-hover hover:text-ink'}"
 					onclick={() =>
@@ -540,13 +540,15 @@
 						})}
 				>
 					<PhIcon
-						name={zipCfg.autoDetectJsonXml ? 'check-square' : 'square'}
+						name="square"
+						activeName="check-square"
+						active={Boolean(zipCfg.autoDetectJsonXml)}
 						size={16}
 						class="mt-0.5 shrink-0 {zipCfg.autoDetectJsonXml ? 'text-acc' : 'text-ink-muted'}"
 					/>
 					<span class="min-w-0 flex-1">
 						<span class="block text-xs font-semibold text-ink">JSON/XML</span>
-						<span class="block text-xs text-ink-muted">
+						<span class="block text-pretty text-xs text-ink-muted">
 							Auto-detect whether content is JSON or XML and save each file as .json or .xml accordingly.
 						</span>
 					</span>
@@ -582,7 +584,7 @@
 				</div>
 
 				<!-- Duplicate Filename Match Rules -->
-				<div class="space-y-2 rounded-r2 bg-field p-3">
+				<div class="space-y-2 rounded-r3 bg-field p-2">
 					<div class="flex items-center justify-between gap-2">
 						<div>
 							<div class="text-xs font-semibold text-ink">Duplicate filename rules</div>

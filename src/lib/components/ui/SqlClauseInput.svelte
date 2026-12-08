@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PhIcon from '../PhIcon.svelte';
+	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
 
 	export interface SqlSuggestion {
 		label: string;
@@ -178,7 +179,7 @@
 		{#if value}
 			<button
 				type="button"
-				class="flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-hover hover:text-ink"
+				class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.96] after:absolute after:-inset-2"
 				aria-label={`Clear ${prefix}`}
 				data-tip={`Clear ${prefix}`}
 				onmousedown={(e) => e.preventDefault()}
@@ -195,7 +196,9 @@
 
 	{#if open && filteredSuggestions.length > 0}
 		<div
-			class="panel-enter absolute left-0 right-0 top-full z-40 mt-1 max-h-52 overflow-y-auto rounded-r2 bg-sheet p-1 shadow-pop"
+			in:subtleShift={PANEL_IN}
+			out:subtleShift={PANEL_OUT}
+			class="absolute left-0 right-0 top-full z-40 mt-1 max-h-52 overflow-y-auto rounded-r2 bg-sheet p-1 shadow-pop"
 			role="listbox"
 			aria-label={`${prefix} suggestions`}
 		>
@@ -204,7 +207,7 @@
 					type="button"
 					role="option"
 					aria-selected={idx === activeIdx}
-					class="flex w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs transition-colors {idx ===
+					class="flex w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs transition-colors duration-100 ease-ui {idx ===
 					activeIdx
 						? 'bg-sel text-ink'
 						: 'text-ink hover:bg-hover'}"

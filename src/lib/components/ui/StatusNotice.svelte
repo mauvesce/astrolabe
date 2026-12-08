@@ -50,9 +50,9 @@
 >
 	<div class="flex min-w-0 flex-1 items-start gap-2">
 		{#if resolvedIcon}
-			<PhIcon name={resolvedIcon} size={14} class="mt-0.5 shrink-0" />
+			<PhIcon name={resolvedIcon} weight="fill" size={14} class="mt-0.5 shrink-0" />
 		{/if}
-		<div class="min-w-0 flex-1">
+		<div class="min-w-0 flex-1 text-pretty">
 			{@render children?.()}
 		</div>
 	</div>

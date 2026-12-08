@@ -202,9 +202,9 @@
 		</div>
 	{/snippet}
 
-	<div bind:this={listEl} class="max-h-96 min-h-40 overflow-y-auto p-1.5" role="listbox">
+	<div bind:this={listEl} class="max-h-96 min-h-40 overflow-y-auto p-2" role="listbox">
 		{#if matches.length === 0}
-			<div class="px-4 py-10 text-center text-xs text-ink-muted">
+			<div class="px-4 py-10 text-center text-pretty text-xs text-ink-muted">
 				{emptyText}
 			</div>
 		{:else}
@@ -215,7 +215,7 @@
 					role="option"
 					aria-selected={active}
 					data-cp-idx={idx}
-					class="flex w-full items-center gap-2.5 rounded-r1 px-2.5 py-2 text-left text-xs transition-colors {active
+					class="flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-xs transition-colors duration-100 ease-ui {active
 						? 'bg-sel text-ink'
 						: 'text-ink hover:bg-hover'}"
 					onmouseenter={() => (activeIdx = idx)}

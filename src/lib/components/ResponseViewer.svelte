@@ -274,7 +274,12 @@
 					disabled={!response || loading}
 					onclick={handleCopyCurrentTab}
 				>
-					<PhIcon name={copiedAll ? 'check' : 'copy'} />
+					<PhIcon
+						name="copy"
+						activeName="check"
+						active={copiedAll}
+						class={copiedAll ? 'text-method-get' : ''}
+					/>
 				</Button>
 
 				{#if !isPopout}
@@ -376,7 +381,7 @@
 						{#if filter.trim() && !searchOpen}
 							<button
 								type="button"
-								class="inline-flex items-center gap-1 rounded bg-sel px-1.5 py-0.5 font-mono text-xs text-ink hover:bg-hover"
+								class="inline-flex items-center gap-1 rounded bg-sel px-1.5 py-0.5 font-mono text-xs text-ink transition-[background-color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.96]"
 								data-tip="Edit or clear filter"
 								onclick={() => onFilterChange?.('')}
 							>

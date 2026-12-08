@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
+	import { NOTICE_IN, subtleShift } from './ui/transitions';
 	import { Button, EmptyState, Modal, StatusNotice } from './ui';
 
 	interface Props {
@@ -122,7 +123,8 @@
 					{@const allDone = totalAttempts >= Math.max(1, store.syncTotalTargets)}
 					{@const fileHasError = file.failedTargets.length > 0}
 					<div
-						class="panel-enter flex items-center gap-2.5 rounded-r2 bg-field px-3 py-2 text-xs"
+						in:subtleShift={NOTICE_IN}
+						class="flex items-center gap-2.5 rounded-r2 py-1 text-xs"
 						data-tip={fileHasError
 							? file.failedTargets.map((f) => `${f.label}: ${f.error}`).join(' | ')
 							: file.syncedTargets.length > 0
@@ -130,9 +132,9 @@
 								: ''}
 					>
 						{#if fileHasError}
-							<PhIcon name="warning-circle" size={14} class="shrink-0 text-danger" />
+							<PhIcon name="warning-circle" weight="fill" size={14} class="shrink-0 text-danger" />
 						{:else if allDone || !store.syncPushing}
-							<PhIcon name="check-circle" size={14} class="shrink-0 text-method-get" />
+							<PhIcon name="check-circle" weight="fill" size={14} class="shrink-0 text-method-get" />
 						{:else}
 							<PhIcon name="arrows-clockwise" size={14} class="shrink-0 animate-spin text-acc" />
 						{/if}

@@ -15,6 +15,7 @@
     type InlineSegment,
   } from "$lib/utils/code-diff";
   import PhIcon from "./PhIcon.svelte";
+  import { PANEL_IN, PANEL_OUT, subtleShift } from "./ui/transitions";
   import SyncDiffViewer from "./SyncDiffViewer.svelte";
   import {
     Button,
@@ -633,7 +634,9 @@
   <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
     {#if compareTarget && (compare?.entryType === "file" || otherTargets.length > 0)}
       <div
-        class="panel-enter absolute z-20 flex items-center gap-0.5 rounded-r2 bg-sheet p-1 opacity-25 shadow-elev transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100 {!manualEditOpen &&
+        in:subtleShift={PANEL_IN}
+        out:subtleShift={PANEL_OUT}
+        class="absolute z-20 flex items-center gap-0.5 rounded-r2 bg-sheet p-1 opacity-25 shadow-elev transition-opacity duration-150 ease-ui hover:opacity-100 focus-within:opacity-100 {!manualEditOpen &&
         viewStyle === 'split' &&
         compare?.entryType === 'file'
           ? 'right-4 top-9'

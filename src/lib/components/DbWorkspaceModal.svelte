@@ -89,7 +89,7 @@
 
 			<div class="space-y-2">
 				<div class="flex items-center justify-between gap-2">
-					<span class="text-xs font-medium text-ink-muted">
+					<span class="text-xs font-medium tabular-nums text-ink-muted">
 						Database connections ({wm.connectionIds.length} of {allConnections.length})
 					</span>
 					<div class="flex items-center gap-1">
@@ -126,7 +126,7 @@
 									/>
 									<span class="min-w-0">
 										<span class="block truncate font-medium text-ink">{conn.name}</span>
-										<span class="block truncate font-mono text-method text-ink-muted">
+										<span class="block truncate font-mono text-method tabular-nums text-ink-muted">
 											{conn.host}:{conn.port}{#if conn.dbCount !== undefined}
 												· {conn.dbCount} db{conn.dbCount === 1 ? '' : 's'}
 											{/if}

@@ -1,9 +1,16 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import type { ApiTab, DbTab } from "$lib/types/workspace";
   import ApiConfigModal from "./ApiConfigModal.svelte";
   import PhIcon from "./PhIcon.svelte";
   import { Button, SegmentedControl, Select, type SelectOption } from "./ui";
+
+  const LAST_WORKSPACE_STORAGE_KEYS = {
+    api: "bench_last_api_workspace",
+    sync: "bench_last_sync_workspace",
+    export: "bench_last_db_workspace",
+  } as const;
 
   interface Props {
     store: WorkspaceStore;
@@ -12,6 +19,101 @@
   let { store }: Props = $props();
 
   let apiConfigOpen = $state<boolean>(false);
+  let syncPathDraft = $state<string>("");
+  let syncPathInputEl = $state<HTMLInputElement | null>(null);
+  let workspaceStorageReady = $state<boolean>(false);
+
+  onMount(() => {
+    try {
+      const savedApiId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.api);
+      if (
+        savedApiId &&
+        savedApiId !== store.activeApiId &&
+        store.data.apis.some((api) => api.id === savedApiId)
+      ) {
+        store.selectApi(savedApiId);
+      }
+
+      const savedSyncId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
+      if (
+        savedSyncId &&
+        savedSyncId !== store.syncSel &&
+        store.data.syncWorkspaces.some((sw) => sw.id === savedSyncId)
+      ) {
+        store.selectSyncWorkspace(savedSyncId);
+      }
+
+      const savedDbWorkspaceId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.export);
+      if (
+        savedDbWorkspaceId &&
+        savedDbWorkspaceId !== store.exportWorkspaceSel &&
+        store.data.exportWorkspaces.some((ew) => ew.id === savedDbWorkspaceId)
+      ) {
+        store.selectExportWorkspace(savedDbWorkspaceId);
+      }
+    } catch {
+      // Ignore storage access errors (e.g. private mode / restricted storage)
+    }
+    workspaceStorageReady = true;
+  });
+
+  $effect(() => {
+    const apiId = store.activeApiId;
+    const syncId = store.syncSel;
+    const dbWorkspaceId = store.exportWorkspaceSel;
+    if (!workspaceStorageReady) return;
+
+    try {
+      if (apiId) {
+        localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.api, apiId);
+      } else {
+        localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.api);
+      }
+
+      if (syncId) {
+        localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.sync, syncId);
+      } else {
+        localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
+      }
+
+      if (dbWorkspaceId) {
+        localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.export, dbWorkspaceId);
+      } else {
+        localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.export);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  });
+
+  let currentSyncPath = $derived(store.syncSelectedPath || store.syncCurrentDir || "");
+
+  let activeMasterTarget = $derived(
+    store.activeSyncWorkspace
+      ? store.activeSyncWorkspace.targets.find(
+          (t) => t.id === store.activeSyncWorkspace?.masterTargetId
+        ) ?? store.activeSyncWorkspace.targets[0]
+      : undefined
+  );
+
+  $effect(() => {
+    syncPathDraft = currentSyncPath;
+  });
+
+  async function submitSyncPath() {
+    await store.jumpToSyncPath(syncPathDraft.trim());
+    if (!store.syncError) {
+      syncPathInputEl?.blur();
+    }
+  }
+
+  function navigateToSyncRoot() {
+    syncPathDraft = "";
+    store.syncCurrentDir = "";
+    store.syncSelectedPath = "";
+    store.syncPushResult = null;
+    void store.refreshSyncCompare();
+  }
 
   const tabs: Array<{ id: ApiTab; label: string }> = [
     { id: "explorer", label: "Explorer" },
@@ -94,7 +196,7 @@
     />
   {:else if store.mode === "sync"}
     <!-- Sync Workspace selector + New sync workspace -->
-    <div class="inline-flex items-center gap-1.5">
+    <div class="inline-flex shrink-0 items-center gap-1.5">
       <Select
         variant="elevated"
         searchable
@@ -116,21 +218,67 @@
       >
         <PhIcon name="plus" size={16} />
       </Button>
-
-      {#if store.activeSyncWorkspace}
-        {@const masterTgt =
-          store.activeSyncWorkspace.targets.find(
-            (t) => t.id === store.activeSyncWorkspace?.masterTargetId
-          ) ?? store.activeSyncWorkspace.targets[0]}
-        {#if masterTgt}
-          <span class="hidden items-center gap-1.5 whitespace-nowrap text-xs text-ink-muted sm:inline-flex">
-            <span aria-hidden="true">·</span>
-            <span>Master:</span>
-            <span class="font-medium text-ink">{masterTgt.label || masterTgt.workingDir}</span>
-          </span>
-        {/if}
-      {/if}
     </div>
+
+    {#if activeMasterTarget}
+      <form
+        class="flex h-8 min-w-0 flex-1 items-center rounded-r1 bg-sheet pl-2 pr-1 shadow-elev-s transition-shadow focus-within:shadow-inset-focus"
+        onsubmit={(e: SubmitEvent) => {
+          e.preventDefault();
+          void submitSyncPath();
+        }}
+      >
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-0.5 text-xs font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.96]"
+          data-tip={activeMasterTarget.workingDir
+            ? `Go to root (${activeMasterTarget.workingDir})`
+            : "Go to working directory root"}
+          onclick={navigateToSyncRoot}
+        >
+          <PhIcon name="hard-drives" size={14} class="shrink-0 text-ink-muted" />
+          <span class="max-w-44 truncate">
+            {activeMasterTarget.label || activeMasterTarget.workingDir}
+          </span>
+        </button>
+        <span
+          class="shrink-0 select-none px-0.5 font-mono text-xs text-ink-muted"
+          aria-hidden="true"
+        >
+          /
+        </span>
+        <input
+          bind:this={syncPathInputEl}
+          type="text"
+          bind:value={syncPathDraft}
+          class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-xs text-ink placeholder:text-ink-muted/70 focus:outline-none focus-visible:outline-none"
+          placeholder="path/to/dir or file…"
+          aria-label="Current directory or file path"
+          autocomplete="off"
+          spellcheck={false}
+          onkeydown={(e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+              syncPathDraft = currentSyncPath;
+              syncPathInputEl?.blur();
+            }
+          }}
+        />
+        {#if syncPathDraft.trim() !== currentSyncPath}
+          <Button
+            type="submit"
+            variant="ghost"
+            size="xs"
+            iconOnly
+            class="shrink-0 text-acc"
+            disabled={store.syncLoading}
+            aria-label="Go to path"
+            tooltip="Jump to path (Enter)"
+          >
+            <PhIcon name="arrow-right" size={13} />
+          </Button>
+        {/if}
+      </form>
+    {/if}
   {:else if store.mode === "export"}
     <!-- Shared Database Workspace selector (left of tabs, shared across Explorer / Exporter / Migration / Importer) -->
     <div class="inline-flex items-center gap-1.5">

@@ -114,7 +114,7 @@
 				tooltip="Execute SQL (⌘↵)"
 				onclick={() => explorer.executeConsoleSql(tab.id)}
 			>
-				<PhIcon name="play" size={14} />
+				<PhIcon name="play" size={14} class="translate-x-[1px]" />
 			</Button>
 
 			<Button

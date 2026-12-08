@@ -477,7 +477,12 @@ List the servers, SSH connection IDs, and remote directories below:
 						class="py-2"
 					>
 						{#snippet leading()}
-							<PhIcon name={item.icon} size={16} class="shrink-0 text-ink-muted" />
+							<PhIcon
+								name={item.icon}
+								active={item.id === selectedTemplate?.id}
+								size={16}
+								class="shrink-0 text-ink-muted"
+							/>
 						{/snippet}
 						<span class="block truncate">{item.title}</span>
 						<small class="block truncate font-mono text-[11px] font-normal text-ink-muted">
@@ -496,16 +501,16 @@ List the servers, SSH connection IDs, and remote directories below:
 				<div class="mb-3 flex flex-wrap items-start justify-between gap-3">
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-2">
-							<h3 class="m-0 text-sm font-semibold text-ink">{selectedTemplate.title}</h3>
+							<h3 class="m-0 text-balance text-sm font-semibold text-ink">{selectedTemplate.title}</h3>
 							<span class="rounded-r1 bg-field px-2 py-0.5 font-mono text-[11px] text-ink-muted">
 								{selectedTemplate.targetPath}
 							</span>
 						</div>
-						<p class="mb-0 mt-1 text-xs text-ink-muted">{selectedTemplate.description}</p>
+						<p class="mb-0 mt-1 text-pretty text-xs text-ink-muted">{selectedTemplate.description}</p>
 					</div>
 
 					<Button variant="primary" onclick={copyPrompt}>
-						<PhIcon name={copied ? 'check' : 'copy'} size={15} />
+						<PhIcon name="copy" activeName="check" active={copied} size={15} />
 						<span>{copied ? 'Copied' : 'Copy prompt'}</span>
 					</Button>
 				</div>

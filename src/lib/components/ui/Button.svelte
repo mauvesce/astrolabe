@@ -11,6 +11,7 @@
 		iconOnly?: boolean;
 		danger?: boolean;
 		active?: boolean;
+		static?: boolean;
 		tooltip?: string;
 		href?: string;
 		type?: HTMLButtonAttributes['type'];
@@ -27,6 +28,7 @@
 		iconOnly = false,
 		danger = false,
 		active = false,
+		static: isStatic = false,
 		tooltip,
 		href,
 		type = 'button',
@@ -42,15 +44,26 @@
 	);
 
 	let sizeClass = $derived.by(() => {
-		if (size === 'xs') return iconOnly ? '!h-6 !w-6 !p-0 text-xs' : '!h-6 !px-2 text-xs';
-		if (size === 'sm') return iconOnly ? '!h-7 !w-7 !p-0 text-xs' : '!h-7 !px-2.5 text-xs';
-		return iconOnly ? 'bench-btn-ic' : '';
+		if (size === 'xs') {
+			return iconOnly
+				? '!h-6 !w-6 !p-0 text-xs after:!-inset-y-2 after:!inset-x-0'
+				: '!h-6 !px-2 text-xs after:!-inset-y-2 [&:has(>svg:first-child:not(:only-child))]:!pl-1.5 [&:has(>svg:last-child:not(:only-child))]:!pr-1.5';
+		}
+		if (size === 'sm') {
+			return iconOnly
+				? '!h-7 !w-7 !p-0 text-xs after:!-inset-y-1.5 after:!inset-x-0'
+				: '!h-7 !px-2.5 text-xs after:!-inset-y-1.5 [&:has(>svg:first-child:not(:only-child))]:!pl-2 [&:has(>svg:last-child:not(:only-child))]:!pr-2';
+		}
+		return iconOnly
+			? 'bench-btn-ic'
+			: '[&:has(>svg:first-child:not(:only-child))]:pl-2.5 [&:has(>svg:last-child:not(:only-child))]:pr-2.5';
 	});
 
 	let stateClass = $derived(
 		[
 			danger ? 'text-danger' : '',
-			active ? 'bg-sel text-ink' : ''
+			active ? 'bg-sel text-ink' : '',
+			isStatic ? 'active:!transform-none' : ''
 		]
 			.filter(Boolean)
 			.join(' ')
