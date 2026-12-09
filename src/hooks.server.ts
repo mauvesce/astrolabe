@@ -1,7 +1,12 @@
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { mcpRuntime } from '$lib/server/mcp/runtime';
 
 const SESSION_TOKEN = process.env.APP_SESSION_TOKEN;
 const COOKIE_NAME = '__tauri_session';
+
+export const init: ServerInit = async () => {
+	await mcpRuntime.initFromDisk();
+};
 
 export const handle: Handle = async ({ event, resolve }) => {
 	// Skip token check during standard web/dev runs when APP_SESSION_TOKEN isn't set

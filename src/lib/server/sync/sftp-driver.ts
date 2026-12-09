@@ -5,6 +5,8 @@ import type {
 	SshConnection,
 	SyncCompareResponse,
 	SyncCustomMasterPayload,
+	SyncFileSnapshot,
+	SyncFileTargetBefore,
 	SyncFsEntry,
 	SyncPushResponse,
 	SyncPushTargetResult,
@@ -32,6 +34,13 @@ export interface SyncDriver {
 		sshConnections: SshConnection[],
 		onEvent?: (event: SyncStreamEvent) => void,
 		customMaster?: SyncCustomMasterPayload
+	): Promise<SyncPushResponse>;
+
+	revert(
+		workspace: SyncWorkspace,
+		targetIds: string[],
+		fileSnapshots: SyncFileSnapshot[],
+		sshConnections: SshConnection[]
 	): Promise<SyncPushResponse>;
 }
 
@@ -92,6 +101,15 @@ function sftpReaddir(sftp: SFTPWrapper, remotePath: string): Promise<FileEntryWi
 		sftp.readdir(remotePath, (err, list) => {
 			if (err) reject(err);
 			else resolve(list ?? []);
+		});
+	});
+}
+
+function sftpUnlink(sftp: SFTPWrapper, remotePath: string): Promise<void> {
+	return new Promise((resolve, reject) => {
+		sftp.unlink(remotePath, (err) => {
+			if (err && !isSftpNotFound(err)) reject(err);
+			else resolve();
 		});
 	});
 }
@@ -932,6 +950,8 @@ class SftpSyncDriver implements SyncDriver {
 			);
 		}
 
+		const fileSnapshots: SyncFileSnapshot[] = [];
+
 		// Step 4: Read each file ONCE from Master (or use custom master content) and fan out across enabled targets
 		if (activeRuns.length > 0 && collected.files.length > 0) {
 			await mapConcurrent(collected.files, FILE_READ_CONCURRENCY, async (file) => {
@@ -970,6 +990,18 @@ class SftpSyncDriver implements SyncDriver {
 					}
 				}
 
+				const copiedTooLarge = fileBuffer.length > MAX_COMPARE_BYTES;
+				const copiedBinary = !copiedTooLarge && isBinaryBuffer(fileBuffer);
+				const snapshot: SyncFileSnapshot = {
+					relativePath: file.relPath,
+					bytes: fileBuffer.length,
+					copiedContent: !copiedTooLarge && !copiedBinary ? fileBuffer.toString('utf-8') : undefined,
+					isBinary: copiedBinary || undefined,
+					tooLarge: copiedTooLarge || undefined,
+					beforeByTarget: {}
+				};
+				fileSnapshots.push(snapshot);
+
 				await Promise.all(
 					targetRuns.map(async (run) => {
 						try {
@@ -983,6 +1015,41 @@ class SftpSyncDriver implements SyncDriver {
 										run.ssh.id,
 										parentAbs
 									);
+
+									// Capture pre-sync target snapshot for exact diff & revert
+									let beforeInfo: SyncFileTargetBefore = {
+										targetId: run.target.id,
+										targetLabel: run.label,
+										existed: false
+									};
+									try {
+										const existingStat = await sftpStat(targetSftp, destAbs);
+										if (existingStat && existingStat.isFile()) {
+											const sz = existingStat.size ?? 0;
+											if (sz > MAX_COMPARE_BYTES) {
+												beforeInfo = {
+													targetId: run.target.id,
+													targetLabel: run.label,
+													existed: true,
+													tooLarge: true
+												};
+											} else {
+												const prevBuf = await sftpReadFile(targetSftp, destAbs);
+												const prevBinary = isBinaryBuffer(prevBuf);
+												beforeInfo = {
+													targetId: run.target.id,
+													targetLabel: run.label,
+													existed: true,
+													isBinary: prevBinary || undefined,
+													content: prevBinary ? undefined : prevBuf.toString('utf-8')
+												};
+											}
+										}
+									} catch {
+										// Treat unreadable pre-existing file as not captured
+									}
+									snapshot.beforeByTarget[run.target.id] = beforeInfo;
+
 									await sftpWriteFile(targetSftp, destAbs, fileBuffer);
 									return dirsMade;
 								},
@@ -1018,6 +1085,8 @@ class SftpSyncDriver implements SyncDriver {
 			});
 		}
 
+		fileSnapshots.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+
 		for (const run of activeRuns) {
 			const hasError = run.errors.length > 0;
 			const r: SyncPushTargetResult = {
@@ -1048,11 +1117,121 @@ class SftpSyncDriver implements SyncDriver {
 			entryType: collected.primaryType,
 			masterTargetId: masterTarget.id,
 			durationMs: Math.max(1, Date.now() - startedAt),
-			results: orderedResults
+			results: orderedResults,
+			fileSnapshots
 		};
 
 		onEvent?.({ type: 'done', response });
 		return response;
+	}
+
+	async revert(
+		workspace: SyncWorkspace,
+		targetIds: string[],
+		fileSnapshots: SyncFileSnapshot[],
+		sshConnections: SshConnection[]
+	): Promise<SyncPushResponse> {
+		const startedAt = Date.now();
+		const sshMap = new Map(sshConnections.map((c) => [c.id, c]));
+		const selectedSet = new Set(targetIds);
+
+		const results: SyncPushTargetResult[] = await Promise.all(
+			workspace.targets
+				.filter((t) => selectedSet.has(t.id))
+				.map(async (target): Promise<SyncPushTargetResult> => {
+					const label = targetDisplayLabel(target);
+					const tStart = Date.now();
+					const check = validateTargetSsh(target, sshMap);
+					if (!check.ssh) {
+						return {
+							targetId: target.id,
+							label,
+							workingDir: target.workingDir,
+							status: 'error',
+							filesWritten: 0,
+							dirsCreated: 0,
+							durationMs: Math.max(1, Date.now() - tStart),
+							message: check.error || 'SSH connection missing'
+						};
+					}
+
+					const relevant = fileSnapshots.filter((snap) => Boolean(snap.beforeByTarget[target.id]));
+					if (relevant.length === 0) {
+						return {
+							targetId: target.id,
+							label,
+							workingDir: target.workingDir,
+							status: 'skipped',
+							filesWritten: 0,
+							dirsCreated: 0,
+							durationMs: Math.max(1, Date.now() - tStart),
+							message: 'No file snapshots for this host'
+						};
+					}
+
+					let restored = 0;
+					let removed = 0;
+					let skipped = 0;
+					const errors: string[] = [];
+
+					try {
+						await sshTunnelProvider.withSftp(
+							check.ssh,
+							async (targetSftp) => {
+								const baseDir = await resolveWorkingDir(targetSftp, target.workingDir);
+								for (const snap of relevant) {
+									const before = snap.beforeByTarget[target.id];
+									const destAbs = joinRemote(baseDir, snap.relativePath);
+									try {
+										if (!before.existed) {
+											await sftpUnlink(targetSftp, destAbs);
+											removed += 1;
+										} else if (before.content !== undefined && !before.isBinary && !before.tooLarge) {
+											await sftpWriteFile(targetSftp, destAbs, Buffer.from(before.content, 'utf-8'));
+											restored += 1;
+										} else {
+											skipped += 1;
+										}
+									} catch (err) {
+										errors.push(`${snap.relativePath}: ${formatErrorMessage(err)}`);
+									}
+								}
+							},
+							15000,
+							sshConnections
+						);
+					} catch (err) {
+						errors.push(formatErrorMessage(err));
+					}
+
+					const parts: string[] = [];
+					if (restored > 0) parts.push(`Restored ${restored} file${restored === 1 ? '' : 's'}`);
+					if (removed > 0) parts.push(`removed ${removed} created`);
+					if (skipped > 0) parts.push(`skipped ${skipped} binary/large`);
+
+					return {
+						targetId: target.id,
+						label,
+						workingDir: target.workingDir,
+						status: errors.length > 0 ? 'error' : 'synced',
+						filesWritten: restored + removed,
+						dirsCreated: 0,
+						durationMs: Math.max(1, Date.now() - tStart),
+						message: errors.length > 0 ? errors[0] : parts.join(', ') || 'No changes'
+					};
+				})
+		);
+
+		return {
+			ok: results.every((r) => r.status !== 'error'),
+			relativePath: fileSnapshots[0]?.relativePath ?? '',
+			selectedPaths: fileSnapshots.map((s) => s.relativePath),
+			entryType: fileSnapshots.length > 1 ? 'directory' : 'file',
+			masterTargetId: workspace.masterTargetId,
+			durationMs: Math.max(1, Date.now() - startedAt),
+			results,
+			fileSnapshots
+		};
 	}
 }
 

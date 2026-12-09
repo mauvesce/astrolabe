@@ -4,7 +4,7 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type AppMode = 'api' | 'command' | 'sync' | 'export';
 export type ApiTab = 'explorer' | 'scenarios' | 'credentials';
 export type DbTab = 'explorer' | 'exporter' | 'migration' | 'importer';
-export type SettingsSection = 'connections' | 'general';
+export type SettingsSection = 'connections' | 'mcp' | 'general';
 
 export interface ApiField {
 	key: string;
@@ -247,6 +247,24 @@ export interface SyncPushTargetResult {
 	message: string;
 }
 
+export interface SyncFileTargetBefore {
+	targetId: string;
+	targetLabel: string;
+	existed: boolean;
+	content?: string;
+	isBinary?: boolean;
+	tooLarge?: boolean;
+}
+
+export interface SyncFileSnapshot {
+	relativePath: string;
+	bytes: number;
+	copiedContent?: string;
+	isBinary?: boolean;
+	tooLarge?: boolean;
+	beforeByTarget: Record<string, SyncFileTargetBefore>;
+}
+
 export interface SyncPushResponse {
 	ok: boolean;
 	relativePath: string;
@@ -255,6 +273,21 @@ export interface SyncPushResponse {
 	masterTargetId: string;
 	durationMs: number;
 	results: SyncPushTargetResult[];
+	fileSnapshots?: SyncFileSnapshot[];
+}
+
+export interface SyncHistoryEntry {
+	id: string;
+	workspaceId: string;
+	kind: 'sync' | 'revert';
+	timestamp: string;
+	masterLabel: string;
+	relativePath: string;
+	selectedPaths: string[];
+	ok: boolean;
+	durationMs: number;
+	results: SyncPushTargetResult[];
+	fileSnapshots: SyncFileSnapshot[];
 }
 
 export interface SyncProgressFileEvent {
@@ -906,5 +939,66 @@ export interface ImporterPreset {
 	batchSize: number;
 	stopOnError: boolean;
 }
+
+// ─── MCP Configuration ──────────────────────────────────────────────────────
+
+export type McpTransport = 'streamable-http' | 'sse';
+
+export type McpServiceId = 'database' | 'ssh' | 'sync' | 'api';
+
+export type McpExportDelivery = 'temp-path' | 'output-dir' | 'inline-base64';
+
+export interface McpServiceExposure {
+	serviceId: McpServiceId;
+	enabled: boolean;
+	/** Allowed workspace IDs (or SSH connection IDs for `ssh`) exposed by this entrypoint. */
+	workspaceIds: string[];
+}
+
+export interface McpApiKey {
+	id: string;
+	label: string;
+	/** Masked preview, e.g. ast_mcp_••••8f2a */
+	prefix: string;
+	createdAt: string;
+	revokedAt?: string | null;
+}
+
+export interface McpEntrypoint {
+	id: string;
+	name: string;
+	enabled: boolean;
+	readOnly: boolean;
+	path: string;
+	services: McpServiceExposure[];
+	keys: McpApiKey[];
+}
+
+export interface McpHandshake {
+	serverName: string;
+	version: string;
+	description: string;
+}
+
+export interface McpSshLimits {
+	idleTimeoutMinutes: number;
+	maxConcurrentSessions: number;
+}
+
+export interface McpExportSettings {
+	delivery: McpExportDelivery;
+	outputDir: string;
+}
+
+export interface McpConfig {
+	enabled: boolean;
+	transport: McpTransport;
+	port: string;
+	handshake: McpHandshake;
+	sshLimits: McpSshLimits;
+	exportSettings: McpExportSettings;
+	entrypoints: McpEntrypoint[];
+}
+
 
 

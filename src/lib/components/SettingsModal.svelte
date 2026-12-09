@@ -8,6 +8,7 @@
 		SshConnection,
 		ThemeMode
 	} from '$lib/types/workspace';
+	import McpSettingsPanel from './McpSettingsPanel.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import {
 		Button,
@@ -145,6 +146,7 @@
 
 	const navItems: Array<{ id: SettingsSection; label: string }> = [
 		{ id: 'connections', label: 'Connections' },
+		{ id: 'mcp', label: 'MCP' },
 		{ id: 'general', label: 'General' }
 	];
 
@@ -560,6 +562,8 @@
 					<EmptyState description="No connections yet." />
 				{/if}
 			</div>
+		{:else if store.settingsSection === 'mcp'}
+			<McpSettingsPanel {store} />
 		{:else}
 			<div class="flex-1 overflow-auto p-5">
 				<div class="max-w-narrow">

@@ -47,6 +47,7 @@ import type {
 	SshConnection,
 	SyncCompareResponse,
 	SyncCustomMasterPayload,
+	SyncHistoryEntry,
 	SyncPushResponse,
 	SyncSelectedItem,
 	SyncStreamEvent,
@@ -183,7 +184,11 @@ export class WorkspaceStore {
 	syncError = $state<string>('');
 	syncCustomMaster = $state<SyncCustomMasterPayload | null>(null);
 	syncPushing = $state<boolean>(false);
+	syncReverting = $state<boolean>(false);
 	syncPushResult = $state<SyncPushResponse | null>(null);
+	syncHistory = $state<SyncHistoryEntry[]>([]);
+	syncHistoryOpen = $state<boolean>(false);
+	syncHistoryPopoutOpen = $state<boolean>(false);
 	syncProgressModalOpen = $state<boolean>(false);
 	syncTotalFiles = $state<number>(0);
 	syncTotalTargets = $state<number>(0);
@@ -549,31 +554,15 @@ export class WorkspaceStore {
 	}
 
 	createSyncWorkspace(): SyncWorkspace {
-		const defaultSsh = this.sshConnections[0]?.id || '';
-		const t1: SyncTarget = {
-			id: `tgt_${uid()}`,
-			label: 'Primary node',
-			connectionId: defaultSsh,
-			workingDir: '/var/www/app/live',
-			enabled: true
-		};
-		const t2: SyncTarget = {
-			id: `tgt_${uid()}`,
-			label: 'Secondary node',
-			connectionId: defaultSsh,
-			workingDir: '/var/www/app/canary',
-			enabled: true
-		};
 		const next: SyncWorkspace = {
 			id: `sync_${uid()}`,
 			name: `Sync workspace ${this.data.syncWorkspaces.length + 1}`,
-			masterTargetId: t1.id,
-			targets: [t1, t2]
+			masterTargetId: '',
+			targets: []
 		};
 		this.data.syncWorkspaces.push(next);
 		this.selectSyncWorkspace(next.id);
 		void this.persistSyncWorkspace(next);
-		void this.refreshSyncCompare();
 		return next;
 	}
 
@@ -794,7 +783,7 @@ export class WorkspaceStore {
 		this.normalizeSelections();
 
 		const settingsParam = search.get('settings');
-		if (settingsParam === 'connections' || settingsParam === 'general') {
+		if (settingsParam === 'connections' || settingsParam === 'mcp' || settingsParam === 'general') {
 			this.modal = 'settings';
 			this.settingsSection = settingsParam;
 			const itemParam = search.get('item');
@@ -1501,7 +1490,7 @@ export class WorkspaceStore {
 
 	async refreshSyncCompare(jumpPath?: string): Promise<void> {
 		const sw = this.activeSyncWorkspace;
-		if (!sw) {
+		if (!sw || sw.targets.length === 0 || !sw.targets.some((t) => Boolean(t.connectionId))) {
 			this.syncCompare = null;
 			this.syncError = '';
 			return;
@@ -1562,7 +1551,33 @@ export class WorkspaceStore {
 		}
 	}
 
-	async pushSync(pathOverride?: string): Promise<void> {
+	recordSyncHistory(
+		sw: SyncWorkspace,
+		kind: 'sync' | 'revert',
+		response: SyncPushResponse
+	): void {
+		const master = sw.targets.find((t) => t.id === (response.masterTargetId || sw.masterTargetId));
+		const entry: SyncHistoryEntry = {
+			id: `sh_${uid()}`,
+			workspaceId: sw.id,
+			kind,
+			timestamp: new Date().toLocaleTimeString([], {
+				hour: '2-digit',
+				minute: '2-digit',
+				second: '2-digit'
+			}),
+			masterLabel: master?.label || master?.workingDir || 'Master',
+			relativePath: response.relativePath,
+			selectedPaths: response.selectedPaths ?? (response.relativePath ? [response.relativePath] : []),
+			ok: response.ok,
+			durationMs: response.durationMs,
+			results: response.results,
+			fileSnapshots: response.fileSnapshots ?? []
+		};
+		this.syncHistory = [entry, ...this.syncHistory].slice(0, 10);
+	}
+
+	async pushSync(pathOverride?: string, targetIdsOverride?: string[]): Promise<void> {
 		const sw = this.activeSyncWorkspace;
 		if (!sw) return;
 		this.syncPushing = true;
@@ -1572,6 +1587,17 @@ export class WorkspaceStore {
 		this.syncProgressFiles = [];
 		this.syncProgressError = '';
 		this.syncPushResult = null;
+
+		const effectiveWorkspace: SyncWorkspace = targetIdsOverride
+			? {
+					...sw,
+					targets: sw.targets.map((t) =>
+						t.id === sw.masterTargetId
+							? t
+							: { ...t, enabled: targetIdsOverride.includes(t.id) }
+					)
+				}
+			: sw;
 
 		const useQueue = pathOverride === undefined && this.syncSelectedQueue.length > 0;
 		const selectedPaths = useQueue
@@ -1630,7 +1656,7 @@ export class WorkspaceStore {
 				body: JSON.stringify({
 					action: 'sync',
 					stream: true,
-					syncWorkspace: sw,
+					syncWorkspace: effectiveWorkspace,
 					masterTargetId: sw.masterTargetId,
 					currentDir: this.syncCurrentDir,
 					selectedPath: targetPath,
@@ -1680,6 +1706,10 @@ export class WorkspaceStore {
 				this.syncPushResult = (await res.json()) as SyncPushResponse;
 			}
 
+			if (this.syncPushResult) {
+				this.recordSyncHistory(sw, 'sync', this.syncPushResult);
+			}
+
 			if (!this.syncProgressError) {
 				await this.refreshSyncCompare();
 			}
@@ -1687,6 +1717,41 @@ export class WorkspaceStore {
 			this.syncProgressError = err instanceof Error ? err.message : 'Sync failed.';
 		} finally {
 			this.syncPushing = false;
+			void this.refreshActiveConnections();
+		}
+	}
+
+	async revertSyncHistory(
+		entry: SyncHistoryEntry,
+		targetIds: string[]
+	): Promise<{ ok: boolean; error?: string; response?: SyncPushResponse }> {
+		const sw = this.data.syncWorkspaces.find((w) => w.id === entry.workspaceId) ?? this.activeSyncWorkspace;
+		if (!sw || targetIds.length === 0) {
+			return { ok: false, error: 'Select at least one host to revert.' };
+		}
+		this.syncReverting = true;
+		try {
+			const res = await fetch('/api/sync', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					action: 'revert',
+					syncWorkspace: sw,
+					targetIds,
+					fileSnapshots: entry.fileSnapshots
+				})
+			});
+			const payload = (await res.json()) as SyncPushResponse & { error?: string };
+			if (!res.ok) {
+				return { ok: false, error: payload.error || 'Revert failed.' };
+			}
+			this.recordSyncHistory(sw, 'revert', payload);
+			await this.refreshSyncCompare();
+			return { ok: payload.ok, response: payload };
+		} catch (err) {
+			return { ok: false, error: err instanceof Error ? err.message : 'Revert failed.' };
+		} finally {
+			this.syncReverting = false;
 			void this.refreshActiveConnections();
 		}
 	}
@@ -1708,12 +1773,11 @@ export class WorkspaceStore {
 	}
 
 	openCreateDbWorkspaceModal(): void {
-		const allIds = this.allDbWorkspaceConnectionIds;
 		this.dbWorkspaceModal = {
 			open: true,
 			mode: 'create',
 			name: '',
-			connectionIds: allIds.length > 0 ? [allIds[0]] : []
+			connectionIds: []
 		};
 	}
 
@@ -1770,7 +1834,8 @@ export class WorkspaceStore {
 		const num = this.data.exportWorkspaces.length + 1;
 		const next: ExportWorkspace = {
 			id: `ew_${uid()}`,
-			name: `Database Workspace ${num}`
+			name: `Database Workspace ${num}`,
+			connectionIds: []
 		};
 		this.data.exportWorkspaces.push(next);
 		this.selectExportWorkspace(next.id);

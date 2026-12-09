@@ -15,7 +15,6 @@
     type InlineSegment,
   } from "$lib/utils/code-diff";
   import PhIcon from "./PhIcon.svelte";
-  import { PANEL_IN, PANEL_OUT, subtleShift } from "./ui/transitions";
   import SyncDiffViewer from "./SyncDiffViewer.svelte";
   import {
     Button,
@@ -26,7 +25,6 @@
     PopoverMenu,
     SegmentedControl,
     Toolbar,
-    type CodeMirrorLanguage,
     type SegmentedItem,
   } from "./ui";
 
@@ -77,6 +75,8 @@
 
   let viewStyle = $state<"unified" | "split">("unified");
   let manualEditOpen = $state<boolean>(false);
+  let writeCompareSource = $state<"target" | "master">("target");
+  let copiedRef = $state<boolean>(false);
   let splitCollapse = $state<"none" | "left" | "right">("none");
   let onlyChanges = $state<boolean>(false);
   let wrapLines = $state<boolean>(false);
@@ -158,20 +158,6 @@
     compare?.relativePath ? detectLanguage(compare.relativePath) : "plaintext",
   );
 
-  let editorLanguage = $derived.by((): CodeMirrorLanguage => {
-    if (
-      lang === "javascript" ||
-      lang === "typescript" ||
-      lang === "json" ||
-      lang === "xml" ||
-      lang === "yaml" ||
-      lang === "sql"
-    ) {
-      return lang;
-    }
-    return "text";
-  });
-
   let computedDiff = $derived.by(() => {
     if (!compare || compare.entryType !== "file") return null;
     const masterText = effectiveMasterContent;
@@ -180,6 +166,37 @@
       : "";
     return computeCodeDiff(targetText, masterText, compare.relativePath);
   });
+
+  let writeReferenceText = $derived.by(() => {
+    if (!compare || compare.entryType !== "file") return "";
+    if (writeCompareSource === "master") {
+      return compare.masterFileContent ?? "";
+    }
+    return compare.targetExists ? (compare.targetFileContent ?? "") : "";
+  });
+
+  let writeReferenceLabel = $derived.by(() => {
+    if (writeCompareSource === "master") {
+      return `${masterTarget ? targetDisplayName(masterTarget) : "Master"} (Master)`;
+    }
+    return compareTarget ? targetDisplayName(compareTarget) : "Target";
+  });
+
+  let writeDiff = $derived.by(() => {
+    if (!compare || compare.entryType !== "file" || !manualEditOpen || !isCustomActive) {
+      return null;
+    }
+    return computeCodeDiff(writeReferenceText, effectiveMasterContent, compare.relativePath);
+  });
+
+  let displayWriteUnified = $derived.by(() => {
+    if (!writeDiff) return [];
+    return onlyChanges ? collapseUnifiedHunks(writeDiff.unified) : writeDiff.unified;
+  });
+
+  let activeDiffStats = $derived(
+    manualEditOpen && viewStyle === "split" ? writeDiff : computedDiff,
+  );
 
   let displayUnified = $derived.by(() => {
     if (!computedDiff) return [];
@@ -239,12 +256,23 @@
   }
 
   function pickHunk(hunkIndex: number, choice: "target" | "both") {
-    if (!computedDiff || !isCustomActive || !customMaster) return;
-    const hunk = computedDiff.hunks[hunkIndex];
+    const srcDiff = manualEditOpen && viewStyle === "split" ? writeDiff : computedDiff;
+    if (!srcDiff || !isCustomActive || !customMaster) return;
+    const hunk = srcDiff.hunks[hunkIndex];
     if (!hunk) return;
     customUndoStack = [...customUndoStack.slice(-29), customMaster.content];
     const updated = applyHunkResolution(customMaster.content, hunk, choice);
     onChangeCustomMaster?.(updated);
+  }
+
+  async function copyWriteReference() {
+    try {
+      await navigator.clipboard?.writeText(writeReferenceText);
+      copiedRef = true;
+      setTimeout(() => (copiedRef = false), 1400);
+    } catch {
+      // clipboard unavailable
+    }
   }
 
   function undoCustomEdit() {
@@ -284,7 +312,8 @@
   }
 
   function jumpToHunk(delta: number) {
-    if (!computedDiff || computedDiff.hunkCount === 0) return;
+    const srcDiff = activeDiffStats;
+    if (!srcDiff || srcDiff.hunkCount === 0) return;
     const scroller =
       viewStyle === "split" && !wrapLines && !manualEditOpen
         ? splitCollapse === "left"
@@ -292,7 +321,7 @@
           : leftSplitScroller
         : diffScroller;
     if (!scroller) return;
-    const total = computedDiff.hunkCount;
+    const total = srcDiff.hunkCount;
     const next = (activeHunk + delta + total) % total;
     activeHunk = next;
     const targetEl = scroller.querySelector(`[data-hunk="${next}"]`);
@@ -317,20 +346,10 @@
     ? 'min-h-0 flex-1'
     : 'min-h-sheet-sm rounded-r3 shadow-elev'}"
 >
-  <!-- Top Bar: Target Dropdown, Edit, Diff View Modes, Wrap, Reload, and Fullscreen -->
+  <!-- Top Bar: Comparison Target, Diff Navigation, Edit, View Modes, Wrap, Reload, and Fullscreen -->
   <Toolbar borderBottom>
-    <div class="flex min-w-0 flex-1 items-center gap-2">
-      {#if isCustomActive}
-        <span
-          class="shrink-0 rounded bg-acc-soft px-1.5 py-0.5 font-mono text-xs font-medium text-acc"
-        >
-          Edit{isCustomModified ? " *" : ""}
-        </span>
-      {/if}
-    </div>
-
-    <div class="flex flex-wrap items-center gap-1.5">
-      {#if otherTargets.length > 0 && compareTarget}
+    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      {#if (otherTargets.length > 0 && compareTarget) || (manualEditOpen && isCustomActive && masterTarget)}
         <div class="relative">
           <Button
             size="sm"
@@ -338,61 +357,99 @@
             class="max-w-full gap-1.5"
             aria-haspopup="listbox"
             aria-expanded={targetMenuOpen}
-            tooltip="Select target server to compare"
+            tooltip={manualEditOpen
+              ? "Choose reference file to compare against (Master or another server)"
+              : "Select target server to compare"}
             onclick={() => (targetMenuOpen = !targetMenuOpen)}
           >
-            <span
-              class="max-w-36 truncate font-medium {!compareTarget.enabled
-                ? 'opacity-70'
-                : ''}"
-            >
-              {targetDisplayName(compareTarget)}
-            </span>
-            {#if activeTargetSummary?.status === "different"}
-              <PhIcon
-                name="git-diff"
-                size={13}
-                class="shrink-0 text-method-put"
-              />
-            {:else if activeTargetSummary?.status === "missing"}
-              <PhIcon
-                name="warning-circle"
-                size={13}
-                class="shrink-0 text-danger"
-              />
-            {/if}
-            {#if !compareTarget.enabled}
-              <PhIcon name="pause" size={11} class="shrink-0 text-ink-muted" />
+            {#if manualEditOpen && writeCompareSource === "master"}
+              <PhIcon name="crown" weight="fill" size={12} class="shrink-0 text-acc" />
+              <span class="max-w-36 truncate font-medium">
+                {masterTarget ? targetDisplayName(masterTarget) : "Master"} (Master)
+              </span>
+            {:else if compareTarget}
+              <span
+                class="max-w-36 truncate font-medium {!compareTarget.enabled
+                  ? 'opacity-70'
+                  : ''}"
+              >
+                {targetDisplayName(compareTarget)}
+              </span>
+              {#if activeTargetSummary?.status === "different"}
+                <PhIcon
+                  name="git-diff"
+                  size={13}
+                  class="shrink-0 text-method-put"
+                />
+              {:else if activeTargetSummary?.status === "missing"}
+                <PhIcon
+                  name="warning-circle"
+                  size={13}
+                  class="shrink-0 text-danger"
+                />
+              {/if}
+              {#if !compareTarget.enabled}
+                <PhIcon name="pause" size={11} class="shrink-0 text-ink-muted" />
+              {/if}
             {/if}
             <PhIcon
               name="caret-down"
               size={12}
-              class="shrink-0 text-ink-muted"
+              class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {targetMenuOpen ? 'rotate-180' : ''}"
             />
           </Button>
 
           <PopoverMenu
             bind:open={targetMenuOpen}
-            align="right"
+            align="left"
             widthClass="min-w-api-select max-w-xs"
             role="listbox"
-            ariaLabel="Target servers"
+            ariaLabel="Comparison reference"
             triggerAttr="data-target-trigger"
           >
+            {#if manualEditOpen && isCustomActive && masterTarget}
+              <button
+                type="button"
+                role="option"
+                aria-selected={writeCompareSource === "master"}
+                class="flex h-8 w-full items-center gap-2 rounded-r1 px-2.5 text-left text-xs transition-colors duration-100 ease-ui {writeCompareSource === 'master'
+                  ? 'bg-sel font-medium text-ink'
+                  : 'text-ink-muted hover:bg-hover hover:text-ink'}"
+                onclick={() => {
+                  writeCompareSource = "master";
+                  targetMenuOpen = false;
+                }}
+              >
+                <PhIcon name="crown" weight="fill" size={13} class="shrink-0 text-acc" />
+                <span class="min-w-0 flex-1 truncate">
+                  {targetDisplayName(masterTarget)} (Master)
+                </span>
+                {#if writeCompareSource === "master"}
+                  <PhIcon name="check" size={13} class="shrink-0 text-acc" />
+                {/if}
+              </button>
+              {#if otherTargets.length > 0}
+                <div class="my-1 shadow-inset-line">&nbsp;</div>
+              {/if}
+            {/if}
+
             {#each otherTargets as target (target.id)}
               {@const sum =
                 compare?.entryType === "file"
                   ? summaryForTarget(target.id)
                   : undefined}
-              {@const isSelected = compareTarget.id === target.id}
+              {@const isSelected =
+                (!manualEditOpen || writeCompareSource === "target") &&
+                compareTarget?.id === target.id}
               <button
                 type="button"
                 role="option"
                 aria-selected={isSelected}
-                class="flex h-8 w-full items-center gap-2 rounded-r1 px-2.5 text-left text-xs transition-colors {isSelected
+                class="flex h-8 w-full items-center gap-2 rounded-r1 px-2.5 text-left text-xs transition-colors duration-100 ease-ui {isSelected
                   ? 'bg-sel font-medium text-ink'
                   : 'text-ink-muted hover:bg-hover hover:text-ink'}"
                 onclick={() => {
+                  writeCompareSource = "target";
                   targetMenuOpen = false;
                   onSelectCompareTarget(target.id);
                 }}
@@ -431,9 +488,80 @@
             {/each}
           </PopoverMenu>
         </div>
+
+        {#if compareTarget && (!manualEditOpen || writeCompareSource === "target")}
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label="Set {targetDisplayName(compareTarget)} as Master"
+            tooltip="Set {targetDisplayName(compareTarget)} as Master"
+            onclick={() => onSelectMaster(compareTarget.id)}
+          >
+            <PhIcon name="crown" size={14} />
+          </Button>
+        {/if}
       {/if}
 
+      {#if isCustomActive}
+        <span
+          class="shrink-0 rounded bg-acc-soft px-1.5 py-0.5 font-mono text-xs font-medium text-acc"
+        >
+          Edit{isCustomModified ? " *" : ""}
+        </span>
+      {/if}
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1">
       {#if compare?.entryType === "file"}
+        {#if !manualEditOpen || viewStyle === "split"}
+          {#if activeDiffStats && activeDiffStats.hunkCount > 0}
+            <div class="flex items-center gap-0.5">
+              <span class="px-1 font-mono text-xs text-ink-muted tabular-nums">
+                {activeHunk + 1}/{activeDiffStats.hunkCount}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                aria-label="Previous change"
+                tooltip="Previous diff hunk"
+                onclick={() => jumpToHunk(-1)}
+              >
+                <PhIcon name="caret-up" size={13} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                aria-label="Next change"
+                tooltip="Next diff hunk"
+                onclick={() => jumpToHunk(1)}
+              >
+                <PhIcon name="caret-down" size={13} />
+              </Button>
+            </div>
+          {/if}
+
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            active={onlyChanges}
+            class={onlyChanges ? "text-acc" : ""}
+            aria-label="Changes only"
+            aria-pressed={onlyChanges}
+            tooltip={onlyChanges
+              ? "Showing diff hunks only (click for full file)"
+              : "Changes only (collapse unchanged lines)"}
+            onclick={() => (onlyChanges = !onlyChanges)}
+          >
+            <PhIcon name="git-diff" size={14} />
+          </Button>
+
+          <span class="mx-0.5 h-4 w-px bg-line" aria-hidden="true"></span>
+        {/if}
+
         {#if isTextEditable}
           <Button
             variant="ghost"
@@ -448,6 +576,7 @@
             onclick={() => {
               if (isCustomActive) {
                 manualEditOpen = false;
+                writeCompareSource = "target";
                 onExitCustomMaster?.();
               } else {
                 activateCustomMaster();
@@ -460,11 +589,10 @@
 
         <SegmentedControl
           items={viewModeItems}
-          value={manualEditOpen ? "" : viewStyle}
+          value={viewStyle}
           size="md"
           ariaLabel="Diff view mode"
           onChange={(id) => {
-            manualEditOpen = false;
             viewStyle = id as "unified" | "split";
           }}
         />
@@ -630,75 +758,8 @@
     </Toolbar>
   {/if}
 
-  <!-- Comparison Body + Floating Top-Right Controls -->
+  <!-- Comparison Body -->
   <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-    {#if compareTarget && (compare?.entryType === "file" || otherTargets.length > 0)}
-      <div
-        in:subtleShift={PANEL_IN}
-        out:subtleShift={PANEL_OUT}
-        class="absolute z-20 flex items-center gap-0.5 rounded-r2 bg-sheet p-1 opacity-25 shadow-elev transition-opacity duration-150 ease-ui hover:opacity-100 focus-within:opacity-100 {!manualEditOpen &&
-        viewStyle === 'split' &&
-        compare?.entryType === 'file'
-          ? 'right-4 top-9'
-          : 'right-3 top-2.5'}"
-      >
-        {#if compare?.entryType === "file" && !manualEditOpen}
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            active={onlyChanges}
-            class={onlyChanges ? "text-acc" : ""}
-            aria-label="Changes only"
-            aria-pressed={onlyChanges}
-            tooltip={onlyChanges
-              ? "Showing diff hunks only (click for full file)"
-              : "Changes only (collapse unchanged lines)"}
-            onclick={() => (onlyChanges = !onlyChanges)}
-          >
-            <PhIcon name="git-diff" size={14} />
-          </Button>
-
-          {#if computedDiff && computedDiff.hunkCount > 0}
-            <span class="px-1 font-mono text-xs text-ink-muted tabular-nums">
-              {activeHunk + 1}/{computedDiff.hunkCount}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label="Previous change"
-              tooltip="Previous diff hunk"
-              onclick={() => jumpToHunk(-1)}
-            >
-              <PhIcon name="caret-up" size={13} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label="Next change"
-              tooltip="Next diff hunk"
-              onclick={() => jumpToHunk(1)}
-            >
-              <PhIcon name="caret-down" size={13} />
-            </Button>
-          {/if}
-        {/if}
-
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          aria-label="Set {targetDisplayName(compareTarget)} as Master"
-          tooltip="Set {targetDisplayName(compareTarget)} as Master"
-          onclick={() => onSelectMaster(compareTarget.id)}
-        >
-          <PhIcon name="crown" size={14} />
-        </Button>
-      </div>
-    {/if}
-
     {#if loading && !compare}
       <div class="panel-enter flex flex-1 flex-col gap-3 p-4">
         <div class="text-xs font-medium text-ink-muted">Loading…</div>
@@ -721,18 +782,148 @@
         class="flex-1"
       />
     {:else if manualEditOpen && isCustomActive && customMaster}
-      <!-- Manual Code Editor -->
-      <div class="panel-enter flex min-h-0 flex-1 overflow-hidden">
-        <CodeMirror
-          language={editorLanguage}
-          surface="transparent"
-          lineWrapping={wrapLines}
-          class="min-h-0 flex-1"
-          ariaLabel="Edited file content"
-          value={customMaster.content}
-          onChange={(val) => onChangeCustomMaster?.(val)}
-        />
-      </div>
+      {#if viewStyle === "split" && writeDiff}
+        <!-- Split Write Mode: Editable CodeMirror + Live Reference Diff -->
+        <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-2">
+          <!-- Left: Editable CodeMirror -->
+          <div class="flex min-h-0 min-w-0 flex-col overflow-hidden lg:shadow-inset-right">
+            <div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3 py-1.5 text-xs text-ink-muted shadow-inset-line">
+              <span class="truncate font-medium text-ink">
+                Edited ({customLineCount} lines · {lang})
+              </span>
+              <span class="shrink-0 font-mono text-method text-acc">Write mode</span>
+            </div>
+            <CodeMirror
+              filename={compare.relativePath}
+              language={lang}
+              surface="transparent"
+              lineWrapping={wrapLines}
+              class="min-h-0 flex-1"
+              ariaLabel="Edited file content"
+              value={customMaster.content}
+              onChange={(val) => onChangeCustomMaster?.(val)}
+            />
+          </div>
+
+          <!-- Right: Live Diff vs Selected Reference (Current Master or Target) -->
+          <div class="flex min-h-0 min-w-0 flex-col overflow-hidden shadow-inset-top lg:shadow-none">
+            <div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3 py-1.5 text-xs text-ink-muted shadow-inset-line">
+              <span class="min-w-0 truncate">
+                Diff vs <strong class="font-medium text-ink">{writeReferenceLabel}</strong>
+              </span>
+              <div class="flex shrink-0 items-center gap-2">
+                <span class="font-mono tabular-nums text-method-get">+{writeDiff.stats.added}</span>
+                <span class="font-mono tabular-nums text-danger">-{writeDiff.stats.removed}</span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  tooltip={`Copy full ${writeReferenceLabel} content`}
+                  onclick={() => void copyWriteReference()}
+                >
+                  <PhIcon
+                    name="copy"
+                    activeName="check"
+                    active={copiedRef}
+                    size={12}
+                    class={copiedRef ? "text-method-get" : ""}
+                  />
+                  <span>{copiedRef ? "Copied" : "Copy"}</span>
+                </Button>
+              </div>
+            </div>
+
+            <div
+              bind:this={diffScroller}
+              class="code-hljs min-h-0 flex-1 overflow-auto py-1 font-mono text-code-ui leading-relaxed"
+            >
+              {#if writeDiff.stats.added === 0 && writeDiff.stats.removed === 0}
+                <EmptyState
+                  compact
+                  description={`Your edits match ${writeReferenceLabel} identically.`}
+                />
+              {:else}
+                <div class={wrapLines ? "w-full" : "min-w-full w-max"}>
+                  {#each displayWriteUnified as row, idx (idx)}
+                    {#if row.type === "hunk"}
+                      <div class="bg-field px-3 py-0.5 font-sans text-xs text-ink-muted">
+                        ⋯ {row.hiddenCount} unchanged line{row.hiddenCount === 1 ? "" : "s"}
+                      </div>
+                    {:else}
+                      {#if row.hunkStart !== undefined}
+                        <div
+                          data-hunk={row.hunkStart}
+                          class="flex items-center justify-between gap-2 bg-field px-3 py-1 font-sans text-xs text-ink-muted shadow-inset-top"
+                        >
+                          <span class="font-mono tabular-nums">Change #{row.hunkStart + 1}</span>
+                          <div class="flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              tooltip={`Apply ${writeReferenceLabel} lines into editor`}
+                              onclick={() => pickHunk(row.hunkStart!, "target")}
+                            >
+                              Use {writeCompareSource === "master" ? "Master" : "Target"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              tooltip="Keep both edited and reference lines"
+                              onclick={() => pickHunk(row.hunkStart!, "both")}
+                            >
+                              Keep Both
+                            </Button>
+                          </div>
+                        </div>
+                      {/if}
+                      <div
+                        class="flex px-3 {row.type === 'added'
+                          ? 'diff-row-add'
+                          : row.type === 'removed'
+                            ? 'diff-row-rem'
+                            : ''}"
+                      >
+                        <span class="w-8 shrink-0 select-none pr-2 text-right text-xs tabular-nums text-ink-muted">
+                          {row.oldLineNo ?? ""}
+                        </span>
+                        <span class="w-8 shrink-0 select-none pr-2 text-right text-xs tabular-nums text-ink-muted">
+                          {row.newLineNo ?? ""}
+                        </span>
+                        <span
+                          class="w-4 shrink-0 select-none text-center text-xs {row.type === 'added'
+                            ? 'text-method-get'
+                            : row.type === 'removed'
+                              ? 'text-danger'
+                              : 'text-ink-muted/50'}"
+                        >
+                          {row.type === "added" ? "+" : row.type === "removed" ? "-" : " "}
+                        </span>
+                        <span class="flex-1 {wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}">
+                          {#each row.tokens as tok, ti (ti)}<span class={tok.cls}>{tok.text}</span>{/each}
+                          {#if row.tokens.length === 0}&nbsp;{/if}
+                        </span>
+                      </div>
+                    {/if}
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          </div>
+        </div>
+      {:else}
+        <!-- Full-Width CodeMirror Editor -->
+        <div class="panel-enter flex min-h-0 flex-1 overflow-hidden">
+          <CodeMirror
+            filename={compare.relativePath}
+            language={lang}
+            surface="transparent"
+            lineWrapping={wrapLines}
+            class="min-h-0 flex-1"
+            ariaLabel="Edited file content"
+            value={customMaster.content}
+            onChange={(val) => onChangeCustomMaster?.(val)}
+          />
+        </div>
+      {/if}
     {:else if viewStyle === "split" && computedDiff}
       {@const leftLabel = isCustomActive
         ? "Edited"
@@ -1300,28 +1491,6 @@
           {/if}
         </div>
       </div>
-    {/if}
-  </div>
-
-  <!-- Tiny Bottom Path Status Bar (tap to copy path relative to base dir as /) -->
-  <div
-    class="flex shrink-0 items-center justify-between gap-2 bg-field px-3 py-1 text-xs shadow-inset-top"
-  >
-    <button
-      type="button"
-      class="flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left font-mono text-ink-muted transition-colors hover:text-ink"
-      data-tip="Copy path to clipboard"
-      onclick={() => copyRootPath(rootRelativePath)}
-    >
-      <PhIcon
-        name={copiedPath ? "check" : "copy"}
-        size={12}
-        class={copiedPath ? "shrink-0 text-method-get" : "shrink-0 opacity-70"}
-      />
-      <span class="truncate">{rootRelativePath}</span>
-    </button>
-    {#if copiedPath}
-      <span class="shrink-0 font-medium text-method-get">Copied</span>
     {/if}
   </div>
 </section>

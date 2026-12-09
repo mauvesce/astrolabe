@@ -4,7 +4,9 @@
 	import type { SyncTarget } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
 	import { PANEL_IN, PANEL_OUT, subtleShift } from './ui/transitions';
+	import SyncConfirmModal from './SyncConfirmModal.svelte';
 	import SyncDiffViewer from './SyncDiffViewer.svelte';
+	import SyncHistoryDrawer from './SyncHistoryDrawer.svelte';
 	import {
 		Button,
 		EmptyState,
@@ -37,16 +39,33 @@
 	]);
 	let editingTargetId = $state<string>('');
 	let fileFilter = $state<string>('');
+	let confirmSyncOpen = $state<boolean>(false);
+	let confirmPathOverride = $state<string | undefined>(undefined);
 
 	let masterTarget = $derived(
 		sw ? sw.targets.find((t) => t.id === sw.masterTargetId) ?? sw.targets[0] : undefined
 	);
 
-	let enabledTargetsCount = $derived(
-		sw && masterTarget
-			? sw.targets.filter((t) => t.id !== masterTarget.id && t.enabled).length
-			: 0
+	let destinationTargets = $derived(
+		sw && masterTarget ? sw.targets.filter((t) => t.id !== masterTarget.id) : []
 	);
+
+	let enabledTargetsCount = $derived(
+		destinationTargets.filter((t) => t.enabled).length
+	);
+
+	let confirmPaths = $derived.by(() => {
+		if (confirmPathOverride !== undefined) return [confirmPathOverride];
+		if (store.syncSelectedQueue.length > 0) {
+			return store.syncSelectedQueue.map((item) => item.path);
+		}
+		return [store.syncSelectedPath || store.syncCurrentDir];
+	});
+
+	function openConfirmSync(pathOverride?: string) {
+		confirmPathOverride = pathOverride;
+		confirmSyncOpen = true;
+	}
 
 	let filteredMasterEntries = $derived.by(() => {
 		const entries = store.syncCompare?.masterEntries ?? [];
@@ -58,7 +77,7 @@
 	});
 
 	onMount(() => {
-		if (sw && !store.syncCompare) {
+		if (sw && sw.targets.some((t) => Boolean(t.connectionId)) && !store.syncCompare) {
 			void store.refreshSyncCompare();
 		}
 	});
@@ -66,7 +85,8 @@
 	$effect(() => {
 		const currentId = sw?.id;
 		const masterId = sw?.masterTargetId;
-		if (currentId && masterId && store.mode === 'sync' && !store.syncCompare && !store.syncLoading) {
+		const hasConn = Boolean(sw?.targets.some((t) => Boolean(t.connectionId)));
+		if (currentId && masterId && hasConn && store.mode === 'sync' && !store.syncCompare && !store.syncLoading) {
 			void store.refreshSyncCompare();
 		}
 	});
@@ -78,14 +98,13 @@
 
 	function addTarget() {
 		if (!sw) return;
-		const defaultSsh = sshList[0]?.id || '';
 		const idx = sw.targets.length + 1;
 		const nextTarget: SyncTarget = {
 			id: `tgt_${uid()}`,
 			label: `Target ${idx}`,
-			connectionId: defaultSsh,
-			workingDir: `/srv/app/node-${idx}`,
-			enabled: true
+			connectionId: '',
+			workingDir: '',
+			enabled: false
 		};
 		sw.targets.push(nextTarget);
 		if (!sw.masterTargetId) {
@@ -94,7 +113,6 @@
 		store.normalizeSyncSelections();
 		editingTargetId = nextTarget.id;
 		void store.persistSyncWorkspace(sw);
-		void store.refreshSyncCompare();
 	}
 
 	function removeTarget(targetId: string) {
@@ -176,8 +194,9 @@
 	}
 </script>
 
+<div class="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-2 pb-2">
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.sync
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2 {store.sidebarCollapsed.sync
 		? 'lg:grid-cols-sync-collapsed'
 		: 'lg:grid-cols-sync'}"
 >
@@ -275,13 +294,13 @@
 								aria-label={isMaster
 									? 'Master server'
 									: target.enabled
-										? 'Pause target from sync'
-										: 'Enable target for sync'}
+										? 'Disable sync to this server'
+										: 'Enable sync to this server'}
 								data-tip={isMaster
-									? 'Master source server'
+									? 'Source server (master)'
 									: target.enabled
-										? 'Synced (click to pause)'
-										: 'Paused — excluded from sync (click to enable)'}
+										? 'Enabled for sync (click to disable)'
+										: 'Disabled — excluded from sync (click to enable)'}
 								onclick={() => toggleTargetEnabled(target)}
 							>
 								{#if isMaster}
@@ -299,12 +318,22 @@
 
 							<button
 								type="button"
-								class="flex min-w-0 flex-1 items-center border-0 bg-transparent p-0 text-left"
+								class="flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left"
+								data-tip={isMaster
+									? 'Current source server'
+									: 'Click to use as source (master)'}
 								onclick={() => setMasterTarget(target.id)}
 							>
-								<span class="truncate {!target.enabled && !isMaster ? 'text-ink-muted' : 'text-ink'}">
+								<span class="min-w-0 flex-1 truncate {!target.enabled && !isMaster ? 'text-ink-muted' : 'text-ink'}">
 									{target.label || conn?.name || 'Server target'}
 								</span>
+								{#if isMaster}
+									<span class="shrink-0 rounded bg-sheet px-1.5 py-0.5 font-mono text-method text-acc">
+										Source
+									</span>
+								{:else if !target.enabled}
+									<span class="shrink-0 font-mono text-method text-ink-muted/70">Off</span>
+								{/if}
 							</button>
 
 							<div class="flex shrink-0 items-center gap-0.5">
@@ -437,7 +466,7 @@
 					iconOnly
 					aria-label="Reload files"
 					tooltip="Reload files and comparison"
-					disabled={store.syncLoading}
+					disabled={store.syncLoading || !sw.targets.some((t) => Boolean(t.connectionId))}
 					onclick={() => store.refreshSyncCompare()}
 				>
 					<PhIcon name="arrows-clockwise" size={14} class={store.syncLoading ? 'animate-spin' : ''} />
@@ -446,20 +475,22 @@
 				<Button
 					variant="primary"
 					size="sm"
-					disabled={store.syncPushing || (enabledTargetsCount === 0 && !store.syncCustomMaster?.includeMaster)}
-					tooltip={enabledTargetsCount === 0 && !store.syncCustomMaster?.includeMaster
-						? 'Enable at least one target server in the left pane to sync'
+					disabled={store.syncPushing || (destinationTargets.length === 0 && !store.syncCustomMaster?.includeMaster)}
+					tooltip={destinationTargets.length === 0 && !store.syncCustomMaster?.includeMaster
+						? 'Add at least one destination server in the left pane to sync'
 						: store.syncSelectedQueue.length > 0
-							? `Sync ${store.syncSelectedQueue.length} selected item${store.syncSelectedQueue.length === 1 ? '' : 's'} to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`
-							: `Push ${store.syncCompare?.entryType === 'file' ? 'selected file' : 'directory'} to ${enabledTargetsCount} enabled target${enabledTargetsCount === 1 ? '' : 's'}`}
-					onclick={() => store.pushSync()}
+							? `Confirm & sync ${store.syncSelectedQueue.length} selected item${store.syncSelectedQueue.length === 1 ? '' : 's'}`
+							: `Confirm & sync ${store.syncCompare?.entryType === 'file' ? 'selected file' : 'directory'}`}
+					onclick={() => openConfirmSync()}
 				>
 					<PhIcon name="paper-plane-tilt" size={13} />
-					<span>
+					<span class="tabular-nums">
 						{#if store.syncPushing}
 							Syncing…
-						{:else}
+						{:else if enabledTargetsCount > 0}
 							Sync ({enabledTargetsCount})
+						{:else}
+							Sync…
 						{/if}
 					</span>
 				</Button>
@@ -473,49 +504,6 @@
 					ariaLabel="Filter master files"
 				/>
 			</div>
-
-			{#if store.syncPushResult}
-				<div class="panel-enter mx-3 mt-2 rounded-r2 bg-field p-2.5 text-xs">
-					<div class="mb-1 flex items-center justify-between gap-2">
-						<span class="truncate font-semibold text-ink">
-							{#if (store.syncPushResult.selectedPaths?.length ?? 0) > 1}
-								Synced {store.syncPushResult.selectedPaths?.length} selected items
-							{:else if store.syncPushResult.relativePath}
-								Synced /{store.syncPushResult.relativePath}
-							{:else}
-								Synced working directory root
-							{/if}
-						</span>
-						<Button
-							variant="ghost"
-							size="xs"
-							iconOnly
-							class="shrink-0 text-ink-muted"
-							aria-label="Dismiss sync summary"
-							tooltip="Dismiss summary"
-							onclick={() => (store.syncPushResult = null)}
-						>
-							<PhIcon name="x" size={12} />
-						</Button>
-					</div>
-					<div class="space-y-0.5">
-						{#each store.syncPushResult.results.filter((r) => r.status !== 'master') as r (r.targetId)}
-							<div class="flex items-center justify-between gap-2 font-mono text-xs">
-								<span class="truncate text-ink">{r.label}</span>
-								<span
-									class="shrink-0 tabular-nums {r.status === 'synced'
-										? 'text-method-get'
-										: r.status === 'skipped'
-											? 'text-ink-muted'
-											: 'text-danger'}"
-								>
-									{r.message}
-								</span>
-							</div>
-						{/each}
-					</div>
-				</div>
-			{/if}
 
 			<!-- Directory & File List -->
 			<div class="min-h-0 flex-1 overflow-auto p-2">
@@ -555,6 +543,22 @@
 							</div>
 						</div>
 					</StatusNotice>
+				{:else if sw.targets.length === 0}
+					<EmptyState
+						compact
+						title="No server directories yet"
+						description="Add a server directory in the left pane to inspect and sync files."
+					>
+						<Button size="sm" variant="primary" onclick={addTarget}>
+							<PhIcon name="plus" size={14} />
+							<span>Add server directory</span>
+						</Button>
+					</EmptyState>
+				{:else if !sw.targets.some((t) => Boolean(t.connectionId))}
+					<EmptyState
+						compact
+						description="Select an SSH connection on a target in the left pane to load files."
+					/>
 				{:else if filteredMasterEntries.length === 0}
 					<EmptyState
 						compact
@@ -700,7 +704,7 @@
 				void store.refreshSyncCompare();
 			}}
 			onSelectMaster={(targetId) => setMasterTarget(targetId)}
-			onSyncTargetPath={(relPath) => void store.pushSync(relPath)}
+			onSyncTargetPath={(relPath) => openConfirmSync(relPath)}
 			onReload={() => void store.refreshSyncCompare()}
 			onEnableCustomMaster={(path, content) => store.enableSyncCustomMaster(path, content)}
 			onChangeCustomMaster={(content) => store.updateSyncCustomMasterContent(content)}
@@ -718,3 +722,31 @@
 		</Sheet>
 	{/if}
 </main>
+
+{#if sw}
+	<SyncHistoryDrawer {store} workspaceId={sw.id} />
+
+	<SyncConfirmModal
+		open={confirmSyncOpen}
+		workspace={sw}
+		{masterTarget}
+		selectedPaths={confirmPaths}
+		includeMasterCustom={Boolean(
+			store.syncCustomMaster?.includeMaster &&
+				confirmPaths.some(
+					(p) =>
+						p === '' ||
+						p === store.syncCustomMaster!.relativePath ||
+						store.syncCustomMaster!.relativePath.startsWith(`${p}/`)
+				)
+		)}
+		pushing={store.syncPushing}
+		onCancel={() => (confirmSyncOpen = false)}
+		onConfirm={(selectedIds) => {
+			const override = confirmPathOverride;
+			confirmSyncOpen = false;
+			void store.pushSync(override, selectedIds);
+		}}
+	/>
+{/if}
+</div>

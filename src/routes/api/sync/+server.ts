@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import type {
 	SshConnection,
 	SyncCustomMasterPayload,
+	SyncFileSnapshot,
 	SyncStreamEvent,
 	SyncWorkspace
 } from '$lib/types/workspace';
@@ -35,7 +36,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 
 export const POST: RequestHandler = async ({ request }) => {
 	const body = (await request.json()) as {
-		action?: 'compare' | 'sync';
+		action?: 'compare' | 'sync' | 'revert';
 		stream?: boolean;
 		syncWorkspace?: SyncWorkspace;
 		syncWorkspaceId?: string;
@@ -46,6 +47,8 @@ export const POST: RequestHandler = async ({ request }) => {
 		selectedPaths?: string[];
 		jumpPath?: string;
 		customMaster?: SyncCustomMasterPayload;
+		targetIds?: string[];
+		fileSnapshots?: SyncFileSnapshot[];
 	};
 
 	const workspace = await loadWorkspace();
@@ -65,6 +68,23 @@ export const POST: RequestHandler = async ({ request }) => {
 		syncWorkspace.masterTargetId ||
 		syncWorkspace.targets[0]?.id ||
 		'';
+
+	if (body.action === 'revert') {
+		try {
+			const result = await sftpSyncDriver.revert(
+				syncWorkspace,
+				Array.isArray(body.targetIds) ? body.targetIds : [],
+				Array.isArray(body.fileSnapshots) ? body.fileSnapshots : [],
+				sshConnections
+			);
+			return json(result);
+		} catch (err) {
+			return json(
+				{ error: err instanceof Error ? err.message : 'Revert failed' },
+				{ status: 400 }
+			);
+		}
+	}
 
 	if (body.action === 'sync') {
 		const targetItems =

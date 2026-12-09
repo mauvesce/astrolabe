@@ -50,7 +50,14 @@ server.listen(port, host, () => {
   console.log(`READY:${actualPort}`);
 });
 
+function shutdown() {
+  const timer = setTimeout(() => process.exit(0), 1500);
+  timer.unref?.();
+  server.closeAllConnections?.();
+  server.close(() => process.exit(0));
+}
+
 process.stdin.resume();
-process.stdin.on('end', () => server.close(() => process.exit(0)));
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
-process.on('SIGINT', () => server.close(() => process.exit(0)));
+process.stdin.once('end', shutdown);
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);

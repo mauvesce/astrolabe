@@ -3,12 +3,10 @@
 	import { basicSetup, minimalSetup, EditorView } from 'codemirror';
 	import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 	import { keymap, placeholder as cmPlaceholder } from '@codemirror/view';
+	import { indentWithTab } from '@codemirror/commands';
+	import { indentUnit, LanguageDescription } from '@codemirror/language';
+	import { languages } from '@codemirror/language-data';
 	import { catppuccinLatte, catppuccinMocha } from '@catppuccin/codemirror';
-	import { sql } from '@codemirror/lang-sql';
-	import { javascript } from '@codemirror/lang-javascript';
-	import { json } from '@codemirror/lang-json';
-	import { xml } from '@codemirror/lang-xml';
-	import { yaml } from '@codemirror/lang-yaml';
 
 	export type CodeMirrorLanguage =
 		| 'auto'
@@ -17,18 +15,22 @@
 		| 'typescript'
 		| 'json'
 		| 'xml'
+		| 'php'
 		| 'yaml'
-		| 'text';
+		| 'text'
+		| (string & {});
 
 	export type CodeMirrorSurface = 'transparent' | 'field' | 'sheet';
 
 	interface Props {
 		value?: string;
 		language?: CodeMirrorLanguage;
+		filename?: string;
 		placeholder?: string;
 		readonly?: boolean;
 		lineWrapping?: boolean;
 		lineNumbers?: boolean;
+		tabSize?: number;
 		compact?: boolean;
 		surface?: CodeMirrorSurface;
 		ariaLabel?: string;
@@ -41,10 +43,12 @@
 	let {
 		value = $bindable(''),
 		language = 'text',
+		filename,
 		placeholder = '',
 		readonly = false,
 		lineWrapping = false,
 		lineNumbers = true,
+		tabSize = 2,
 		compact = false,
 		surface = 'transparent',
 		ariaLabel = 'Code editor',
@@ -56,6 +60,7 @@
 
 	let hostEl = $state<HTMLDivElement | null>(null);
 	let view: EditorView | null = null;
+	let langLoadToken = 0;
 
 	const themeCompartment = new Compartment();
 	const langCompartment = new Compartment();
@@ -64,7 +69,7 @@
 	const placeholderCompartment = new Compartment();
 	const modEnterCompartment = new Compartment();
 
-	let resolvedLanguage = $derived.by((): Exclude<CodeMirrorLanguage, 'auto'> => {
+	let autoDetectedLanguage = $derived.by((): string => {
 		if (language !== 'auto') return language;
 		const trimmed = (value ?? '').trimStart();
 		if (trimmed.startsWith('<')) return 'xml';
@@ -72,29 +77,51 @@
 		return 'text';
 	});
 
-	function buildLanguageExt(lang: Exclude<CodeMirrorLanguage, 'auto'>): Extension {
-		switch (lang) {
-			case 'sql':
-				return sql();
-			case 'javascript':
-				return javascript();
-			case 'typescript':
-				return javascript({ typescript: true });
-			case 'json':
-				return json();
-			case 'xml':
-				return xml();
-			case 'yaml':
-				return yaml();
-			default:
-				return [];
+	function matchLanguageDescription(
+		lang: string,
+		fname?: string
+	): LanguageDescription | null {
+		if (fname) {
+			const base = fname.split('/').pop() ?? fname;
+			const byFile = LanguageDescription.matchFilename(languages, base);
+			if (byFile) return byFile;
+			if (/^\.env(\..+)?$/i.test(base)) {
+				return LanguageDescription.matchLanguageName(languages, 'shell', true);
+			}
+			if (/\.conf$/i.test(base)) {
+				return LanguageDescription.matchLanguageName(languages, 'nginx', true);
+			}
+		}
+
+		const normalized = lang.trim().toLowerCase();
+		if (!normalized || normalized === 'text' || normalized === 'plaintext' || normalized === 'auto') {
+			return null;
+		}
+		return LanguageDescription.matchLanguageName(languages, normalized, true);
+	}
+
+	async function applyLanguageAsync(lang: string, fname?: string) {
+		const targetView = view;
+		if (!targetView) return;
+		const token = ++langLoadToken;
+		const desc = matchLanguageDescription(lang, fname);
+		if (!desc) {
+			targetView.dispatch({ effects: langCompartment.reconfigure([]) });
+			return;
+		}
+		try {
+			const support = await desc.load();
+			if (token !== langLoadToken || view !== targetView) return;
+			targetView.dispatch({ effects: langCompartment.reconfigure(support) });
+		} catch {
+			if (token !== langLoadToken || view !== targetView) return;
+			targetView.dispatch({ effects: langCompartment.reconfigure([]) });
 		}
 	}
 
 	function buildThemeExt(isDark: boolean, isCompact: boolean, showGutter: boolean): Extension {
 		const catppuccin = isDark ? catppuccinMocha : catppuccinLatte;
 		// Override only backgrounds and font integration to fit the app's design tokens seamlessly
-		console.log("Building theme");
 		const bgOverride = EditorView.theme(
 			{
 				'&': {
@@ -202,11 +229,14 @@
 				doc: value ?? '',
 				extensions: [
 					setup,
+					keymap.of([indentWithTab]),
+					indentUnit.of(' '.repeat(Math.max(1, tabSize))),
+					EditorState.tabSize.of(Math.max(1, tabSize)),
 					EditorView.contentAttributes.of({
 						'aria-label': ariaLabel
 					}),
 					themeCompartment.of(buildThemeExt(isDarkTheme(), compact, lineNumbers)),
-					langCompartment.of(buildLanguageExt(resolvedLanguage)),
+					langCompartment.of([]),
 					readonlyCompartment.of(EditorState.readOnly.of(readonly)),
 					wrappingCompartment.of(lineWrapping ? EditorView.lineWrapping : []),
 					placeholderCompartment.of(placeholder ? cmPlaceholder(placeholder) : []),
@@ -225,6 +255,8 @@
 			}),
 			parent: hostEl
 		});
+
+		void applyLanguageAsync(autoDetectedLanguage, filename);
 
 		const observer = new MutationObserver(() => {
 			if (!view) return;
@@ -257,11 +289,10 @@
 	});
 
 	$effect(() => {
-		const nextLang = resolvedLanguage;
+		const nextLang = autoDetectedLanguage;
+		const nextFilename = filename;
 		if (!view) return;
-		view.dispatch({
-			effects: langCompartment.reconfigure(buildLanguageExt(nextLang))
-		});
+		void applyLanguageAsync(nextLang, nextFilename);
 	});
 
 	$effect(() => {
