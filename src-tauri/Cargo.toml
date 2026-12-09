@@ -3,7 +3,7 @@ name = "astrolabe-desktop"
 version = "0.1.5"
 description = "Tauri v2 wrapper for Astrolabe"
 authors = ["Christian Belmonte"]
-edition = "2026"
+edition = "2021"
 
 [lib]
 name = "sveltekit_desktop_lib"
