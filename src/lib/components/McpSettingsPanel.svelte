@@ -89,11 +89,11 @@
 	let config = $state<McpConfig>({
 		enabled: false,
 		transport: 'streamable-http',
-		port: '4310',
+		port: '24000',
 		handshake: {
-			serverName: 'astrolabe-bench',
+			serverName: 'astrolabe',
 			version: '0.1.0',
-			description: 'Astrolabe workspace tools exposed via Model Context Protocol.'
+			description: 'Astrolabe - Tools to query databases, open ssh shells, and consume APIs'
 		},
 		sshLimits: {
 			idleTimeoutMinutes: 10,
@@ -574,7 +574,7 @@
 
 			<div class="space-y-3 pt-4 shadow-inset-top">
 				<div class="text-xs font-semibold text-ink-muted">Export delivery</div>
-				<Field label="How exported files are returned to the LLM">
+				<Field label="Default delivery when the LLM omits outputDir">
 					<div>
 						<SegmentedControl
 							items={exportDeliveryItems}

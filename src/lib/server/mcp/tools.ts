@@ -185,6 +185,11 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 						params: { type: 'object', additionalProperties: { type: 'string' } },
 						format: { type: 'string', enum: ['xlsx', 'csv', 'json', 'zip'] },
 						filename: { type: 'string' },
+						outputDir: {
+							type: 'string',
+							description:
+								'Destination directory path to save the exported file directly (supports ~). Overrides default export delivery when provided.'
+						},
 						limit: { type: 'number' }
 					}
 				}
@@ -209,6 +214,11 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 							description: 'Output format (default: xlsx).'
 						},
 						filename: { type: 'string', description: 'Output filename (default: export).' },
+						outputDir: {
+							type: 'string',
+							description:
+								'Destination directory path to save the exported file directly (supports ~). Overrides default export delivery when provided.'
+						},
 						sheetName: { type: 'string', description: 'Worksheet name for xlsx (default: Sheet1).' },
 						sheetField: {
 							type: 'string',
@@ -483,11 +493,21 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 	return tools;
 }
 
+function resolveDirPath(dir: string): string {
+	const trimmed = dir.trim();
+	if (trimmed === '~') return os.homedir();
+	if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+		return path.resolve(os.homedir(), trimmed.slice(2));
+	}
+	return path.resolve(trimmed);
+}
+
 async function deliverExportResult(
 	result: Awaited<ReturnType<typeof runLiveExport>>,
 	fallbackFilename: string,
 	format: ExportFormat,
-	config: McpConfig
+	config: McpConfig,
+	requestedOutputDir?: string
 ): Promise<McpToolResult> {
 	let fileBuffer: Buffer | null = null;
 	let mimeType = 'application/octet-stream';
@@ -507,7 +527,8 @@ async function deliverExportResult(
 	}
 
 	const delivery = config.exportSettings.delivery;
-	if (fileBuffer && delivery === 'inline-base64') {
+	const trimmedRequestedDir = requestedOutputDir?.trim() || '';
+	if (fileBuffer && delivery === 'inline-base64' && !trimmedRequestedDir) {
 		return okJson({
 			filename: result.filename,
 			format: result.format,
@@ -520,9 +541,10 @@ async function deliverExportResult(
 	}
 
 	if (fileBuffer) {
-		const outDir =
-			delivery === 'output-dir' && config.exportSettings.outputDir.trim()
-				? path.resolve(config.exportSettings.outputDir.trim())
+		const outDir = trimmedRequestedDir
+			? resolveDirPath(trimmedRequestedDir)
+			: delivery === 'output-dir' && config.exportSettings.outputDir.trim()
+				? resolveDirPath(config.exportSettings.outputDir)
 				: path.join(os.tmpdir(), 'astrolabe-mcp-exports');
 		await fs.mkdir(outDir, { recursive: true });
 		const safeName = path.basename(result.filename || `${fallbackFilename}.${format}`);
@@ -677,7 +699,8 @@ export async function callToolForEntrypoint(
 					filename
 				});
 
-				return deliverExportResult(result, filename, format, config);
+				const outputDir = typeof args.outputDir === 'string' ? args.outputDir : undefined;
+				return deliverExportResult(result, filename, format, config, outputDir);
 			}
 
 			case 'db_run_anonymous_exporter': {
@@ -749,7 +772,8 @@ export async function callToolForEntrypoint(
 					filename
 				});
 
-				return deliverExportResult(result, filename, format, config);
+				const outputDir = typeof args.outputDir === 'string' ? args.outputDir : undefined;
+				return deliverExportResult(result, filename, format, config, outputDir);
 			}
 
 			case 'db_create_exporter': {
