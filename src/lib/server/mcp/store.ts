@@ -47,7 +47,6 @@ function defaultMcpConfig(): StoredMcpConfig {
 		port: '4310',
 		handshake: {
 			serverName: 'astrolabe-bench',
-			version: '0.1.0',
 			description: 'Astrolabe workspace tools exposed via Model Context Protocol.'
 		},
 		sshLimits: {
@@ -127,10 +126,6 @@ function normalizeConfig(raw: Partial<StoredMcpConfig> | null | undefined): Stor
 				typeof raw.handshake?.serverName === 'string' && raw.handshake.serverName.trim()
 					? raw.handshake.serverName.trim()
 					: base.handshake.serverName,
-			version:
-				typeof raw.handshake?.version === 'string' && raw.handshake.version.trim()
-					? raw.handshake.version.trim()
-					: base.handshake.version,
 			description:
 				typeof raw.handshake?.description === 'string'
 					? raw.handshake.description

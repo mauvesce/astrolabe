@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
+import { APP_VERSION } from '$lib/app-version';
 import {
 	loadMcpConfigInternal,
 	normalizeEntrypointPath,
@@ -329,7 +330,7 @@ class McpServerRuntime {
 					},
 					serverInfo: {
 						name: cfg.handshake.serverName,
-						version: cfg.handshake.version,
+						version: APP_VERSION,
 						...(cfg.handshake.description ? { description: cfg.handshake.description } : {})
 					}
 				}

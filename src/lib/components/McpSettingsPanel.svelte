@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { APP_VERSION } from '$lib/app-version';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		McpApiKey,
@@ -92,7 +93,6 @@
 		port: '24000',
 		handshake: {
 			serverName: 'astrolabe',
-			version: '0.1.0',
 			description: 'Astrolabe - Tools to query databases, open ssh shells, and consume APIs'
 		},
 		sshLimits: {
@@ -492,31 +492,17 @@
 			<div class="space-y-3 pt-4 shadow-inset-top">
 				<div class="text-xs font-semibold text-ink-muted">Handshake</div>
 
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_110px]">
-					<Field label="Server name">
-						<Input
-							mono
-							placeholder="astrolabe-bench"
-							value={config.handshake.serverName}
-							oninput={(e: Event) => {
-								config.handshake.serverName = (e.currentTarget as HTMLInputElement).value;
-								schedulePersist();
-							}}
-						/>
-					</Field>
-
-					<Field label="Version">
-						<Input
-							mono
-							placeholder="0.1.0"
-							value={config.handshake.version}
-							oninput={(e: Event) => {
-								config.handshake.version = (e.currentTarget as HTMLInputElement).value;
-								schedulePersist();
-							}}
-						/>
-					</Field>
-				</div>
+				<Field label="Server name" hint="v{APP_VERSION}">
+					<Input
+						mono
+						placeholder="astrolabe-bench"
+						value={config.handshake.serverName}
+						oninput={(e: Event) => {
+							config.handshake.serverName = (e.currentTarget as HTMLInputElement).value;
+							schedulePersist();
+						}}
+					/>
+				</Field>
 
 				<Field label="Description">
 					<Textarea

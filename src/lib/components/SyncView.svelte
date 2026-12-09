@@ -327,13 +327,6 @@
 								<span class="min-w-0 flex-1 truncate {!target.enabled && !isMaster ? 'text-ink-muted' : 'text-ink'}">
 									{target.label || conn?.name || 'Server target'}
 								</span>
-								{#if isMaster}
-									<span class="shrink-0 rounded bg-sheet px-1.5 py-0.5 font-mono text-method text-acc">
-										Source
-									</span>
-								{:else if !target.enabled}
-									<span class="shrink-0 font-mono text-method text-ink-muted/70">Off</span>
-								{/if}
 							</button>
 
 							<div class="flex shrink-0 items-center gap-0.5">

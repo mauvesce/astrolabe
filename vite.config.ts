@@ -1,7 +1,13 @@
+import fs from 'node:fs';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
+
+const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
+	version?: string;
+};
+const appVersion = typeof pkg.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '0.0.0';
 
 /**
  * Ensures SvelteKit's client fetcher wrapper does not throw when embedded in
@@ -58,6 +64,9 @@ function safeSvelteKitFetchPlugin(): Plugin {
 }
 
 export default defineConfig({
+	define: {
+		__APP_VERSION__: JSON.stringify(appVersion)
+	},
 	plugins: [
 		safeSvelteKitFetchPlugin(),
 		sveltekit({

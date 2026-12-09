@@ -976,7 +976,6 @@ export interface McpEntrypoint {
 
 export interface McpHandshake {
 	serverName: string;
-	version: string;
 	description: string;
 }
 
