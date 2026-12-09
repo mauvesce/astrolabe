@@ -322,6 +322,7 @@
 			{
 				mcpServers: {
 					[keyName]: {
+						type: config.transport === 'sse' ? 'sse' : 'http',
 						url: formatEntrypointUrl(ep),
 						headers: {
 							Authorization: `Bearer ${token}`
