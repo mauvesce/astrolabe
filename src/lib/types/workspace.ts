@@ -1003,5 +1003,15 @@ export interface McpConfig {
 	entrypoints: McpEntrypoint[];
 }
 
+export interface WorkspaceUiState {
+	lastWorkspaces?: {
+		api?: string | null;
+		sync?: string | null;
+		export?: string | null;
+	};
+	exportSheetTipDismissed?: boolean;
+}
+
+
 
 

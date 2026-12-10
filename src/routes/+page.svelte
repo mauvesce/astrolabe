@@ -40,7 +40,7 @@
 
 	const store = new WorkspaceStore();
 	untrack(() => {
-		store.init(data.workspace);
+		store.init(data.workspace, data.uiState);
 	});
 
 	let hashReady = $state<boolean>(false);

@@ -292,6 +292,31 @@ export interface DbExplorerCachedCatalogEntry {
 	views: DbExplorerCachedViewItem[];
 }
 
+export interface PersistedDbExplorerTab {
+	id: string;
+	kind: DbExplorerTabKind;
+	title: string;
+	connectionId: string;
+	database: string;
+	objectName: string;
+	customFromId?: string;
+	whereClause?: string;
+	orderByClause?: string;
+	pageSize?: number;
+	sql?: string;
+	consoleSavedQueryId?: string;
+}
+
+export interface PersistedDbExplorerTabsState {
+	tabs: PersistedDbExplorerTab[];
+	activeTabId: string;
+}
+
+export interface PersistedDbExplorerTabsStorage {
+	version: 2;
+	byWorkspace: Record<string, PersistedDbExplorerTabsState>;
+}
+
 export interface DbExplorerBootstrapPayload {
 	workspaces: DbExplorerWorkspace[];
 	connections: DbExplorerConnection[];
@@ -299,5 +324,6 @@ export interface DbExplorerBootstrapPayload {
 	savedQueries: DbExplorerSavedQuery[];
 	copyScripts?: DbExplorerCopyScript[];
 	cachedCatalog?: DbExplorerCachedCatalogEntry[];
+	persistedTabs?: PersistedDbExplorerTabsStorage;
 	history: DbExplorerQueryHistoryEntry[];
 }

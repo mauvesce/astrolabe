@@ -54,7 +54,8 @@ import type {
 	SyncTarget,
 	SyncWorkspace,
 	ThemeMode,
-	WorkspaceData
+	WorkspaceData,
+	WorkspaceUiState
 } from '$lib/types/workspace';
 import { DbExplorerStore } from './db-explorer.svelte';
 
@@ -104,12 +105,6 @@ async function readNdjsonStream<T>(
 		reader.releaseLock();
 	}
 }
-
-export const LAST_WORKSPACE_STORAGE_KEYS = {
-	api: 'bench_last_api_workspace',
-	sync: 'bench_last_sync_workspace',
-	export: 'bench_last_db_workspace'
-} as const;
 
 export class WorkspaceStore {
 	data = $state<WorkspaceData>({
@@ -322,9 +317,37 @@ export class WorkspaceStore {
 	activeDbConnections = $state<ActiveDbSessionInfo[]>([]);
 
 	saveTimer: ReturnType<typeof setTimeout> | null = null;
+	private persistedUiState: WorkspaceUiState = {};
+	private lastPersistedWorkspaceKey = '';
+	private uiStateSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
-	init(initial: WorkspaceData): void {
+	private patchUiState(patch: Partial<WorkspaceUiState>, debounceMs = 180): void {
+		if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+		const send = () => {
+			void fetch('/api/workspace/state', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(patch)
+			}).catch(() => {
+				// Ignore transient state save errors
+			});
+		};
+		if (debounceMs <= 0) {
+			send();
+			return;
+		}
+		if (this.uiStateSaveTimer) clearTimeout(this.uiStateSaveTimer);
+		this.uiStateSaveTimer = setTimeout(() => {
+			this.uiStateSaveTimer = null;
+			send();
+		}, debounceMs);
+	}
+
+	init(initial: WorkspaceData, uiState?: WorkspaceUiState): void {
 		this.data = initial;
+		if (uiState) {
+			this.persistedUiState = uiState;
+		}
 		this.activeApiId =
 			initial.apis.find((a) => a.id === initial.settings.defaultApi)?.id ||
 			initial.apis[0]?.id ||
@@ -361,71 +384,60 @@ export class WorkspaceStore {
 		this.exportUsingScratch = this.workspaceExportQueries.length === 0;
 		this.exportPreview = this.activeExportQuery?.cachedPreview ?? null;
 		this.syncExplorerWorkspace();
-		if (typeof localStorage !== 'undefined') {
-			this.exportSheetTipDismissed = localStorage.getItem('bench_export_sheet_tip_dismissed') === '1';
-		}
+		this.exportSheetTipDismissed = Boolean(this.persistedUiState.exportSheetTipDismissed);
 	}
 
 	restoreLastWorkspacesFromStorage(): void {
-		if (typeof localStorage === 'undefined') return;
-		try {
-			const savedApiId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.api);
-			if (
-				savedApiId &&
-				savedApiId !== this.activeApiId &&
-				this.data.apis.some((api) => api.id === savedApiId)
-			) {
-				this.selectApi(savedApiId);
-			}
-
-			const savedSyncId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
-			if (
-				savedSyncId &&
-				savedSyncId !== this.syncSel &&
-				this.data.syncWorkspaces.some((sw) => sw.id === savedSyncId)
-			) {
-				this.selectSyncWorkspace(savedSyncId);
-			}
-
-			const savedDbWorkspaceId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.export);
-			if (
-				savedDbWorkspaceId &&
-				savedDbWorkspaceId !== this.exportWorkspaceSel &&
-				this.data.exportWorkspaces.some((ew) => ew.id === savedDbWorkspaceId)
-			) {
-				this.selectExportWorkspace(savedDbWorkspaceId);
-			}
-		} catch {
-			// Ignore storage access errors (e.g. private mode / restricted storage)
+		const saved = this.persistedUiState.lastWorkspaces;
+		if (!saved) return;
+		const savedApiId = saved.api;
+		if (
+			savedApiId &&
+			savedApiId !== this.activeApiId &&
+			this.data.apis.some((api) => api.id === savedApiId)
+		) {
+			this.selectApi(savedApiId);
 		}
+
+		const savedSyncId = saved.sync;
+		if (
+			savedSyncId &&
+			savedSyncId !== this.syncSel &&
+			this.data.syncWorkspaces.some((sw) => sw.id === savedSyncId)
+		) {
+			this.selectSyncWorkspace(savedSyncId);
+		}
+
+		const savedDbWorkspaceId = saved.export;
+		if (
+			savedDbWorkspaceId &&
+			savedDbWorkspaceId !== this.exportWorkspaceSel &&
+			this.data.exportWorkspaces.some((ew) => ew.id === savedDbWorkspaceId)
+		) {
+			this.selectExportWorkspace(savedDbWorkspaceId);
+		}
+
+		this.lastPersistedWorkspaceKey = JSON.stringify({
+			api: this.activeApiId || null,
+			sync: this.syncSel || null,
+			export: this.exportWorkspaceSel || null
+		});
 	}
 
 	persistLastWorkspacesToStorage(): void {
-		const apiId = this.activeApiId;
-		const syncId = this.syncSel;
-		const dbWorkspaceId = this.exportWorkspaceSel;
-		if (typeof localStorage === 'undefined') return;
-		try {
-			if (apiId) {
-				localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.api, apiId);
-			} else {
-				localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.api);
-			}
-
-			if (syncId) {
-				localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.sync, syncId);
-			} else {
-				localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
-			}
-
-			if (dbWorkspaceId) {
-				localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.export, dbWorkspaceId);
-			} else {
-				localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.export);
-			}
-		} catch {
-			// Ignore storage access errors
-		}
+		const next = {
+			api: this.activeApiId || null,
+			sync: this.syncSel || null,
+			export: this.exportWorkspaceSel || null
+		};
+		const serialized = JSON.stringify(next);
+		if (serialized === this.lastPersistedWorkspaceKey) return;
+		this.lastPersistedWorkspaceKey = serialized;
+		this.persistedUiState = {
+			...this.persistedUiState,
+			lastWorkspaces: next
+		};
+		this.patchUiState({ lastWorkspaces: next });
 	}
 
 	get activeApi(): ApiDefinition | undefined {
@@ -2089,16 +2101,16 @@ export class WorkspaceStore {
 	}
 
 	loadExportSheetTipPreference(): void {
-		if (typeof localStorage !== 'undefined') {
-			this.exportSheetTipDismissed = localStorage.getItem('bench_export_sheet_tip_dismissed') === '1';
-		}
+		this.exportSheetTipDismissed = Boolean(this.persistedUiState.exportSheetTipDismissed);
 	}
 
 	dismissExportSheetTip(): void {
 		this.exportSheetTipDismissed = true;
-		if (typeof localStorage !== 'undefined') {
-			localStorage.setItem('bench_export_sheet_tip_dismissed', '1');
-		}
+		this.persistedUiState = {
+			...this.persistedUiState,
+			exportSheetTipDismissed: true
+		};
+		this.patchUiState({ exportSheetTipDismissed: true }, 0);
 	}
 
 	createExportQuery(): ExportQueryDefinition {

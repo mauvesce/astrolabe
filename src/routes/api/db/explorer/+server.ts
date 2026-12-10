@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { loadWorkspace } from '$lib/server/workspace/fs-store';
+import { updateDbExplorerWorkspaceTabs } from '$lib/server/workspace/state-store';
 import {
 	bootstrapExplorer,
 	fetchExplorerTableDetail,
@@ -27,7 +28,8 @@ import { generateAlterTableDdl, generateTableDdl } from '$lib/utils/db-explorer-
 import type {
 	DbExplorerCustomFrom,
 	DbExplorerSavedQuery,
-	DbExplorerTable
+	DbExplorerTable,
+	PersistedDbExplorerTabsState
 } from '$lib/types/db-explorer';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -256,6 +258,16 @@ export const POST: RequestHandler = async ({ request }) => {
 				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
 			}
 			await saveVisibleDatabases(connectionId, visibleDatabases, dataDir);
+			return json({ ok: true });
+		}
+
+		if (action === 'save_tabs') {
+			const workspaceKey = String(body.workspaceKey || '__default__').trim() || '__default__';
+			const state = body.state as PersistedDbExplorerTabsState | undefined;
+			if (!state || !Array.isArray(state.tabs)) {
+				return json({ ok: false, error: 'Invalid tabs state payload.' }, { status: 400 });
+			}
+			await updateDbExplorerWorkspaceTabs(workspaceKey, state, dataDir);
 			return json({ ok: true });
 		}
 

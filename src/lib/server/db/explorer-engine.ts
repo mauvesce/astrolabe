@@ -30,6 +30,7 @@ import {
 	listSavedQueries,
 	loadExplorerPreferences
 } from './explorer-store';
+import { readDbExplorerTabsState } from '../workspace/state-store';
 import {
 	beginTxSession,
 	getActiveTxSession,
@@ -128,7 +129,7 @@ export async function bootstrapExplorer(
 ): Promise<DbExplorerBootstrapPayload> {
 	const dataDir = workspace.settings.dataDir;
 	const dbConns = workspace.connections.filter((c): c is DbConnection => c.type === 'db');
-	const [customFroms, savedQueries, copyScripts, prefs, cachedCatalog] = await Promise.all([
+	const [customFroms, savedQueries, copyScripts, prefs, cachedCatalog, persistedTabs] = await Promise.all([
 		listCustomFroms(dataDir),
 		listSavedQueries(dataDir),
 		listCopyScripts(dataDir),
@@ -136,7 +137,8 @@ export async function bootstrapExplorer(
 		listCachedCatalogObjects(
 			dbConns.map((c) => c.id),
 			dataDir
-		)
+		),
+		readDbExplorerTabsState(dataDir)
 	]);
 
 	const connections: DbExplorerConnection[] = dbConns.map((c) => {
@@ -165,6 +167,7 @@ export async function bootstrapExplorer(
 		savedQueries,
 		copyScripts,
 		cachedCatalog,
+		persistedTabs,
 		history: []
 	};
 }
