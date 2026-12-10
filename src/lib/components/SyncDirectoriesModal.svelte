@@ -1,0 +1,484 @@
+<script lang="ts">
+	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
+	import type { SyncTarget, SyncTargetType, SyncWorkspace } from '$lib/types/workspace';
+	import PhIcon from './PhIcon.svelte';
+	import {
+		Button,
+		EmptyState,
+		Field,
+		Input,
+		Modal,
+		SegmentedControl,
+		Select,
+		SidebarItem,
+		StatusNotice,
+		ToggleChip,
+		type SegmentedItem,
+		type SelectOption
+	} from './ui';
+
+	interface Props {
+		open: boolean;
+		store: WorkspaceStore;
+		workspace: SyncWorkspace;
+		initialTargetId?: string;
+		onClose: () => void;
+	}
+
+	let { open, store, workspace, initialTargetId = '', onClose }: Props = $props();
+
+	let selectedTargetId = $state<string>('');
+	let pickingLocalDir = $state<boolean>(false);
+	let pickerError = $state<string>('');
+
+	const targetTypeItems: SegmentedItem[] = [
+		{ id: 'ssh', label: 'SSH server' },
+		{ id: 'local', label: 'Local folder' }
+	];
+
+	let sshList = $derived(store.sshConnections);
+
+	function jumpLabelFor(viaId?: string): string {
+		if (!viaId) return '';
+		const found = sshList.find((c) => c.id === viaId);
+		return found?.name || viaId;
+	}
+
+	function jumpRouteFor(conn?: (typeof sshList)[number]): string {
+		if (!conn?.via) return '';
+		const hops: string[] = [];
+		const seen = new Set<string>([conn.id]);
+		let cursor: string | undefined = conn.via;
+		while (cursor && !seen.has(cursor)) {
+			seen.add(cursor);
+			const parent = sshList.find((c) => c.id === cursor);
+			if (!parent) {
+				hops.push(cursor);
+				break;
+			}
+			hops.push(parent.name || parent.id);
+			cursor = parent.via;
+		}
+		return [...hops.reverse(), conn.name || conn.host].join(' → ');
+	}
+
+	let sshConnectionOptions = $derived<SelectOption[]>([
+		{ value: '', label: 'Select SSH server…' },
+		...sshList.map((ssh) => ({
+			value: ssh.id,
+			label: `${ssh.name} (${ssh.user}@${ssh.host}${ssh.via ? ` via ${jumpLabelFor(ssh.via)}` : ''})`,
+			keywords: `${ssh.name} ${ssh.user} ${ssh.host}`
+		}))
+	]);
+
+	function isLocalTarget(target: SyncTarget): boolean {
+		return target.type === 'local';
+	}
+
+	function isTargetConfigured(target: SyncTarget): boolean {
+		return isLocalTarget(target) ? Boolean(target.workingDir.trim()) : Boolean(target.connectionId && target.workingDir.trim());
+	}
+
+	function connFor(target: SyncTarget) {
+		return isLocalTarget(target) ? undefined : sshList.find((c) => c.id === target.connectionId);
+	}
+
+	function targetTitle(target: SyncTarget): string {
+		if (target.label.trim()) return target.label.trim();
+		if (isLocalTarget(target)) return target.workingDir.trim() || 'Local folder';
+		return connFor(target)?.name || 'SSH server';
+	}
+
+	function targetSubline(target: SyncTarget): string {
+		if (isLocalTarget(target)) {
+			return target.workingDir.trim() || 'No folder selected';
+		}
+		const conn = connFor(target);
+		const dir = target.workingDir.trim();
+		if (conn && dir) return `${conn.host}:${dir}`;
+		if (conn) return `${conn.host} · no directory`;
+		return dir || 'No SSH server selected';
+	}
+
+	$effect(() => {
+		if (!open) return;
+		pickerError = '';
+		if (initialTargetId && workspace.targets.some((t) => t.id === initialTargetId)) {
+			selectedTargetId = initialTargetId;
+		} else if (!workspace.targets.some((t) => t.id === selectedTargetId)) {
+			selectedTargetId = workspace.masterTargetId || workspace.targets[0]?.id || '';
+		}
+	});
+
+	let selectedTarget = $derived(
+		workspace.targets.find((t) => t.id === selectedTargetId) ?? workspace.targets[0]
+	);
+
+	function persistAndRefresh() {
+		void store.persistSyncWorkspace(workspace);
+		void store.refreshSyncCompare();
+	}
+
+	function addTarget(type: SyncTargetType) {
+		const idx = workspace.targets.length + 1;
+		const nextTarget: SyncTarget = {
+			id: `tgt_${uid()}`,
+			label: type === 'local' ? `Local ${idx}` : `Server ${idx}`,
+			type,
+			connectionId: '',
+			workingDir: '',
+			enabled: workspace.targets.length > 0
+		};
+		workspace.targets.push(nextTarget);
+		if (!workspace.masterTargetId) {
+			workspace.masterTargetId = nextTarget.id;
+		}
+		store.normalizeSyncSelections();
+		selectedTargetId = nextTarget.id;
+		pickerError = '';
+		void store.persistSyncWorkspace(workspace);
+	}
+
+	function removeTarget(targetId: string) {
+		if (workspace.targets.length <= 1) return;
+		workspace.targets = workspace.targets.filter((t) => t.id !== targetId);
+		store.normalizeSyncSelections();
+		if (selectedTargetId === targetId) {
+			selectedTargetId = workspace.masterTargetId || workspace.targets[0]?.id || '';
+		}
+		pickerError = '';
+		persistAndRefresh();
+	}
+
+	function setAsMaster(targetId: string) {
+		if (workspace.masterTargetId === targetId) return;
+		workspace.masterTargetId = targetId;
+		store.normalizeSyncSelections();
+		store.syncPushResult = null;
+		persistAndRefresh();
+	}
+
+	function toggleEnabled(target: SyncTarget) {
+		target.enabled = !target.enabled;
+		void store.persistSyncWorkspace(workspace);
+	}
+
+	async function pickLocalDir(target: SyncTarget) {
+		if (pickingLocalDir) return;
+		pickingLocalDir = true;
+		pickerError = '';
+		try {
+			const res = await fetch('/api/workspace/pick-directory', { method: 'POST' });
+			const body = (await res.json()) as {
+				path?: string | null;
+				cancelled?: boolean;
+				error?: string;
+			};
+			if (body.error) {
+				pickerError = body.error;
+			} else if (body.path) {
+				target.workingDir = body.path;
+				if (!target.label.trim() || /^(Local|Server|Target) \d+$/.test(target.label.trim())) {
+					const base = body.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+					if (base) target.label = base;
+				}
+				persistAndRefresh();
+			}
+		} catch (err) {
+			pickerError = err instanceof Error ? err.message : 'Failed to open folder picker.';
+		} finally {
+			pickingLocalDir = false;
+		}
+	}
+
+	function openSshSettings() {
+		onClose();
+		store.settingsSection = 'connections';
+		store.modal = 'settings';
+	}
+</script>
+
+<Modal
+	{open}
+	{onClose}
+	title="Sync directories"
+	subtitle={workspace.name || 'Sync workspace'}
+	size="lg"
+>
+	<div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+		<!-- Left Column: Directory List -->
+		<div class="flex max-h-56 flex-none flex-col overflow-hidden p-3 shadow-inset-line lg:max-h-none lg:w-modal-side lg:shadow-inset-right">
+			<div class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 text-xs font-semibold text-ink-muted">
+				<span>Directories ({workspace.targets.length})</span>
+				<Button
+					variant="ghost"
+					size="xs"
+					iconOnly
+					aria-label="Add directory"
+					tooltip="Add directory"
+					onclick={() => addTarget(sshList.length > 0 ? 'ssh' : 'local')}
+				>
+					<PhIcon name="plus" size={14} />
+				</Button>
+			</div>
+
+			<div class="min-h-0 flex-1 overflow-auto">
+				{#if workspace.targets.length === 0}
+					<EmptyState compact description="No directories yet." />
+				{:else}
+					<div class="space-y-0.5">
+						{#each workspace.targets as target (target.id)}
+							{@const isMaster = workspace.masterTargetId === target.id}
+							{@const isLocal = isLocalTarget(target)}
+							{@const configured = isTargetConfigured(target)}
+							<SidebarItem
+								active={selectedTarget?.id === target.id}
+								onclick={() => {
+									selectedTargetId = target.id;
+									pickerError = '';
+								}}
+								class="py-1.5"
+							>
+								{#snippet leading()}
+									{#if isMaster}
+										<PhIcon
+											name="crown"
+											weight="fill"
+											size={13}
+											class="shrink-0 {configured ? 'text-acc' : 'text-method-put'}"
+										/>
+									{:else}
+										<span
+											class="h-2 w-2 shrink-0 rounded-full {configured && target.enabled
+												? 'bg-method-get'
+												: !configured
+													? 'bg-method-put'
+													: 'bg-ink-muted/35'}"
+											aria-hidden="true"
+										></span>
+									{/if}
+								{/snippet}
+								<span class="flex items-center gap-1.5">
+									{#if isLocal}
+										<PhIcon name="folder" size={12} class="shrink-0 text-ink-muted" />
+									{/if}
+									<span class="truncate">{targetTitle(target)}</span>
+								</span>
+								<small class="block truncate font-mono text-xs font-normal text-ink-muted">
+									{targetSubline(target)}
+								</small>
+							</SidebarItem>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</div>
+
+		<!-- Right Column: Selected Directory Editor -->
+		<div class="min-h-0 flex-1 overflow-auto p-5">
+			{#if selectedTarget}
+				{@const target = selectedTarget}
+				{@const isMaster = workspace.masterTargetId === target.id}
+				{@const isLocal = isLocalTarget(target)}
+				{@const conn = connFor(target)}
+				<div class="max-w-narrow space-y-5">
+					<!-- Header: Name + Role/Enabled Controls -->
+					<div class="flex flex-wrap items-center gap-2 pb-4 shadow-inset-line">
+						<Input
+							variant="title"
+							size="lg"
+							class="-ml-2 min-w-[160px] flex-1"
+							aria-label="Directory label"
+							placeholder={isLocal ? 'Local folder name' : 'Server label'}
+							value={target.label}
+							oninput={(e: Event) => {
+								target.label = (e.currentTarget as HTMLInputElement).value;
+								store.debouncePersist(() => store.persistSyncWorkspace(workspace));
+							}}
+						/>
+
+						{#if isMaster}
+							<span class="inline-flex h-7 items-center gap-1.5 rounded-r1 bg-acc-soft px-2.5 text-xs font-medium text-acc">
+								<PhIcon name="crown" weight="fill" size={13} />
+								<span>Source (master)</span>
+							</span>
+						{:else}
+							<Button
+								variant="ghost"
+								size="sm"
+								onclick={() => setAsMaster(target.id)}
+							>
+								<PhIcon name="crown" size={13} />
+								<span>Set as master</span>
+							</Button>
+
+							<ToggleChip
+								size="sm"
+								active={target.enabled}
+								label={target.enabled ? 'Enabled' : 'Disabled'}
+								tooltip={target.enabled
+									? 'Included when syncing from master'
+									: 'Excluded from sync'}
+								onclick={() => toggleEnabled(target)}
+							/>
+						{/if}
+					</div>
+
+					<!-- Target Type -->
+					<Field label="Target type">
+						<div>
+							<SegmentedControl
+								items={targetTypeItems}
+								value={isLocal ? 'local' : 'ssh'}
+								ariaLabel="Sync target type"
+								onChange={(id) => {
+									target.type = id as SyncTargetType;
+									if (id === 'local') {
+										target.connectionId = '';
+									}
+									pickerError = '';
+									persistAndRefresh();
+								}}
+							/>
+						</div>
+					</Field>
+
+					{#if isLocal}
+						<!-- Local Folder -->
+						<Field label="Local folder" hint="Supports ~">
+							<div class="flex items-center gap-1.5">
+								<Input
+									mono
+									class="min-w-0 flex-1"
+									placeholder="~/projects/app"
+									autocomplete="off"
+									spellcheck={false}
+									value={target.workingDir}
+									oninput={(e: Event) => {
+										target.workingDir = (e.currentTarget as HTMLInputElement).value;
+										pickerError = '';
+										store.debouncePersist(() => store.persistSyncWorkspace(workspace));
+									}}
+									onblur={() => void store.refreshSyncCompare()}
+								/>
+								<Button
+									size="sm"
+									disabled={pickingLocalDir}
+									onclick={() => void pickLocalDir(target)}
+								>
+									<PhIcon name="folder-open" size={14} />
+									<span>{pickingLocalDir ? 'Opening…' : 'Browse'}</span>
+								</Button>
+							</div>
+						</Field>
+
+						{#if pickerError}
+							<StatusNotice tone="error" compact>{pickerError}</StatusNotice>
+						{/if}
+					{:else}
+						<!-- SSH Connection -->
+						{#if sshList.length === 0}
+							<Field label="SSH connection">
+								<StatusNotice tone="warning" compact>
+									No SSH connections configured yet.
+									{#snippet actions()}
+										<Button size="xs" onclick={openSshSettings}>Configure SSH</Button>
+									{/snippet}
+								</StatusNotice>
+							</Field>
+						{:else}
+							<Field label="SSH connection">
+								{#snippet hintSlot()}
+									<button
+										type="button"
+										class="border-0 bg-transparent p-0 text-xs text-acc hover:underline"
+										onclick={openSshSettings}
+									>
+										Configure SSH
+									</button>
+								{/snippet}
+								<Select
+									searchable
+									searchPlaceholder="Search SSH servers…"
+									placeholder="Select SSH server…"
+									aria-label="SSH connection"
+									options={sshConnectionOptions}
+									value={target.connectionId}
+									onChange={(val) => {
+										target.connectionId = val;
+										persistAndRefresh();
+									}}
+								/>
+								{#if conn?.via}
+									<div class="mt-1 truncate font-mono text-xs text-ink-muted">
+										Jump route: {jumpRouteFor(conn)}
+									</div>
+								{/if}
+							</Field>
+						{/if}
+
+						<!-- Remote Working Directory -->
+						<Field label="Working directory" hint="Remote path">
+							<Input
+								mono
+								placeholder="/var/www/app"
+								autocomplete="off"
+								spellcheck={false}
+								value={target.workingDir}
+								oninput={(e: Event) => {
+									target.workingDir = (e.currentTarget as HTMLInputElement).value;
+									store.debouncePersist(() => store.persistSyncWorkspace(workspace));
+								}}
+								onblur={() => void store.refreshSyncCompare()}
+							/>
+						</Field>
+					{/if}
+
+					<!-- Quiet Destructive Action -->
+					<div class="flex items-center justify-between gap-3 pt-4 shadow-inset-top">
+						<span class="text-xs text-ink-muted">
+							{#if workspace.targets.length <= 1}
+								At least one directory is required in a workspace.
+							{:else if isMaster}
+								Files are compared and pushed from this directory.
+							{:else if target.enabled}
+								Changes from master will sync to this directory.
+							{:else}
+								Disabled targets are still available for diff inspection.
+							{/if}
+						</span>
+						<Button
+							variant="ghost"
+							size="sm"
+							danger
+							disabled={workspace.targets.length <= 1}
+							tooltip={workspace.targets.length > 1
+								? 'Remove directory from workspace'
+								: undefined}
+							onclick={() => removeTarget(target.id)}
+						>
+							<PhIcon name="trash" size={14} />
+							<span>Remove</span>
+						</Button>
+					</div>
+				</div>
+			{:else}
+				<EmptyState
+					title="No directories configured"
+					description="Add an SSH server directory or a local folder to compare and sync files."
+				>
+					<div class="flex items-center gap-2">
+						<Button size="sm" variant="primary" onclick={() => addTarget('ssh')}>
+							<PhIcon name="plus" size={14} />
+							<span>Add SSH server</span>
+						</Button>
+						<Button size="sm" onclick={() => addTarget('local')}>
+							<PhIcon name="folder" size={14} />
+							<span>Add local folder</span>
+						</Button>
+					</div>
+				</EmptyState>
+			{/if}
+		</div>
+	</div>
+</Modal>

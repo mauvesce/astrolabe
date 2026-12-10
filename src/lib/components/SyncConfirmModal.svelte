@@ -47,8 +47,12 @@
 		}
 	}
 
+	function isTargetReady(t: SyncTarget): boolean {
+		return t.type === 'local' ? Boolean(t.workingDir.trim()) : Boolean(t.connectionId);
+	}
+
 	function selectAll() {
-		chosenIds = destinationTargets.filter((t) => Boolean(t.connectionId)).map((t) => t.id);
+		chosenIds = destinationTargets.filter(isTargetReady).map((t) => t.id);
 	}
 
 	function selectNone() {
@@ -127,26 +131,29 @@
 					{/if}
 
 					{#each destinationTargets as target (target.id)}
-						{@const hasSsh = Boolean(target.connectionId)}
+						{@const isLocal = target.type === 'local'}
+						{@const isReady = isTargetReady(target)}
 						{@const checked = chosenIds.includes(target.id)}
 						<label
-							class="flex cursor-pointer items-center justify-between gap-2.5 py-2.5 text-xs {hasSsh
+							class="flex cursor-pointer items-center justify-between gap-2.5 py-2.5 text-xs {isReady
 								? ''
 								: 'pointer-events-none opacity-50'}"
 						>
 							<span class="flex min-w-0 items-center gap-2.5">
 								<Checkbox
 									{checked}
-									disabled={!hasSsh}
+									disabled={!isReady}
 									onChange={() => toggleTarget(target.id)}
 								/>
 								<span class="min-w-0">
 									<span class="block truncate font-medium text-ink">
-										{target.label || target.workingDir || 'Server target'}
+										{target.label || target.workingDir || (isLocal ? 'Local folder' : 'Server target')}
 									</span>
 									<span class="block truncate font-mono text-method text-ink-muted">
 										{target.workingDir || '(no directory)'}
-										{#if !hasSsh}
+										{#if isLocal}
+											· local folder
+										{:else if !isReady}
 											· no SSH connection
 										{/if}
 									</span>

@@ -5,6 +5,7 @@
 		id: string;
 		label: string;
 		icon?: string;
+		count?: number;
 		disabled?: boolean;
 		tooltip?: string;
 	}
@@ -81,6 +82,9 @@
 				<PhIcon name={item.icon} {active} size={size === 'xs' || size === 'sm' ? 13 : 15} />
 			{/if}
 			<span>{item.label}</span>
+			{#if item.count !== undefined}
+				<span class="font-mono text-method tabular-nums opacity-70">{item.count}</span>
+			{/if}
 		</button>
 	{/each}
 </div>

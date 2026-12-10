@@ -2,7 +2,15 @@
 	import { onMount } from 'svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
-	import { Button, EmptyState, Modal, StatusNotice } from './ui';
+	import {
+		Button,
+		EmptyState,
+		Modal,
+		SearchInput,
+		SegmentedControl,
+		StatusNotice,
+		type SegmentedItem
+	} from './ui';
 
 	interface Props {
 		store: WorkspaceStore;
@@ -11,15 +19,85 @@
 
 	let { store, onClose }: Props = $props();
 
+	type ViewTab = 'active' | 'databases' | 'ssh';
+
+	let activeTab = $state<ViewTab>('active');
+	let initializedTab = $state<boolean>(false);
+	let search = $state<string>('');
 	let busyId = $state<string>('');
-	let refreshing = $state<boolean>(false);
+	let refreshing = $state<boolean>(true);
 	let feedback = $state<{ ok: boolean; text: string } | null>(null);
 
-	let activeIds = $derived(new Set(store.activeConnections.map((s) => s.connectionId)));
-	let activeDbIds = $derived(new Set(store.activeDbConnections.map((s) => s.connectionId)));
+	let isDisconnectingAll = $derived(busyId === '__all__');
+
+	let sshSessionById = $derived(
+		new Map(store.activeConnections.map((s) => [s.connectionId, s]))
+	);
+	let dbSessionsById = $derived.by(() => {
+		const map = new Map<string, typeof store.activeDbConnections>();
+		for (const session of store.activeDbConnections) {
+			const list = map.get(session.connectionId) ?? [];
+			list.push(session);
+			map.set(session.connectionId, list);
+		}
+		return map;
+	});
+
 	let totalActiveCount = $derived(
 		store.activeConnections.length + store.activeDbConnections.length
 	);
+
+	let tabItems = $derived<SegmentedItem[]>([
+		{ id: 'active', label: 'Active', count: totalActiveCount },
+		{ id: 'databases', label: 'Databases', count: store.dbConnections.length },
+		{ id: 'ssh', label: 'SSH', count: store.sshConnections.length }
+	]);
+
+	let query = $derived(search.trim().toLowerCase());
+
+	let filteredActiveDb = $derived.by(() => {
+		if (!query) return store.activeDbConnections;
+		return store.activeDbConnections.filter((s) =>
+			`${s.name} ${s.host} ${s.database} ${s.engine} ${s.user}`.toLowerCase().includes(query)
+		);
+	});
+
+	let filteredActiveSsh = $derived.by(() => {
+		if (!query) return store.activeConnections;
+		return store.activeConnections.filter((s) =>
+			`${s.name} ${s.host} ${s.user}`.toLowerCase().includes(query)
+		);
+	});
+
+	let sortedDatabases = $derived.by(() => {
+		const list = query
+			? store.dbConnections.filter((db) =>
+					`${db.name} ${db.host} ${db.database} ${db.engine} ${db.user}`
+						.toLowerCase()
+						.includes(query)
+				)
+			: [...store.dbConnections];
+		return list.sort((a, b) => {
+			const aLive = dbSessionsById.has(a.id) ? 0 : 1;
+			const bLive = dbSessionsById.has(b.id) ? 0 : 1;
+			if (aLive !== bLive) return aLive - bLive;
+			return a.name.localeCompare(b.name);
+		});
+	});
+
+	let sortedSsh = $derived.by(() => {
+		const list = query
+			? store.sshConnections.filter((ssh) =>
+					`${ssh.name} ${ssh.host} ${ssh.user}`.toLowerCase().includes(query)
+				)
+			: [...store.sshConnections];
+		return list.sort((a, b) => {
+			const aLive = sshSessionById.has(a.id) ? 0 : 1;
+			const bLive = sshSessionById.has(b.id) ? 0 : 1;
+			if (aLive !== bLive) return aLive - bLive;
+			return a.name.localeCompare(b.name);
+		});
+	});
 
 	function sshName(id?: string): string {
 		if (!id) return '';
@@ -38,40 +116,79 @@
 		});
 	}
 
+	function defaultDbPort(engine?: string): string {
+		if (engine === 'mysql') return '3306';
+		if (engine === 'mssql') return '1433';
+		return '5432';
+	}
+
 	async function handleRefresh() {
 		refreshing = true;
 		try {
-			await store.refreshActiveConnections();
+			await store.refreshActiveConnections({ throwOnError: true });
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : 'Failed to refresh connections.'
+			};
 		} finally {
 			refreshing = false;
+			if (!initializedTab) {
+				initializedTab = true;
+				if (totalActiveCount > 0) {
+					activeTab = 'active';
+				} else if (store.dbConnections.length > 0) {
+					activeTab = 'databases';
+				} else if (store.sshConnections.length > 0) {
+					activeTab = 'ssh';
+				}
+			}
 		}
 	}
 
-	async function handleConnect(id: string) {
+	async function handleConnectSsh(id: string) {
 		busyId = `ssh:${id}`;
 		feedback = null;
 		try {
 			const res = await store.connectSsh(id);
 			feedback = { ok: res.ok, text: res.message };
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : 'Failed to connect via SSH.'
+			};
 		} finally {
 			busyId = '';
 		}
 	}
 
-	async function handleKillConnection(id: string) {
+	async function handleDisconnectSsh(id: string, name: string) {
 		busyId = `ssh:${id}`;
 		feedback = null;
 		try {
 			await store.killActiveConnection(id);
+			feedback = { ok: true, text: `Disconnected ${name}.` };
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : `Failed to disconnect ${name}.`
+			};
 		} finally {
 			busyId = '';
 		}
 	}
 
-	async function handleKillTunnel(id: string, targetHost: string, targetPort: number) {
+	async function handleCloseTunnel(id: string, targetHost: string, targetPort: number) {
 		busyId = `tunnel:${id}:${targetHost}:${targetPort}`;
+		feedback = null;
 		try {
 			await store.killActiveTunnel(id, targetHost, targetPort);
+			feedback = { ok: true, text: `Closed tunnel to ${targetHost}:${targetPort}.` };
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : 'Failed to close tunnel.'
+			};
 		} finally {
 			busyId = '';
 		}
@@ -83,6 +200,11 @@
 		try {
 			const res = await store.connectDb(id, database);
 			feedback = { ok: res.ok, text: res.message };
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : 'Failed to connect to database.'
+			};
 		} finally {
 			busyId = '';
 		}
@@ -94,30 +216,46 @@
 		try {
 			const res = await store.reconnectDb(id, database);
 			feedback = { ok: res.ok, text: res.message };
-		} finally {
-			busyId = '';
-		}
-	}
-
-	async function handleCloseDb(id: string, database?: string) {
-		busyId = `db:close:${id}:${database ?? ''}`;
-		feedback = null;
-		try {
-			await store.killActiveDbConnection(id, database);
+		} catch (err) {
 			feedback = {
-				ok: true,
-				text: `Closed database session for ${database ? `${id} (${database})` : id}.`
+				ok: false,
+				text: err instanceof Error ? err.message : 'Failed to reconnect to database.'
 			};
 		} finally {
 			busyId = '';
 		}
 	}
 
-	async function handleKillAll() {
+	async function handleDisconnectDb(id: string, name: string, database?: string) {
+		busyId = `db:close:${id}:${database ?? ''}`;
+		feedback = null;
+		try {
+			await store.killActiveDbConnection(id, database);
+			feedback = {
+				ok: true,
+				text: `Disconnected ${database ? `${name} (${database})` : name}.`
+			};
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : `Failed to disconnect ${name}.`
+			};
+		} finally {
+			busyId = '';
+		}
+	}
+
+	async function handleDisconnectAll() {
 		busyId = '__all__';
 		feedback = null;
 		try {
 			await store.killAllActiveConnections();
+			feedback = { ok: true, text: 'Disconnected all active sessions.' };
+		} catch (err) {
+			feedback = {
+				ok: false,
+				text: err instanceof Error ? err.message : 'Failed to disconnect all sessions.'
+			};
 		} finally {
 			busyId = '';
 		}
@@ -136,24 +274,42 @@
 	});
 </script>
 
-<Modal open={true} {onClose} size="lg" showClose={false} ariaLabel="Active connections">
+<Modal open={true} {onClose} size="lg" showClose={false} ariaLabel="Connections">
 	{#snippet header()}
-		<div class="flex items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
-			<div class="flex items-center gap-2 text-sm font-semibold">
-				<PhIcon name="plugs-connected" size={17} class="text-ink-muted" />
-				<span>Active Connections</span>
+		<div class="flex flex-none items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
+			<div class="flex min-w-0 items-center gap-2">
+				<h2 class="truncate text-base font-semibold tracking-tight">Connections</h2>
+				{#if totalActiveCount > 0}
+					<span class="inline-flex items-center gap-1.5 rounded-r1 bg-field px-2 py-0.5 font-mono text-xs tabular-nums text-ink-muted">
+						<span class="h-1.5 w-1.5 rounded-full bg-method-get" aria-hidden="true"></span>
+						<span>{totalActiveCount} live</span>
+					</span>
+				{/if}
 			</div>
 
-			<div class="flex items-center gap-1.5">
-				<Button disabled={refreshing} onclick={handleRefresh}>
-					<PhIcon name="arrows-clockwise" size={14} class={refreshing ? 'animate-spin' : ''} />
-					<span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+			<div class="flex flex-none items-center gap-1">
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					disabled={refreshing || isDisconnectingAll}
+					aria-label="Refresh connections"
+					tooltip={refreshing ? 'Refreshing…' : 'Refresh'}
+					onclick={handleRefresh}
+				>
+					<PhIcon name="arrows-clockwise" size={15} class={refreshing ? 'animate-spin' : ''} />
 				</Button>
 
 				{#if totalActiveCount > 0}
-					<Button danger disabled={busyId === '__all__'} onclick={handleKillAll}>
+					<Button
+						variant="ghost"
+						size="sm"
+						danger
+						disabled={Boolean(busyId)}
+						onclick={handleDisconnectAll}
+					>
 						<PhIcon name="power" size={14} />
-						<span>Disconnect all</span>
+						<span>{isDisconnectingAll ? 'Disconnecting…' : 'Disconnect all'}</span>
 					</Button>
 				{/if}
 
@@ -164,268 +320,452 @@
 		</div>
 	{/snippet}
 
-	<div class="min-h-0 flex-1 overflow-auto p-5">
+	<!-- Filter Bar -->
+	<div class="flex flex-none flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 shadow-inset-line">
+		<SegmentedControl
+			items={tabItems}
+			value={activeTab}
+			role="tablist"
+			ariaLabel="Connection view"
+			onChange={(id) => {
+				initializedTab = true;
+				activeTab = id as ViewTab;
+			}}
+		/>
+
+		<div class="w-full sm:w-56">
+			<SearchInput
+				bind:value={search}
+				size="sm"
+				placeholder="Filter connections…"
+				ariaLabel="Filter connections"
+			/>
+		</div>
+	</div>
+
+	<!-- Body -->
+	<div class="min-h-0 flex-1 overflow-auto px-5 py-4">
 		{#if feedback}
-			<StatusNotice
-				tone={feedback.ok ? 'neutral' : 'error'}
-				compact
-				class="mb-4 rounded-r2 {feedback.ok ? 'text-ink' : ''}"
-			>
+			<StatusNotice tone={feedback.ok ? 'neutral' : 'error'} compact class="mb-4">
 				{feedback.text}
+				{#snippet actions()}
+					<Button
+						variant="ghost"
+						size="xs"
+						iconOnly
+						aria-label="Dismiss message"
+						onclick={() => (feedback = null)}
+					>
+						<PhIcon name="x" size={12} />
+					</Button>
+				{/snippet}
 			</StatusNotice>
 		{/if}
 
-		<!-- Open Database sessions -->
-		<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
-			<span class="tabular-nums">Open Database sessions ({store.activeDbConnections.length})</span>
-			<span class="text-pretty font-normal">
-				Active database handles stay warm between queries and can be closed or reconnected here.
-			</span>
-		</div>
+		{#if activeTab === 'active'}
+			{#if !initializedTab && refreshing && totalActiveCount === 0}
+				<div class="py-10 text-center text-xs text-ink-muted">Loading active connections…</div>
+			{:else if totalActiveCount === 0}
+				<EmptyState
+					title="No active sessions"
+					description="Database pools and SSH tunnels appear here once connected."
+				>
+					<div class="flex flex-wrap items-center justify-center gap-2">
+						{#if store.dbConnections.length > 0}
+							<Button size="sm" onclick={() => { initializedTab = true; activeTab = 'databases'; }}>
+								<PhIcon name="database" size={14} />
+								<span>Browse databases</span>
+							</Button>
+						{/if}
+						{#if store.sshConnections.length > 0}
+							<Button size="sm" onclick={() => { initializedTab = true; activeTab = 'ssh'; }}>
+								<PhIcon name="terminal" size={14} />
+								<span>Browse SSH servers</span>
+							</Button>
+						{/if}
+						{#if store.dbConnections.length === 0 && store.sshConnections.length === 0}
+							<Button size="sm" variant="primary" onclick={() => openInSettings()}>
+								<span>Add connection in Settings</span>
+							</Button>
+						{/if}
+					</div>
+				</EmptyState>
+			{:else if filteredActiveDb.length === 0 && filteredActiveSsh.length === 0}
+				<EmptyState compact description="No active sessions match that filter.">
+					<Button size="sm" onclick={() => (search = '')}>Clear filter</Button>
+				</EmptyState>
+			{:else}
+				<div class="space-y-5">
+					{#if filteredActiveDb.length > 0}
+						<section>
+							<div class="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink-muted">
+								<span class="tabular-nums">Database sessions ({filteredActiveDb.length})</span>
+							</div>
+							<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
+								{#each filteredActiveDb as dbSession (dbSession.key)}
+									{@const isDisconnecting =
+										busyId === `db:close:${dbSession.connectionId}:${dbSession.database}`}
+									{@const isReconnecting =
+										busyId === `db:reconnect:${dbSession.connectionId}:${dbSession.database}`}
+									<div class="flex flex-wrap items-center justify-between gap-3 py-3">
+										<div class="min-w-0 flex-1">
+											<div class="flex flex-wrap items-center gap-2">
+												<span class="h-2 w-2 shrink-0 rounded-full bg-method-get" aria-hidden="true"></span>
+												<span class="truncate text-sm font-medium text-ink">{dbSession.name}</span>
+												<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method text-ink-muted">
+													{dbSession.engine}
+												</span>
+												{#if dbSession.database}
+													<span class="truncate font-mono text-xs text-ink-muted">
+														{dbSession.database}
+													</span>
+												{/if}
+											</div>
+											<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 font-mono text-xs tabular-nums text-ink-muted">
+												<span class="truncate">
+													{dbSession.user ? `${dbSession.user}@` : ''}{dbSession.host}:{dbSession.port}
+												</span>
+												{#if dbSession.via}
+													<span class="truncate">via {sshName(dbSession.via)}</span>
+												{/if}
+												<span>since {formatTime(dbSession.connectedAt)}</span>
+												<span>{dbSession.useCount} use{dbSession.useCount === 1 ? '' : 's'}</span>
+												{#if dbSession.inUseCount > 0}
+													<span class="text-acc">{dbSession.inUseCount} running</span>
+												{/if}
+											</div>
+										</div>
 
-		{#if store.activeDbConnections.length === 0}
-			<div class="mb-5 rounded-r2 bg-field">
-				<EmptyState compact description="No active database connections open right now." />
-			</div>
-		{:else}
-			<div class="mb-6 flex flex-col gap-2.5">
-				{#each store.activeDbConnections as dbSession (dbSession.key)}
-					{@const isClosing = busyId === `db:close:${dbSession.connectionId}:${dbSession.database}`}
-					{@const isReconnecting =
-						busyId === `db:reconnect:${dbSession.connectionId}:${dbSession.database}`}
-					<div class="rounded-r3 bg-field p-3.5">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<div class="min-w-0">
-								<div class="flex items-center gap-2 font-medium">
-									<PhIcon name="database" size={14} class="text-ink-muted" />
-									<span>{dbSession.name}</span>
-									<span class="rounded bg-sheet px-1.5 py-0.5 font-mono text-[11px] uppercase text-ink-muted">
-										{dbSession.engine}
+										<div class="flex flex-none items-center gap-1">
+											<Button
+												size="sm"
+												disabled={isReconnecting || isDisconnecting || isDisconnectingAll}
+												onclick={() =>
+													handleReconnectDb(dbSession.connectionId, dbSession.database)}
+											>
+												<PhIcon
+													name="arrows-clockwise"
+													size={13}
+													class={isReconnecting ? 'animate-spin' : ''}
+												/>
+												<span>{isReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+											</Button>
+											<Button
+												variant="ghost"
+												size="sm"
+												danger
+												disabled={isDisconnecting || isReconnecting || isDisconnectingAll}
+												onclick={() =>
+													handleDisconnectDb(
+														dbSession.connectionId,
+														dbSession.name,
+														dbSession.database
+													)}
+											>
+												<PhIcon name="power" size={13} />
+												<span>{isDisconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
+											</Button>
+										</div>
+									</div>
+								{/each}
+							</div>
+						</section>
+					{/if}
+
+					{#if filteredActiveSsh.length > 0}
+						<section>
+							<div class="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink-muted">
+								<span class="tabular-nums">SSH sessions ({filteredActiveSsh.length})</span>
+							</div>
+							<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
+								{#each filteredActiveSsh as session (session.connectionId)}
+									{@const isDisconnecting = busyId === `ssh:${session.connectionId}`}
+									<div class="py-3">
+										<div class="flex flex-wrap items-center justify-between gap-3">
+											<div class="min-w-0 flex-1">
+												<div class="flex flex-wrap items-center gap-2">
+													<span class="h-2 w-2 shrink-0 rounded-full bg-method-get" aria-hidden="true"></span>
+													<span class="truncate text-sm font-medium text-ink">{session.name}</span>
+													{#if session.tunnels.length > 0}
+														<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
+															{session.tunnels.length} tunnel{session.tunnels.length === 1 ? '' : 's'}
+														</span>
+													{/if}
+												</div>
+												<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 font-mono text-xs tabular-nums text-ink-muted">
+													<span class="truncate">
+														{session.user}@{session.host}:{session.port}
+													</span>
+													{#if session.via}
+														<span class="truncate">via {sshName(session.via)}</span>
+													{/if}
+													<span>since {formatTime(session.connectedAt)}</span>
+													<span>{session.useCount} use{session.useCount === 1 ? '' : 's'}</span>
+												</div>
+											</div>
+
+											<Button
+												variant="ghost"
+												size="sm"
+												danger
+												disabled={isDisconnecting || isDisconnectingAll}
+												onclick={() => handleDisconnectSsh(session.connectionId, session.name)}
+											>
+												<PhIcon name="power" size={13} />
+												<span>{isDisconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
+											</Button>
+										</div>
+
+										{#if session.tunnels.length > 0}
+											<div class="mt-2.5 flex flex-col gap-1.5 pl-4">
+												{#each session.tunnels as tunnel (tunnel.key)}
+													{@const tunnelBusy =
+														busyId ===
+														`tunnel:${session.connectionId}:${tunnel.targetHost}:${tunnel.targetPort}`}
+													<div class="flex flex-wrap items-center justify-between gap-2 rounded-r1 bg-sheet px-2.5 py-1.5 text-xs shadow-elev-s">
+														<span class="min-w-0 truncate font-mono tabular-nums text-ink">
+															{tunnel.localHost}:{tunnel.localPort} → {tunnel.targetHost}:{tunnel.targetPort}
+															<span class="ml-2 text-ink-muted">
+																{tunnel.openSockets} socket{tunnel.openSockets === 1 ? '' : 's'}
+															</span>
+														</span>
+														<Button
+															variant="ghost"
+															size="xs"
+															danger
+															disabled={tunnelBusy || isDisconnectingAll}
+															onclick={() =>
+																handleCloseTunnel(
+																	session.connectionId,
+																	tunnel.targetHost,
+																	tunnel.targetPort
+																)}
+														>
+															<PhIcon name="x" size={12} />
+															<span>{tunnelBusy ? 'Closing…' : 'Close tunnel'}</span>
+														</Button>
+													</div>
+												{/each}
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						</section>
+					{/if}
+				</div>
+			{/if}
+		{:else if activeTab === 'databases'}
+			{#if store.dbConnections.length === 0}
+				<EmptyState
+					title="No database connections"
+					description="Configure PostgreSQL or MySQL connections in Settings to query and export data."
+				>
+					<Button size="sm" variant="primary" onclick={() => openInSettings()}>
+						<span>Add connection in Settings</span>
+					</Button>
+				</EmptyState>
+			{:else if sortedDatabases.length === 0}
+				<EmptyState compact description="No databases match that filter.">
+					<Button size="sm" onclick={() => (search = '')}>Clear filter</Button>
+				</EmptyState>
+			{:else}
+				<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
+					{#each sortedDatabases as db (db.id)}
+						{@const sessions = dbSessionsById.get(db.id) ?? []}
+						{@const isLive = sessions.length > 0}
+						{@const isConnecting = busyId === `db:connect:${db.id}:${db.database}`}
+						{@const isReconnecting = busyId === `db:reconnect:${db.id}:`}
+						{@const isDisconnecting = busyId === `db:close:${db.id}:`}
+						<div class="flex flex-wrap items-center justify-between gap-3 py-3">
+							<div class="min-w-0 flex-1">
+								<div class="flex flex-wrap items-center gap-2">
+									<span
+										class="h-2 w-2 shrink-0 rounded-full {isLive ? 'bg-method-get' : 'bg-ink-muted/35'}"
+										aria-hidden="true"
+									></span>
+									<span class="truncate text-sm font-medium text-ink">{db.name}</span>
+									<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method text-ink-muted">
+										{db.engine}
 									</span>
-									<span class="font-mono text-xs text-ink-muted">{dbSession.database}</span>
+									{#if isLive}
+										<span class="font-mono text-xs tabular-nums text-ink-muted">
+											{sessions.length} active
+										</span>
+									{/if}
 								</div>
-								<div class="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
-									{dbSession.user ? `${dbSession.user}@` : ''}{dbSession.host}:{dbSession.port}{dbSession.via ? ` · via ${sshName(dbSession.via)}` : ''} · Connected {formatTime(dbSession.connectedAt)} · Last used {formatTime(dbSession.lastUsedAt)} · {dbSession.useCount} use{dbSession.useCount === 1 ? '' : 's'}{dbSession.inUseCount > 0 ? ` · ${dbSession.inUseCount} active` : ''}
+								<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 font-mono text-xs tabular-nums text-ink-muted">
+									<span class="truncate">
+										{db.user ? `${db.user}@` : ''}{db.host || '(no host)'}:{db.port || defaultDbPort(db.engine)}/{db.database || '(no db)'}
+									</span>
+									{#if db.via}
+										<span class="truncate">via {sshName(db.via)}</span>
+									{/if}
 								</div>
 							</div>
 
-							<div class="flex flex-none items-center gap-1.5">
+							<div class="flex flex-none items-center gap-1">
+								{#if isLive}
+									<Button
+										size="sm"
+										disabled={isReconnecting || isDisconnecting || isDisconnectingAll}
+										onclick={() => handleReconnectDb(db.id)}
+									>
+										<PhIcon
+											name="arrows-clockwise"
+											size={13}
+											class={isReconnecting ? 'animate-spin' : ''}
+										/>
+										<span>{isReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+									</Button>
+									<Button
+										variant="ghost"
+										size="sm"
+										danger
+										disabled={isDisconnecting || isReconnecting || isDisconnectingAll}
+										onclick={() => handleDisconnectDb(db.id, db.name)}
+									>
+										<PhIcon name="power" size={13} />
+										<span>{isDisconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
+									</Button>
+								{:else}
+									<Button
+										size="sm"
+										disabled={isConnecting || isDisconnectingAll || !db.host}
+										onclick={() => handleConnectDb(db.id, db.database)}
+									>
+										<PhIcon name="plug" size={13} />
+										<span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
+									</Button>
+								{/if}
 								<Button
+									variant="ghost"
 									size="sm"
-									disabled={isReconnecting || isClosing}
-									onclick={() => handleReconnectDb(dbSession.connectionId, dbSession.database)}
+									iconOnly
+									aria-label="Edit {db.name} in Settings"
+									tooltip="Edit in Settings"
+									onclick={() => openInSettings(db.id)}
 								>
-									<PhIcon
-										name="arrows-clockwise"
-										size={13}
-										class={isReconnecting ? 'animate-spin' : ''}
-									/>
-									<span>{isReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
-								</Button>
-								<Button
-									size="sm"
-									danger
-									disabled={isClosing || isReconnecting}
-									onclick={() => handleCloseDb(dbSession.connectionId, dbSession.database)}
-								>
-									<PhIcon name="power" size={13} />
-									<span>{isClosing ? 'Closing…' : 'Close'}</span>
+									<PhIcon name="sliders" size={14} />
 								</Button>
 							</div>
 						</div>
-					</div>
-				{/each}
-			</div>
-		{/if}
-
-		<!-- Configured Database connections -->
-		<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
-			<span class="tabular-nums">Configured Database connections ({store.dbConnections.length})</span>
-			<Button variant="ghost" size="sm" onclick={() => openInSettings()}>
-				Edit in Settings
-			</Button>
-		</div>
-
-		{#if store.dbConnections.length === 0}
-			<div class="mb-6 rounded-r2 bg-field">
-				<EmptyState compact description="No database connections configured yet." />
-			</div>
+					{/each}
+				</div>
+			{/if}
+		{:else if store.sshConnections.length === 0}
+			<EmptyState
+				title="No SSH connections"
+				description="Configure SSH hosts in Settings for tunnels, remote sync, and database jump hosts."
+			>
+				<Button size="sm" variant="primary" onclick={() => openInSettings()}>
+					<span>Add connection in Settings</span>
+				</Button>
+			</EmptyState>
+		{:else if sortedSsh.length === 0}
+			<EmptyState compact description="No SSH servers match that filter.">
+				<Button size="sm" onclick={() => (search = '')}>Clear filter</Button>
+			</EmptyState>
 		{:else}
-			<div class="mb-6 flex flex-col gap-1.5">
-				{#each store.dbConnections as db (db.id)}
-					{@const isActive = activeDbIds.has(db.id)}
-					{@const isConnecting = busyId === `db:connect:${db.id}:${db.database}`}
-					{@const isReconnecting = busyId === `db:reconnect:${db.id}:`}
-					<div class="flex items-center justify-between gap-2 rounded-r2 bg-field px-3 py-2">
-						<div class="min-w-0">
-							<div class="flex items-center gap-2 text-sm font-medium">
-								<span class="truncate">{db.name}</span>
-								<span class="rounded bg-sheet px-1.5 py-0.5 font-mono text-[11px] uppercase text-ink-muted">
-									{db.engine}
-								</span>
-								<span class="font-mono text-xs text-ink-muted">{db.id}</span>
+			<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
+				{#each sortedSsh as ssh (ssh.id)}
+					{@const session = sshSessionById.get(ssh.id)}
+					{@const isLive = Boolean(session)}
+					{@const isBusy = busyId === `ssh:${ssh.id}`}
+					<div class="py-3">
+						<div class="flex flex-wrap items-center justify-between gap-3">
+							<div class="min-w-0 flex-1">
+								<div class="flex flex-wrap items-center gap-2">
+									<span
+										class="h-2 w-2 shrink-0 rounded-full {isLive ? 'bg-method-get' : 'bg-ink-muted/35'}"
+										aria-hidden="true"
+									></span>
+									<span class="truncate text-sm font-medium text-ink">{ssh.name}</span>
+									{#if session && session.tunnels.length > 0}
+										<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
+											{session.tunnels.length} tunnel{session.tunnels.length === 1 ? '' : 's'}
+										</span>
+									{/if}
+								</div>
+								<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 font-mono text-xs tabular-nums text-ink-muted">
+									<span class="truncate">
+										{ssh.user ? `${ssh.user}@` : ''}{ssh.host || '(no host)'}:{ssh.port || '22'}
+									</span>
+									{#if ssh.via}
+										<span class="truncate">via {sshName(ssh.via)}</span>
+									{/if}
+									{#if session}
+										<span>since {formatTime(session.connectedAt)}</span>
+									{/if}
+								</div>
 							</div>
-							<div class="truncate font-mono text-xs text-ink-muted">
-								{db.user ? `${db.user}@` : ''}{db.host || '(no host)'}:{db.port || (db.engine === 'mysql' ? '3306' : '5432')}/{db.database || '(no db)'}{db.via ? ` · via ${sshName(db.via)}` : ''}
-							</div>
-						</div>
 
-						<div class="flex flex-none items-center gap-1.5">
-							{#if isActive}
-								<span class="px-2 text-xs font-medium text-ink-muted">Connected</span>
+							<div class="flex flex-none items-center gap-1">
+								{#if isLive}
+									<Button
+										variant="ghost"
+										size="sm"
+										danger
+										disabled={isBusy || isDisconnectingAll}
+										onclick={() => handleDisconnectSsh(ssh.id, ssh.name)}
+									>
+										<PhIcon name="power" size={13} />
+										<span>{isBusy ? 'Disconnecting…' : 'Disconnect'}</span>
+									</Button>
+								{:else}
+									<Button
+										size="sm"
+										disabled={isBusy || isDisconnectingAll || !ssh.host}
+										onclick={() => handleConnectSsh(ssh.id)}
+									>
+										<PhIcon name="plug" size={13} />
+										<span>{isBusy ? 'Connecting…' : 'Connect'}</span>
+									</Button>
+								{/if}
 								<Button
+									variant="ghost"
 									size="sm"
-									disabled={isReconnecting}
-									onclick={() => handleReconnectDb(db.id)}
+									iconOnly
+									aria-label="Edit {ssh.name} in Settings"
+									tooltip="Edit in Settings"
+									onclick={() => openInSettings(ssh.id)}
 								>
-									<PhIcon
-										name="arrows-clockwise"
-										size={13}
-										class={isReconnecting ? 'animate-spin' : ''}
-									/>
-									<span>{isReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+									<PhIcon name="sliders" size={14} />
 								</Button>
-							{:else}
-								<Button
-									size="sm"
-									disabled={isConnecting || !db.host}
-									onclick={() => handleConnectDb(db.id, db.database)}
-								>
-									<PhIcon name="plug" size={13} />
-									<span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
-								</Button>
-							{/if}
-							<Button variant="ghost" size="sm" onclick={() => openInSettings(db.id)}>
-								Configure
-							</Button>
-						</div>
-					</div>
-				{/each}
-			</div>
-		{/if}
-
-		<!-- Open SSH sessions -->
-		<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
-			<span>Open SSH sessions ({store.activeConnections.length})</span>
-			<span class="font-normal">
-				Persistent sessions stay open across requests and reconnect automatically if dropped.
-			</span>
-		</div>
-
-		{#if store.activeConnections.length === 0}
-			<div class="mb-5 rounded-r2 bg-field">
-				<EmptyState compact description="No active SSH connections open right now." />
-			</div>
-		{:else}
-			<div class="mb-6 flex flex-col gap-2.5">
-				{#each store.activeConnections as session (session.connectionId)}
-					<div class="rounded-r3 bg-field p-3.5">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<div class="min-w-0">
-								<div class="flex items-center gap-2 font-medium">
-									<span>{session.name}</span>
-									<span class="font-mono text-xs text-ink-muted">{session.connectionId}</span>
-								</div>
-								<div class="mt-0.5 font-mono text-xs text-ink-muted">
-									{session.user}@{session.host}:{session.port}{session.via ? ` · via ${sshName(session.via)}` : ''} · Connected {formatTime(session.connectedAt)} · Last used {formatTime(session.lastUsedAt)} · {session.useCount} use{session.useCount === 1 ? '' : 's'}
-								</div>
 							</div>
-
-							<Button
-								danger
-								disabled={busyId === `ssh:${session.connectionId}`}
-								onclick={() => handleKillConnection(session.connectionId)}
-							>
-								<PhIcon name="power" size={14} />
-								<span>{busyId === `ssh:${session.connectionId}` ? 'Killing…' : 'Kill'}</span>
-							</Button>
 						</div>
 
-						{#if session.tunnels.length > 0}
-							<div class="mt-3 flex flex-col gap-1.5 pl-2 pt-2.5 shadow-inset-top">
-								<div class="text-xs font-semibold text-ink-muted">
-									Port-forward tunnels ({session.tunnels.length})
-								</div>
+						{#if session && session.tunnels.length > 0}
+							<div class="mt-2.5 flex flex-col gap-1.5 pl-4">
 								{#each session.tunnels as tunnel (tunnel.key)}
-									<div class="flex items-center justify-between gap-2 rounded-r1 bg-sheet px-2.5 py-1.5 text-xs shadow-elev-s">
-										<span class="min-w-0 truncate font-mono">
+									{@const tunnelBusy =
+										busyId === `tunnel:${session.connectionId}:${tunnel.targetHost}:${tunnel.targetPort}`}
+									<div class="flex flex-wrap items-center justify-between gap-2 rounded-r1 bg-sheet px-2.5 py-1.5 text-xs shadow-elev-s">
+										<span class="min-w-0 truncate font-mono tabular-nums text-ink">
 											{tunnel.localHost}:{tunnel.localPort} → {tunnel.targetHost}:{tunnel.targetPort}
 											<span class="ml-2 text-ink-muted">
-												({tunnel.openSockets} socket{tunnel.openSockets === 1 ? '' : 's'})
+												{tunnel.openSockets} socket{tunnel.openSockets === 1 ? '' : 's'}
 											</span>
 										</span>
 										<Button
 											variant="ghost"
-											size="sm"
+											size="xs"
 											danger
-											disabled={busyId === `tunnel:${session.connectionId}:${tunnel.targetHost}:${tunnel.targetPort}`}
+											disabled={tunnelBusy || isDisconnectingAll}
 											onclick={() =>
-												handleKillTunnel(
+												handleCloseTunnel(
 													session.connectionId,
 													tunnel.targetHost,
 													tunnel.targetPort
 												)}
 										>
-											<PhIcon name="x" size={13} />
-											<span>Close tunnel</span>
+											<PhIcon name="x" size={12} />
+											<span>{tunnelBusy ? 'Closing…' : 'Close tunnel'}</span>
 										</Button>
 									</div>
 								{/each}
 							</div>
-						{:else}
-							<div class="mt-2.5 text-xs text-ink-muted">
-								Session open with no active port-forward listeners yet.
-							</div>
 						{/if}
-					</div>
-				{/each}
-			</div>
-		{/if}
-
-		<!-- Configured SSH connections -->
-		<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
-			<span>Configured SSH connections ({store.sshConnections.length})</span>
-			<Button variant="ghost" size="sm" onclick={() => openInSettings()}>
-				Edit in Settings
-			</Button>
-		</div>
-
-		{#if store.sshConnections.length === 0}
-			<div class="rounded-r2 bg-field">
-				<EmptyState compact description="No SSH connections configured yet." />
-			</div>
-		{:else}
-			<div class="flex flex-col gap-1.5">
-				{#each store.sshConnections as ssh (ssh.id)}
-					{@const isActive = activeIds.has(ssh.id)}
-					<div class="flex items-center justify-between gap-2 rounded-r2 bg-field px-3 py-2">
-						<div class="min-w-0">
-							<div class="flex items-center gap-2 text-sm font-medium">
-								<span class="truncate">{ssh.name}</span>
-								<span class="font-mono text-xs text-ink-muted">{ssh.id}</span>
-							</div>
-							<div class="truncate font-mono text-xs text-ink-muted">
-								{ssh.user ? `${ssh.user}@` : ''}{ssh.host || '(no host)'}:{ssh.port || '22'}{ssh.via ? ` · via ${sshName(ssh.via)}` : ''}
-							</div>
-						</div>
-
-						<div class="flex flex-none items-center gap-1.5">
-							{#if isActive}
-								<span class="px-2 text-xs font-medium text-ink-muted">Connected</span>
-							{:else}
-								<Button
-									size="sm"
-									disabled={busyId === `ssh:${ssh.id}` || !ssh.host}
-									onclick={() => handleConnect(ssh.id)}
-								>
-									<PhIcon name="plug" size={13} />
-									<span>{busyId === `ssh:${ssh.id}` ? 'Connecting…' : 'Connect'}</span>
-								</Button>
-							{/if}
-							<Button variant="ghost" size="sm" onclick={() => openInSettings(ssh.id)}>
-								Configure
-							</Button>
-						</div>
 					</div>
 				{/each}
 			</div>

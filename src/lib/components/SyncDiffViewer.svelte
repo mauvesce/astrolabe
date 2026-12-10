@@ -140,6 +140,7 @@
 
   function targetDisplayName(t: SyncTarget): string {
     if (t.label.trim()) return t.label.trim();
+    if (t.type === "local") return t.workingDir || "Local folder";
     const conn = sshConnections.find((c) => c.id === t.connectionId);
     return conn ? conn.name : t.workingDir;
   }

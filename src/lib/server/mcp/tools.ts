@@ -1020,13 +1020,15 @@ export async function callToolForEntrypoint(
 				}
 				const targets = workspaces.flatMap((w) =>
 					w.targets.map((t) => {
-						const ssh = sshById.get(t.connectionId);
+						const isLocal = t.type === 'local';
+						const ssh = isLocal ? undefined : sshById.get(t.connectionId);
 						return {
 							syncWorkspaceId: w.id,
 							syncWorkspaceName: w.name,
 							id: t.id,
+							type: isLocal ? 'local' : 'ssh',
 							label: t.label,
-							connectionId: t.connectionId,
+							connectionId: isLocal ? '' : t.connectionId,
 							serverName: ssh?.name,
 							host: ssh?.host,
 							port: ssh?.port,

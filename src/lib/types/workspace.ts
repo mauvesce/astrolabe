@@ -180,9 +180,13 @@ export interface WorkspaceSettings {
 	defaultApi: string;
 }
 
+export type SyncTargetType = 'ssh' | 'local';
+
 export interface SyncTarget {
 	id: string;
 	label: string;
+	/** Target transport type; omitted defaults to 'ssh' for backwards compatibility. */
+	type?: SyncTargetType;
 	connectionId: string;
 	workingDir: string;
 	enabled: boolean;

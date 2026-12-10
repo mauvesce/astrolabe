@@ -898,18 +898,24 @@ export class WorkspaceStore {
 		void this.refreshActiveConnections();
 	}
 
-	async refreshActiveConnections(): Promise<void> {
+	async refreshActiveConnections(options?: { throwOnError?: boolean }): Promise<void> {
 		try {
 			const res = await fetch('/api/connections');
-			if (!res.ok) return;
+			if (!res.ok) {
+				if (options?.throwOnError) {
+					const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+					throw new Error(data.error || data.message || 'Failed to refresh connections.');
+				}
+				return;
+			}
 			const data = (await res.json()) as {
 				sessions?: ActiveSshSessionInfo[];
 				dbSessions?: ActiveDbSessionInfo[];
 			};
 			this.activeConnections = data.sessions ?? [];
 			this.activeDbConnections = data.dbSessions ?? [];
-		} catch {
-			// ignore transient network errors
+		} catch (err) {
+			if (options?.throwOnError) throw err;
 		}
 	}
 
@@ -919,8 +925,9 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'test', id })
 		});
-		const data = (await res.json()) as {
+		const data = (await res.json().catch(() => ({}))) as {
 			ok?: boolean;
+			error?: string;
 			message?: string;
 			latencyMs?: number;
 			sessions?: ActiveSshSessionInfo[];
@@ -937,7 +944,7 @@ export class WorkspaceStore {
 		}
 		return {
 			ok: Boolean(data.ok),
-			message: data.message || (data.ok ? 'Connected' : 'Connection failed'),
+			message: data.message || data.error || (data.ok ? 'Connected' : 'Connection failed'),
 			latencyMs: data.latencyMs
 		};
 	}
@@ -951,8 +958,9 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'connect-db', id, database })
 		});
-		const data = (await res.json()) as {
+		const data = (await res.json().catch(() => ({}))) as {
 			ok?: boolean;
+			error?: string;
 			message?: string;
 			latencyMs?: number;
 			sessions?: ActiveSshSessionInfo[];
@@ -963,7 +971,7 @@ export class WorkspaceStore {
 		else await this.refreshActiveConnections();
 		return {
 			ok: Boolean(data.ok),
-			message: data.message || (data.ok ? 'Connected' : 'Connection failed'),
+			message: data.message || data.error || (data.ok ? 'Connected' : 'Connection failed'),
 			latencyMs: data.latencyMs
 		};
 	}
@@ -977,8 +985,9 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'reconnect-db', id, database })
 		});
-		const data = (await res.json()) as {
+		const data = (await res.json().catch(() => ({}))) as {
 			ok?: boolean;
+			error?: string;
 			message?: string;
 			latencyMs?: number;
 			sessions?: ActiveSshSessionInfo[];
@@ -989,7 +998,7 @@ export class WorkspaceStore {
 		else await this.refreshActiveConnections();
 		return {
 			ok: Boolean(data.ok),
-			message: data.message || (data.ok ? 'Reconnected' : 'Reconnection failed'),
+			message: data.message || data.error || (data.ok ? 'Reconnected' : 'Reconnection failed'),
 			latencyMs: data.latencyMs
 		};
 	}
@@ -1000,14 +1009,17 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'kill-db', id, database })
 		});
-		if (res.ok) {
-			const data = (await res.json()) as {
-				sessions?: ActiveSshSessionInfo[];
-				dbSessions?: ActiveDbSessionInfo[];
-			};
-			if (data.sessions) this.activeConnections = data.sessions;
-			this.activeDbConnections = data.dbSessions ?? [];
+		const data = (await res.json().catch(() => ({}))) as {
+			error?: string;
+			message?: string;
+			sessions?: ActiveSshSessionInfo[];
+			dbSessions?: ActiveDbSessionInfo[];
+		};
+		if (!res.ok) {
+			throw new Error(data.error || data.message || 'Failed to disconnect database session.');
 		}
+		if (data.sessions) this.activeConnections = data.sessions;
+		this.activeDbConnections = data.dbSessions ?? [];
 	}
 
 	async killActiveConnection(id: string): Promise<void> {
@@ -1016,14 +1028,17 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'kill', id })
 		});
-		if (res.ok) {
-			const data = (await res.json()) as {
-				sessions?: ActiveSshSessionInfo[];
-				dbSessions?: ActiveDbSessionInfo[];
-			};
-			this.activeConnections = data.sessions ?? [];
-			if (data.dbSessions) this.activeDbConnections = data.dbSessions;
+		const data = (await res.json().catch(() => ({}))) as {
+			error?: string;
+			message?: string;
+			sessions?: ActiveSshSessionInfo[];
+			dbSessions?: ActiveDbSessionInfo[];
+		};
+		if (!res.ok) {
+			throw new Error(data.error || data.message || 'Failed to disconnect SSH session.');
 		}
+		this.activeConnections = data.sessions ?? [];
+		if (data.dbSessions) this.activeDbConnections = data.dbSessions;
 	}
 
 	async killActiveTunnel(id: string, targetHost: string, targetPort: number): Promise<void> {
@@ -1032,14 +1047,17 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'kill-tunnel', id, targetHost, targetPort })
 		});
-		if (res.ok) {
-			const data = (await res.json()) as {
-				sessions?: ActiveSshSessionInfo[];
-				dbSessions?: ActiveDbSessionInfo[];
-			};
-			this.activeConnections = data.sessions ?? [];
-			if (data.dbSessions) this.activeDbConnections = data.dbSessions;
+		const data = (await res.json().catch(() => ({}))) as {
+			error?: string;
+			message?: string;
+			sessions?: ActiveSshSessionInfo[];
+			dbSessions?: ActiveDbSessionInfo[];
+		};
+		if (!res.ok) {
+			throw new Error(data.error || data.message || 'Failed to close tunnel.');
 		}
+		this.activeConnections = data.sessions ?? [];
+		if (data.dbSessions) this.activeDbConnections = data.dbSessions;
 	}
 
 	async killAllActiveConnections(): Promise<void> {
@@ -1048,14 +1066,17 @@ export class WorkspaceStore {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ action: 'kill-all' })
 		});
-		if (res.ok) {
-			const data = (await res.json()) as {
-				sessions?: ActiveSshSessionInfo[];
-				dbSessions?: ActiveDbSessionInfo[];
-			};
-			this.activeConnections = data.sessions ?? [];
-			this.activeDbConnections = data.dbSessions ?? [];
+		const data = (await res.json().catch(() => ({}))) as {
+			error?: string;
+			message?: string;
+			sessions?: ActiveSshSessionInfo[];
+			dbSessions?: ActiveDbSessionInfo[];
+		};
+		if (!res.ok) {
+			throw new Error(data.error || data.message || 'Failed to disconnect all sessions.');
 		}
+		this.activeConnections = data.sessions ?? [];
+		this.activeDbConnections = data.dbSessions ?? [];
 	}
 
 	async persistQuery(query: QueryDefinition): Promise<void> {
@@ -1490,7 +1511,12 @@ export class WorkspaceStore {
 
 	async refreshSyncCompare(jumpPath?: string): Promise<void> {
 		const sw = this.activeSyncWorkspace;
-		if (!sw || sw.targets.length === 0 || !sw.targets.some((t) => Boolean(t.connectionId))) {
+		const hasConfiguredTarget = Boolean(
+			sw?.targets.some((t) =>
+				t.type === 'local' ? Boolean(t.workingDir.trim()) : Boolean(t.connectionId)
+			)
+		);
+		if (!sw || sw.targets.length === 0 || !hasConfiguredTarget) {
 			this.syncCompare = null;
 			this.syncError = '';
 			return;

@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { FileEntryWithStats, SFTPWrapper, Stats } from 'ssh2';
 import { sshTunnelProvider } from '$lib/server/tunnel/ssh';
@@ -176,15 +178,210 @@ function formatPreviewBuffer(buf: Buffer): string {
 	return buf.toString('utf-8');
 }
 
+function resolveLocalWorkingDir(rawDir: string): string {
+	const trimmed = rawDir.trim();
+	if (trimmed === '~') return os.homedir();
+	if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+		return path.resolve(os.homedir(), trimmed.slice(2));
+	}
+	return path.resolve(trimmed);
+}
+
+interface TargetFsStat {
+	isDirectory(): boolean;
+	isFile(): boolean;
+	size: number;
+	mtimeSec: number;
+}
+
+interface TargetFsDirEntry {
+	filename: string;
+	isDirectory: boolean;
+	isFile: boolean;
+	isSymbolicLink: boolean;
+	size: number;
+	mtimeSec: number;
+}
+
+interface TargetFs {
+	cacheKey: string;
+	displayHost: string;
+	resolveWorkingDir(rawDir: string): Promise<string>;
+	join(baseDir: string, relPath: string): string;
+	dirname(absPath: string): string;
+	normalize(absPath: string): string;
+	stat(absPath: string): Promise<TargetFsStat | null>;
+	readdir(absPath: string): Promise<TargetFsDirEntry[]>;
+	readFile(absPath: string): Promise<Buffer>;
+	writeFile(absPath: string, data: Buffer): Promise<void>;
+	unlink(absPath: string): Promise<void>;
+	mkdir(absPath: string): Promise<void>;
+}
+
+const localTargetFs: TargetFs = {
+	cacheKey: '__local__',
+	displayHost: 'local filesystem',
+	async resolveWorkingDir(rawDir: string): Promise<string> {
+		return resolveLocalWorkingDir(rawDir);
+	},
+	join(baseDir: string, relPath: string): string {
+		if (!relPath) return baseDir;
+		return path.join(baseDir, ...relPath.split('/'));
+	},
+	dirname(absPath: string): string {
+		return path.dirname(absPath);
+	},
+	normalize(absPath: string): string {
+		return path.normalize(absPath);
+	},
+	async stat(absPath: string): Promise<TargetFsStat | null> {
+		try {
+			const st = await fs.stat(absPath);
+			return {
+				isDirectory: () => st.isDirectory(),
+				isFile: () => st.isFile(),
+				size: st.size,
+				mtimeSec: Math.floor(st.mtimeMs / 1000)
+			};
+		} catch (err) {
+			if (isSftpNotFound(err)) return null;
+			throw err;
+		}
+	},
+	async readdir(absPath: string): Promise<TargetFsDirEntry[]> {
+		const entries = await fs.readdir(absPath, { withFileTypes: true });
+		const out: TargetFsDirEntry[] = [];
+		for (const item of entries) {
+			const full = path.join(absPath, item.name);
+			let isDir = item.isDirectory();
+			let isFile = item.isFile();
+			const isSym = item.isSymbolicLink();
+			let size = 0;
+			let mtimeSec = 0;
+			try {
+				const st = await fs.stat(full);
+				isDir = st.isDirectory();
+				isFile = st.isFile();
+				size = st.size;
+				mtimeSec = Math.floor(st.mtimeMs / 1000);
+			} catch {
+				// Broken symlink or unreadable entry — keep dirent flags
+			}
+			out.push({
+				filename: item.name,
+				isDirectory: isDir,
+				isFile,
+				isSymbolicLink: isSym,
+				size,
+				mtimeSec
+			});
+		}
+		return out;
+	},
+	async readFile(absPath: string): Promise<Buffer> {
+		return fs.readFile(absPath);
+	},
+	async writeFile(absPath: string, data: Buffer): Promise<void> {
+		await fs.writeFile(absPath, data);
+	},
+	async unlink(absPath: string): Promise<void> {
+		try {
+			await fs.unlink(absPath);
+		} catch (err) {
+			if (!isSftpNotFound(err)) throw err;
+		}
+	},
+	async mkdir(absPath: string): Promise<void> {
+		await fs.mkdir(absPath);
+	}
+};
+
+function createSftpTargetFs(sftp: SFTPWrapper, ssh: SshConnection): TargetFs {
+	return {
+		cacheKey: ssh.id,
+		displayHost: ssh.name || ssh.host || ssh.id,
+		resolveWorkingDir(rawDir: string): Promise<string> {
+			return resolveWorkingDir(sftp, rawDir);
+		},
+		join(baseDir: string, relPath: string): string {
+			return joinRemote(baseDir, relPath);
+		},
+		dirname(absPath: string): string {
+			return path.posix.dirname(absPath);
+		},
+		normalize(absPath: string): string {
+			return path.posix.normalize(absPath);
+		},
+		async stat(absPath: string): Promise<TargetFsStat | null> {
+			const st = await sftpStat(sftp, absPath);
+			if (!st) return null;
+			return {
+				isDirectory: () => st.isDirectory(),
+				isFile: () => st.isFile(),
+				size: st.size ?? 0,
+				mtimeSec: st.mtime ?? 0
+			};
+		},
+		async readdir(absPath: string): Promise<TargetFsDirEntry[]> {
+			const list = await sftpReaddir(sftp, absPath);
+			return list.map((item) => ({
+				filename: item.filename,
+				isDirectory: item.attrs.isDirectory(),
+				isFile: item.attrs.isFile(),
+				isSymbolicLink: item.attrs.isSymbolicLink(),
+				size: item.attrs.size ?? 0,
+				mtimeSec: item.attrs.mtime ?? 0
+			}));
+		},
+		readFile(absPath: string): Promise<Buffer> {
+			return sftpReadFile(sftp, absPath);
+		},
+		writeFile(absPath: string, data: Buffer): Promise<void> {
+			return sftpWriteFile(sftp, absPath, data);
+		},
+		unlink(absPath: string): Promise<void> {
+			return sftpUnlink(sftp, absPath);
+		},
+		mkdir(absPath: string): Promise<void> {
+			return sftpMkdir(sftp, absPath);
+		}
+	};
+}
+
+type ResolvedTargetEndpoint = { kind: 'local' } | { kind: 'ssh'; ssh: SshConnection };
+
+async function withTargetFs<T>(
+	endpoint: ResolvedTargetEndpoint,
+	fn: (tfs: TargetFs) => Promise<T>,
+	timeoutMs: number,
+	sshConnections: SshConnection[]
+): Promise<T> {
+	if (endpoint.kind === 'local') {
+		return fn(localTargetFs);
+	}
+	return sshTunnelProvider.withSftp(
+		endpoint.ssh,
+		(sftp) => fn(createSftpTargetFs(sftp, endpoint.ssh)),
+		timeoutMs,
+		sshConnections
+	);
+}
+
 function targetDisplayLabel(target: SyncTarget): string {
 	return target.label || target.workingDir;
 }
 
-function validateTargetSsh(
+function validateTarget(
 	target: SyncTarget,
 	sshMap: Map<string, SshConnection>
-): { ssh?: SshConnection; error?: string } {
+): { endpoint?: ResolvedTargetEndpoint; error?: string } {
 	const label = targetDisplayLabel(target);
+	if (target.type === 'local') {
+		if (!target.workingDir?.trim()) {
+			return { error: `Target "${label}" has no local folder configured.` };
+		}
+		return { endpoint: { kind: 'local' } };
+	}
 	if (!target.connectionId) {
 		return { error: `Target "${label}" has no SSH connection selected.` };
 	}
@@ -198,7 +395,7 @@ function validateTargetSsh(
 	if (!target.workingDir?.trim()) {
 		return { error: `Target "${label}" has no working directory configured.` };
 	}
-	return { ssh };
+	return { endpoint: { kind: 'ssh', ssh } };
 }
 
 async function mapConcurrent<T, R>(
@@ -260,8 +457,8 @@ class SftpSyncDriver implements SyncDriver {
 		const normJump = hasJump ? normalizeRelPath(jumpPath) : '';
 
 		const sshMap = new Map(sshConnections.map((c) => [c.id, c]));
-		const masterCheck = validateTargetSsh(masterTarget, sshMap);
-		if (!masterCheck.ssh) {
+		const masterCheck = validateTarget(masterTarget, sshMap);
+		if (!masterCheck.endpoint) {
 			return {
 				relativePath: normDir,
 				resolvedDir: normDir,
@@ -276,130 +473,130 @@ class SftpSyncDriver implements SyncDriver {
 		}
 
 		try {
-			// Single pooled SSH/SFTP call to list Master's currentDir & optionally read Master's selected file
-			const masterResult = await sshTunnelProvider.withSftp(
-				masterCheck.ssh,
-				async (sftp) => {
-				const baseDir = await resolveWorkingDir(sftp, masterTarget.workingDir);
-				let effectiveDir = normDir;
-				let effectiveSelected = normSelected;
+			// Single call (pooled SFTP or local fs) to list Master's currentDir & optionally read Master's selected file
+			const masterResult = await withTargetFs(
+				masterCheck.endpoint,
+				async (tfs) => {
+					const baseDir = await tfs.resolveWorkingDir(masterTarget.workingDir);
+					let effectiveDir = normDir;
+					let effectiveSelected = normSelected;
 
-				if (hasJump) {
-					if (!normJump) {
-						effectiveDir = '';
-						effectiveSelected = '';
-					} else {
-						const jumpAbs = joinRemote(baseDir, normJump);
-						const jumpStat = await sftpStat(sftp, jumpAbs);
-						if (!jumpStat) {
-							throw new Error(
-								`Path "${jumpAbs}" does not exist on ${masterCheck.ssh!.name}.`
-							);
-						}
-						if (jumpStat.isDirectory()) {
-							effectiveDir = normJump;
-							effectiveSelected = normJump;
-						} else if (jumpStat.isFile()) {
-							const parentDir = path.posix.dirname(normJump);
-							effectiveDir = parentDir === '.' ? '' : parentDir;
-							effectiveSelected = normJump;
+					if (hasJump) {
+						if (!normJump) {
+							effectiveDir = '';
+							effectiveSelected = '';
 						} else {
-							throw new Error(`Path "${jumpAbs}" is not a file or directory.`);
-						}
-					}
-				}
-
-				const listAbsDir = joinRemote(baseDir, effectiveDir);
-				const dirStat = await sftpStat(sftp, listAbsDir);
-				if (!dirStat) {
-					throw new Error(
-						`Master directory "${listAbsDir}" does not exist on ${masterCheck.ssh!.name}.`
-					);
-				}
-				if (!dirStat.isDirectory()) {
-					throw new Error(`Master path "${listAbsDir}" is not a directory.`);
-				}
-
-				const rawList = await sftpReaddir(sftp, listAbsDir);
-				const masterEntries: SyncFsEntry[] = [];
-
-				for (const item of rawList) {
-					if (item.filename === '.' || item.filename === '..') continue;
-					const relPath = effectiveDir ? `${effectiveDir}/${item.filename}` : item.filename;
-					let isDir = item.attrs.isDirectory();
-					let size = item.attrs.size ?? 0;
-					let mtimeSec = item.attrs.mtime ?? 0;
-
-					if (item.attrs.isSymbolicLink()) {
-						const followed = await sftpStat(sftp, joinRemote(listAbsDir, item.filename));
-						if (followed) {
-							isDir = followed.isDirectory();
-							size = followed.size ?? size;
-							mtimeSec = followed.mtime ?? mtimeSec;
+							const jumpAbs = tfs.join(baseDir, normJump);
+							const jumpStat = await tfs.stat(jumpAbs);
+							if (!jumpStat) {
+								throw new Error(
+									`Path "${jumpAbs}" does not exist on ${tfs.displayHost}.`
+								);
+							}
+							if (jumpStat.isDirectory()) {
+								effectiveDir = normJump;
+								effectiveSelected = normJump;
+							} else if (jumpStat.isFile()) {
+								const parentDir = path.posix.dirname(normJump);
+								effectiveDir = parentDir === '.' ? '' : parentDir;
+								effectiveSelected = normJump;
+							} else {
+								throw new Error(`Path "${jumpAbs}" is not a file or directory.`);
+							}
 						}
 					}
 
-					masterEntries.push({
-						path: relPath,
-						name: item.filename,
-						type: isDir ? 'directory' : 'file',
-						size: isDir ? 0 : size,
-						modifiedAt: mtimeSec ? new Date(mtimeSec * 1000).toISOString() : ''
+					const listAbsDir = tfs.join(baseDir, effectiveDir);
+					const dirStat = await tfs.stat(listAbsDir);
+					if (!dirStat) {
+						throw new Error(
+							`Master directory "${listAbsDir}" does not exist on ${tfs.displayHost}.`
+						);
+					}
+					if (!dirStat.isDirectory()) {
+						throw new Error(`Master path "${listAbsDir}" is not a directory.`);
+					}
+
+					const rawList = await tfs.readdir(listAbsDir);
+					const masterEntries: SyncFsEntry[] = [];
+
+					for (const item of rawList) {
+						if (item.filename === '.' || item.filename === '..') continue;
+						const relPath = effectiveDir ? `${effectiveDir}/${item.filename}` : item.filename;
+						let isDir = item.isDirectory;
+						let size = item.size;
+						let mtimeSec = item.mtimeSec;
+
+						if (item.isSymbolicLink && masterCheck.endpoint!.kind === 'ssh') {
+							const followed = await tfs.stat(tfs.join(listAbsDir, item.filename));
+							if (followed) {
+								isDir = followed.isDirectory();
+								size = followed.size;
+								mtimeSec = followed.mtimeSec;
+							}
+						}
+
+						masterEntries.push({
+							path: relPath,
+							name: item.filename,
+							type: isDir ? 'directory' : 'file',
+							size: isDir ? 0 : size,
+							modifiedAt: mtimeSec ? new Date(mtimeSec * 1000).toISOString() : ''
+						});
+					}
+
+					masterEntries.sort((a, b) => {
+						if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
+						return a.name.localeCompare(b.name);
 					});
-				}
 
-				masterEntries.sort((a, b) => {
-					if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
-					return a.name.localeCompare(b.name);
-				});
+					// Only check selectedPath if it points to a file
+					let isFile = false;
+					let masterFileBuf: Buffer | null = null;
+					let masterFileTooLarge = false;
+					let masterFileSize = 0;
 
-				// Only check selectedPath if it points to a file
-				let isFile = false;
-				let masterFileBuf: Buffer | null = null;
-				let masterFileTooLarge = false;
-				let masterFileSize = 0;
-
-				if (effectiveSelected && effectiveSelected !== effectiveDir) {
-					const matchedEntry = masterEntries.find((e) => e.path === effectiveSelected);
-					if (matchedEntry) {
-						isFile = matchedEntry.type === 'file';
-						masterFileSize = matchedEntry.size;
-					} else {
-						const selStat = await sftpStat(sftp, joinRemote(baseDir, effectiveSelected));
-						if (selStat && selStat.isFile()) {
-							isFile = true;
-							masterFileSize = selStat.size ?? 0;
+					if (effectiveSelected && effectiveSelected !== effectiveDir) {
+						const matchedEntry = masterEntries.find((e) => e.path === effectiveSelected);
+						if (matchedEntry) {
+							isFile = matchedEntry.type === 'file';
+							masterFileSize = matchedEntry.size;
+						} else {
+							const selStat = await tfs.stat(tfs.join(baseDir, effectiveSelected));
+							if (selStat && selStat.isFile()) {
+								isFile = true;
+								masterFileSize = selStat.size;
+							}
 						}
 					}
-				}
 
-				if (isFile) {
-					const selAbs = joinRemote(baseDir, effectiveSelected);
-					if (masterFileSize > MAX_COMPARE_BYTES) {
-						masterFileTooLarge = true;
-					} else {
-						const buf = await sftpReadFile(sftp, selAbs);
-						masterFileSize = buf.length;
-						if (buf.length > MAX_COMPARE_BYTES) {
+					if (isFile) {
+						const selAbs = tfs.join(baseDir, effectiveSelected);
+						if (masterFileSize > MAX_COMPARE_BYTES) {
 							masterFileTooLarge = true;
 						} else {
-							masterFileBuf = buf;
+							const buf = await tfs.readFile(selAbs);
+							masterFileSize = buf.length;
+							if (buf.length > MAX_COMPARE_BYTES) {
+								masterFileTooLarge = true;
+							} else {
+								masterFileBuf = buf;
+							}
 						}
 					}
-				}
 
-				return {
-					resolvedDir: effectiveDir,
-					resolvedSelected: effectiveSelected,
-					masterEntries,
-					isFile,
-					masterFileBuf,
-					masterFileTooLarge,
-					masterFileSize
-				};
-			},
-			12000,
-			sshConnections
+					return {
+						resolvedDir: effectiveDir,
+						resolvedSelected: effectiveSelected,
+						masterEntries,
+						isFile,
+						masterFileBuf,
+						masterFileTooLarge,
+						masterFileSize
+					};
+				},
+				12000,
+				sshConnections
 			);
 
 			normDir = masterResult.resolvedDir;
@@ -442,8 +639,8 @@ class SftpSyncDriver implements SyncDriver {
 					}
 
 					const isActiveCompare = target.id === resolvedCompareTarget.id;
-					const targetCheck = validateTargetSsh(target, sshMap);
-					if (!targetCheck.ssh) {
+					const targetCheck = validateTarget(target, sshMap);
+					if (!targetCheck.endpoint) {
 						if (isActiveCompare) {
 							compareTargetExists = false;
 						}
@@ -455,79 +652,79 @@ class SftpSyncDriver implements SyncDriver {
 					}
 
 					try {
-						return await sshTunnelProvider.withSftp(
-							targetCheck.ssh,
-							async (sftp) => {
-							const baseDir = await resolveWorkingDir(sftp, target.workingDir);
-							const absFile = joinRemote(baseDir, effectivePath);
-							const st = await sftpStat(sftp, absFile);
-							if (!st) {
-								if (isActiveCompare) {
-									compareTargetExists = false;
+						return await withTargetFs(
+							targetCheck.endpoint,
+							async (tfs) => {
+								const baseDir = await tfs.resolveWorkingDir(target.workingDir);
+								const absFile = tfs.join(baseDir, effectivePath);
+								const st = await tfs.stat(absFile);
+								if (!st) {
+									if (isActiveCompare) {
+										compareTargetExists = false;
+									}
+									return {
+										targetId: target.id,
+										exists: false,
+										status: 'missing'
+									};
 								}
-								return {
-									targetId: target.id,
-									exists: false,
-									status: 'missing'
-								};
-							}
 
-							if (st.isDirectory()) {
-								if (isActiveCompare) {
-									compareTargetExists = true;
-									compareTargetType = 'directory';
+								if (st.isDirectory()) {
+									if (isActiveCompare) {
+										compareTargetExists = true;
+										compareTargetType = 'directory';
+									}
+									return {
+										targetId: target.id,
+										exists: true,
+										status: 'different'
+									};
 								}
-								return {
-									targetId: target.id,
-									exists: true,
-									status: 'different'
-								};
-							}
 
-							const targetSize = st.size ?? 0;
+								const targetSize = st.size;
 
-							// Fast path for non-active targets: size mismatch proves difference without downloading bytes
-							if (!isActiveCompare && targetSize !== masterResult.masterFileSize) {
-								return {
-									targetId: target.id,
-									exists: true,
-									status: 'different'
-								};
-							}
+								// Fast path for non-active targets: size mismatch proves difference without downloading bytes
+								if (!isActiveCompare && targetSize !== masterResult.masterFileSize) {
+									return {
+										targetId: target.id,
+										exists: true,
+										status: 'different'
+									};
+								}
 
-							if (targetSize > MAX_COMPARE_BYTES || masterResult.masterFileTooLarge) {
-								const sameSize = targetSize === masterResult.masterFileSize;
+								if (targetSize > MAX_COMPARE_BYTES || masterResult.masterFileTooLarge) {
+									const sameSize = targetSize === masterResult.masterFileSize;
+									if (isActiveCompare) {
+										compareTargetExists = true;
+										compareTargetType = 'file';
+										compareTargetFileContent = `[File exceeds 2 MB preview limit (${targetSize} bytes)]`;
+									}
+									return {
+										targetId: target.id,
+										exists: true,
+										status: sameSize ? 'identical' : 'different'
+									};
+								}
+
+								const targetBuf = await tfs.readFile(absFile);
+								const same =
+									masterResult.masterFileBuf !== null &&
+									masterResult.masterFileBuf.equals(targetBuf);
+
 								if (isActiveCompare) {
 									compareTargetExists = true;
 									compareTargetType = 'file';
-									compareTargetFileContent = `[File exceeds 2 MB preview limit (${targetSize} bytes)]`;
+									compareTargetFileContent = formatPreviewBuffer(targetBuf);
 								}
+
 								return {
 									targetId: target.id,
 									exists: true,
-									status: sameSize ? 'identical' : 'different'
+									status: same ? 'identical' : 'different'
 								};
-							}
-
-							const targetBuf = await sftpReadFile(sftp, absFile);
-							const same =
-								masterResult.masterFileBuf !== null &&
-								masterResult.masterFileBuf.equals(targetBuf);
-
-							if (isActiveCompare) {
-								compareTargetExists = true;
-								compareTargetType = 'file';
-								compareTargetFileContent = formatPreviewBuffer(targetBuf);
-							}
-
-							return {
-								targetId: target.id,
-								exists: true,
-								status: same ? 'identical' : 'different'
-							};
-						},
-						12000,
-						sshConnections
+							},
+							12000,
+							sshConnections
 						);
 					} catch {
 						if (isActiveCompare) {
@@ -614,9 +811,9 @@ class SftpSyncDriver implements SyncDriver {
 
 		const primaryNorm = normList[0] ?? '';
 		const sshMap = new Map(sshConnections.map((c) => [c.id, c]));
-		const masterCheck = validateTargetSsh(masterTarget, sshMap);
-		if (!masterCheck.ssh) {
-			throw new Error(masterCheck.error || 'Master target SSH connection is not configured.');
+		const masterCheck = validateTarget(masterTarget, sshMap);
+		if (!masterCheck.endpoint) {
+			throw new Error(masterCheck.error || 'Master target is not configured.');
 		}
 
 		const customRel = customMaster ? normalizeRelPath(customMaster.relativePath) : '';
@@ -632,87 +829,87 @@ class SftpSyncDriver implements SyncDriver {
 			selectedPaths: normList
 		});
 
-		// Step 1: Walk only the selected paths on Master via pooled SSH+SFTP
-		const collected = await sshTunnelProvider.withSftp(
-			masterCheck.ssh,
-			async (masterSftp) => {
-			const masterBase = await resolveWorkingDir(masterSftp, masterTarget.workingDir);
-			const files: { relPath: string; size: number }[] = [];
-			const dirs: string[] = [];
-			const seenFiles = new Set<string>();
-			const seenDirs = new Set<string>();
-			let primaryType: 'file' | 'directory' = 'directory';
+		// Step 1: Walk only the selected paths on Master (pooled SFTP or local fs)
+		const collected = await withTargetFs(
+			masterCheck.endpoint,
+			async (masterFs) => {
+				const masterBase = await masterFs.resolveWorkingDir(masterTarget.workingDir);
+				const files: { relPath: string; size: number }[] = [];
+				const dirs: string[] = [];
+				const seenFiles = new Set<string>();
+				const seenDirs = new Set<string>();
+				let primaryType: 'file' | 'directory' = 'directory';
 
-			const walkSubtree = async (relDir: string): Promise<void> => {
-				if (relDir && !seenDirs.has(relDir)) {
-					seenDirs.add(relDir);
-					dirs.push(relDir);
-				}
-				const absDir = joinRemote(masterBase, relDir);
-				const entries = await sftpReaddir(masterSftp, absDir);
-				for (const item of entries) {
-					if (item.filename === '.' || item.filename === '..') continue;
-					const childRel = relDir ? `${relDir}/${item.filename}` : item.filename;
-					let isDir = item.attrs.isDirectory();
-					let isFile = item.attrs.isFile();
-					let size = item.attrs.size ?? 0;
-
-					if (item.attrs.isSymbolicLink()) {
-						const st = await sftpStat(masterSftp, joinRemote(absDir, item.filename));
-						if (!st) continue;
-						isDir = st.isDirectory();
-						isFile = st.isFile();
-						size = st.size ?? size;
+				const walkSubtree = async (relDir: string): Promise<void> => {
+					if (relDir && !seenDirs.has(relDir)) {
+						seenDirs.add(relDir);
+						dirs.push(relDir);
 					}
+					const absDir = masterFs.join(masterBase, relDir);
+					const entries = await masterFs.readdir(absDir);
+					for (const item of entries) {
+						if (item.filename === '.' || item.filename === '..') continue;
+						const childRel = relDir ? `${relDir}/${item.filename}` : item.filename;
+						let isDir = item.isDirectory;
+						let isFile = item.isFile;
+						let size = item.size;
 
-					if (isDir) {
-						await walkSubtree(childRel);
-					} else if (isFile && !seenFiles.has(childRel)) {
-						seenFiles.add(childRel);
-						files.push({ relPath: childRel, size });
+						if (item.isSymbolicLink && masterCheck.endpoint!.kind === 'ssh') {
+							const st = await masterFs.stat(masterFs.join(absDir, item.filename));
+							if (!st) continue;
+							isDir = st.isDirectory();
+							isFile = st.isFile();
+							size = st.size;
+						}
+
+						if (isDir) {
+							await walkSubtree(childRel);
+						} else if (isFile && !seenFiles.has(childRel)) {
+							seenFiles.add(childRel);
+							files.push({ relPath: childRel, size });
+						}
 					}
-				}
-			};
+				};
 
-			for (const rootRel of prunedRoots) {
-				const absRoot = joinRemote(masterBase, rootRel);
-				const st = await sftpStat(masterSftp, absRoot);
-				if (!st) {
-					if (customRel && customBuffer && rootRel === customRel) {
+				for (const rootRel of prunedRoots) {
+					const absRoot = masterFs.join(masterBase, rootRel);
+					const st = await masterFs.stat(absRoot);
+					if (!st) {
+						if (customRel && customBuffer && rootRel === customRel) {
+							if (normList.length === 1) {
+								primaryType = 'file';
+							}
+							if (!seenFiles.has(rootRel)) {
+								seenFiles.add(rootRel);
+								files.push({ relPath: rootRel, size: customBuffer.length });
+							}
+							continue;
+						}
+						throw new Error(`Master path "${absRoot}" no longer exists.`);
+					}
+					if (st.isFile()) {
 						if (normList.length === 1) {
 							primaryType = 'file';
 						}
 						if (!seenFiles.has(rootRel)) {
 							seenFiles.add(rootRel);
-							files.push({ relPath: rootRel, size: customBuffer.length });
+							files.push({
+								relPath: rootRel,
+								size: customRel === rootRel && customBuffer ? customBuffer.length : st.size
+							});
 						}
-						continue;
+					} else if (st.isDirectory()) {
+						await walkSubtree(rootRel);
 					}
-					throw new Error(`Master path "${absRoot}" no longer exists.`);
 				}
-				if (st.isFile()) {
-					if (normList.length === 1) {
-						primaryType = 'file';
-					}
-					if (!seenFiles.has(rootRel)) {
-						seenFiles.add(rootRel);
-						files.push({
-							relPath: rootRel,
-							size: customRel === rootRel && customBuffer ? customBuffer.length : (st.size ?? 0)
-						});
-					}
-				} else if (st.isDirectory()) {
-					await walkSubtree(rootRel);
-				}
-			}
 
-			files.sort((a, b) => a.relPath.localeCompare(b.relPath));
-			dirs.sort((a, b) => a.length - b.length || a.localeCompare(b));
+				files.sort((a, b) => a.relPath.localeCompare(b.relPath));
+				dirs.sort((a, b) => a.length - b.length || a.localeCompare(b));
 
-			return { masterBase, files, dirs, primaryType };
-		},
-		12000,
-		sshConnections
+				return { masterBase, files, dirs, primaryType };
+			},
+			12000,
+			sshConnections
 		);
 
 		onEvent?.({
@@ -725,7 +922,7 @@ class SftpSyncDriver implements SyncDriver {
 		interface ActiveTargetRun {
 			target: SyncTarget;
 			label: string;
-			ssh: SshConnection;
+			endpoint: ResolvedTargetEndpoint;
 			baseDir: string;
 			startedAt: number;
 			filesWritten: number;
@@ -737,29 +934,28 @@ class SftpSyncDriver implements SyncDriver {
 		const targetResults = new Map<string, SyncPushTargetResult>();
 		const activeRuns: ActiveTargetRun[] = [];
 
-		// Shared per-connectionId caches so targets on the same server reuse SFTP + mkdir state
+		// Shared per-cacheKey caches so targets on the same server/local fs reuse mkdir state
 		const ensuredDirsByConn = new Map<string, Set<string>>();
 		const mkdirInFlightByConn = new Map<string, Map<string, Promise<boolean>>>();
 
-		const ensureRemoteDir = async (
-			sftp: SFTPWrapper,
-			connectionId: string,
+		const ensureTargetDir = async (
+			tfs: TargetFs,
 			absDir: string
 		): Promise<number> => {
-			const cleanAbs = path.posix.normalize(absDir);
+			const cleanAbs = tfs.normalize(absDir);
 			if (!cleanAbs || cleanAbs === '.' || cleanAbs === '/') return 0;
 
-			let ensured = ensuredDirsByConn.get(connectionId);
+			let ensured = ensuredDirsByConn.get(tfs.cacheKey);
 			if (!ensured) {
 				ensured = new Set<string>();
-				ensuredDirsByConn.set(connectionId, ensured);
+				ensuredDirsByConn.set(tfs.cacheKey, ensured);
 			}
 			if (ensured.has(cleanAbs)) return 0;
 
-			let inFlightMap = mkdirInFlightByConn.get(connectionId);
+			let inFlightMap = mkdirInFlightByConn.get(tfs.cacheKey);
 			if (!inFlightMap) {
 				inFlightMap = new Map<string, Promise<boolean>>();
-				mkdirInFlightByConn.set(connectionId, inFlightMap);
+				mkdirInFlightByConn.set(tfs.cacheKey, inFlightMap);
 			}
 
 			// Walk up until we find an already-existing or cached ancestor
@@ -767,22 +963,22 @@ class SftpSyncDriver implements SyncDriver {
 			let cursor = cleanAbs;
 			while (cursor && cursor !== '/' && cursor !== '.') {
 				if (ensured.has(cursor)) break;
-				const st = await sftpStat(sftp, cursor);
+				const st = await tfs.stat(cursor);
 				if (st) {
 					if (!st.isDirectory()) {
-						throw new Error(`Remote path "${cursor}" exists and is not a directory.`);
+						throw new Error(`Path "${cursor}" exists and is not a directory.`);
 					}
 					ensured.add(cursor);
 					break;
 				}
 				toCreate.push(cursor);
-				const parent = path.posix.dirname(cursor);
+				const parent = tfs.dirname(cursor);
 				if (parent === cursor) break;
 				cursor = parent;
 			}
 
 			let createdCount = 0;
-			// Create missing dirs top-down, serializing identical paths per connectionId
+			// Create missing dirs top-down, serializing identical paths per cacheKey
 			for (let i = toCreate.length - 1; i >= 0; i--) {
 				const dirPath = toCreate[i];
 				if (ensured.has(dirPath)) continue;
@@ -792,11 +988,11 @@ class SftpSyncDriver implements SyncDriver {
 				if (!p) {
 					p = (async () => {
 						try {
-							await sftpMkdir(sftp, dirPath);
+							await tfs.mkdir(dirPath);
 							ensured!.add(dirPath);
 							return true;
 						} catch (err) {
-							const check = await sftpStat(sftp, dirPath);
+							const check = await tfs.stat(dirPath);
 							if (check && check.isDirectory()) {
 								ensured!.add(dirPath);
 								return false;
@@ -821,7 +1017,7 @@ class SftpSyncDriver implements SyncDriver {
 			Boolean(customBuffer) &&
 			collected.files.some((f) => f.relPath === customRel);
 
-		// Initialize target states and resolve each valid target's baseDir in parallel (reusing pooled SFTP!)
+		// Initialize target states and resolve each valid target's baseDir in parallel
 		await Promise.all(
 			workspace.targets.map(async (target) => {
 				const label = targetDisplayLabel(target);
@@ -830,7 +1026,7 @@ class SftpSyncDriver implements SyncDriver {
 						activeRuns.push({
 							target,
 							label: `${label} (Master)`,
-							ssh: masterCheck.ssh!,
+							endpoint: masterCheck.endpoint!,
 							baseDir: collected.masterBase,
 							startedAt: Date.now(),
 							filesWritten: 0,
@@ -869,8 +1065,8 @@ class SftpSyncDriver implements SyncDriver {
 					return;
 				}
 
-				const check = validateTargetSsh(target, sshMap);
-				if (!check.ssh) {
+				const check = validateTarget(target, sshMap);
+				if (!check.endpoint) {
 					const r: SyncPushTargetResult = {
 						targetId: target.id,
 						label,
@@ -879,7 +1075,7 @@ class SftpSyncDriver implements SyncDriver {
 						filesWritten: 0,
 						dirsCreated: 0,
 						durationMs: 0,
-						message: check.error || 'SSH connection missing'
+						message: check.error || 'Target not configured'
 					};
 					targetResults.set(target.id, r);
 					onEvent?.({ type: 'target-done', result: r });
@@ -888,11 +1084,11 @@ class SftpSyncDriver implements SyncDriver {
 
 				try {
 					const tStart = Date.now();
-					const { baseDir, rootCreated } = await sshTunnelProvider.withSftp(
-						check.ssh,
-						async (sftp) => {
-							const resolved = await resolveWorkingDir(sftp, target.workingDir);
-							const created = await ensureRemoteDir(sftp, check.ssh!.id, resolved);
+					const { baseDir, rootCreated } = await withTargetFs(
+						check.endpoint,
+						async (tfs) => {
+							const resolved = await tfs.resolveWorkingDir(target.workingDir);
+							const created = await ensureTargetDir(tfs, resolved);
 							return { baseDir: resolved, rootCreated: created };
 						},
 						12000,
@@ -901,7 +1097,7 @@ class SftpSyncDriver implements SyncDriver {
 					activeRuns.push({
 						target,
 						label,
-						ssh: check.ssh,
+						endpoint: check.endpoint,
 						baseDir,
 						startedAt: tStart,
 						filesWritten: 0,
@@ -932,12 +1128,12 @@ class SftpSyncDriver implements SyncDriver {
 					.filter((run) => !run.onlyCustomFile)
 					.map(async (run) => {
 						try {
-							await sshTunnelProvider.withSftp(
-								run.ssh,
-								async (sftp) => {
+							await withTargetFs(
+								run.endpoint,
+								async (tfs) => {
 									for (const relDir of collected.dirs) {
-										const abs = joinRemote(run.baseDir, relDir);
-										run.dirsCreated += await ensureRemoteDir(sftp, run.ssh.id, abs);
+										const abs = tfs.join(run.baseDir, relDir);
+										run.dirsCreated += await ensureTargetDir(tfs, abs);
 									}
 								},
 								12000,
@@ -964,10 +1160,10 @@ class SftpSyncDriver implements SyncDriver {
 					fileBuffer = customBuffer;
 				} else {
 					try {
-						fileBuffer = await sshTunnelProvider.withSftp(
-							masterCheck.ssh!,
-							async (masterSftp) => {
-								return sftpReadFile(masterSftp, joinRemote(collected.masterBase, file.relPath));
+						fileBuffer = await withTargetFs(
+							masterCheck.endpoint!,
+							async (masterFs) => {
+								return masterFs.readFile(masterFs.join(collected.masterBase, file.relPath));
 							},
 							12000,
 							sshConnections
@@ -1005,16 +1201,12 @@ class SftpSyncDriver implements SyncDriver {
 				await Promise.all(
 					targetRuns.map(async (run) => {
 						try {
-							const createdHere = await sshTunnelProvider.withSftp(
-								run.ssh,
-								async (targetSftp) => {
-									const destAbs = joinRemote(run.baseDir, file.relPath);
-									const parentAbs = path.posix.dirname(destAbs);
-									const dirsMade = await ensureRemoteDir(
-										targetSftp,
-										run.ssh.id,
-										parentAbs
-									);
+							const createdHere = await withTargetFs(
+								run.endpoint,
+								async (targetFs) => {
+									const destAbs = targetFs.join(run.baseDir, file.relPath);
+									const parentAbs = targetFs.dirname(destAbs);
+									const dirsMade = await ensureTargetDir(targetFs, parentAbs);
 
 									// Capture pre-sync target snapshot for exact diff & revert
 									let beforeInfo: SyncFileTargetBefore = {
@@ -1023,9 +1215,9 @@ class SftpSyncDriver implements SyncDriver {
 										existed: false
 									};
 									try {
-										const existingStat = await sftpStat(targetSftp, destAbs);
+										const existingStat = await targetFs.stat(destAbs);
 										if (existingStat && existingStat.isFile()) {
-											const sz = existingStat.size ?? 0;
+											const sz = existingStat.size;
 											if (sz > MAX_COMPARE_BYTES) {
 												beforeInfo = {
 													targetId: run.target.id,
@@ -1034,7 +1226,7 @@ class SftpSyncDriver implements SyncDriver {
 													tooLarge: true
 												};
 											} else {
-												const prevBuf = await sftpReadFile(targetSftp, destAbs);
+												const prevBuf = await targetFs.readFile(destAbs);
 												const prevBinary = isBinaryBuffer(prevBuf);
 												beforeInfo = {
 													targetId: run.target.id,
@@ -1050,7 +1242,7 @@ class SftpSyncDriver implements SyncDriver {
 									}
 									snapshot.beforeByTarget[run.target.id] = beforeInfo;
 
-									await sftpWriteFile(targetSftp, destAbs, fileBuffer);
+									await targetFs.writeFile(destAbs, fileBuffer);
 									return dirsMade;
 								},
 								12000,
@@ -1141,8 +1333,8 @@ class SftpSyncDriver implements SyncDriver {
 				.map(async (target): Promise<SyncPushTargetResult> => {
 					const label = targetDisplayLabel(target);
 					const tStart = Date.now();
-					const check = validateTargetSsh(target, sshMap);
-					if (!check.ssh) {
+					const check = validateTarget(target, sshMap);
+					if (!check.endpoint) {
 						return {
 							targetId: target.id,
 							label,
@@ -1151,7 +1343,7 @@ class SftpSyncDriver implements SyncDriver {
 							filesWritten: 0,
 							dirsCreated: 0,
 							durationMs: Math.max(1, Date.now() - tStart),
-							message: check.error || 'SSH connection missing'
+							message: check.error || 'Target not configured'
 						};
 					}
 
@@ -1175,19 +1367,19 @@ class SftpSyncDriver implements SyncDriver {
 					const errors: string[] = [];
 
 					try {
-						await sshTunnelProvider.withSftp(
-							check.ssh,
-							async (targetSftp) => {
-								const baseDir = await resolveWorkingDir(targetSftp, target.workingDir);
+						await withTargetFs(
+							check.endpoint,
+							async (targetFs) => {
+								const baseDir = await targetFs.resolveWorkingDir(target.workingDir);
 								for (const snap of relevant) {
 									const before = snap.beforeByTarget[target.id];
-									const destAbs = joinRemote(baseDir, snap.relativePath);
+									const destAbs = targetFs.join(baseDir, snap.relativePath);
 									try {
 										if (!before.existed) {
-											await sftpUnlink(targetSftp, destAbs);
+											await targetFs.unlink(destAbs);
 											removed += 1;
 										} else if (before.content !== undefined && !before.isBinary && !before.tooLarge) {
-											await sftpWriteFile(targetSftp, destAbs, Buffer.from(before.content, 'utf-8'));
+											await targetFs.writeFile(destAbs, Buffer.from(before.content, 'utf-8'));
 											restored += 1;
 										} else {
 											skipped += 1;
