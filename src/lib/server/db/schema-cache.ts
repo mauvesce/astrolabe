@@ -3,6 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import util from 'node:util';
 import zlib from 'node:zlib';
+import type {
+	DbExplorerCachedCatalogEntry,
+	DbExplorerCachedTableItem,
+	DbExplorerCachedViewItem,
+	DbExplorerTable,
+	DbExplorerViewDef
+} from '$lib/types/db-explorer';
 import type { DbMigrationTableSummary, DbTableSchema } from '$lib/types/workspace';
 import { resolveWorkspaceRoot } from '../workspace/config';
 
@@ -244,6 +251,164 @@ export async function setCachedExplorerTableDetail<T>(
 	dataDir?: string
 ): Promise<void> {
 	await writeCompressedCache('exp-tbl', `${connectionId}::${database}::${table}`, data, dataDir);
+}
+
+/**
+ * Lists all cached tables and views across databases (from `exp-objs` and `tbl-list` caches)
+ * without opening any live database connections.
+ */
+export async function listCachedCatalogObjects(
+	connectionIds?: string[],
+	dataDir?: string
+): Promise<DbExplorerCachedCatalogEntry[]> {
+	const allowed = connectionIds ? new Set(connectionIds) : null;
+	const entriesMap = new Map<
+		string,
+		{
+			connectionId: string;
+			database: string;
+			tables: Map<string, DbExplorerCachedTableItem>;
+			views: Map<string, DbExplorerCachedViewItem>;
+		}
+	>();
+
+	const ensureEntry = (connectionId: string, database: string) => {
+		const mapKey = `${connectionId}::${database}`;
+		let entry = entriesMap.get(mapKey);
+		if (!entry) {
+			entry = {
+				connectionId,
+				database,
+				tables: new Map(),
+				views: new Map()
+			};
+			entriesMap.set(mapKey, entry);
+		}
+		return entry;
+	};
+
+	const parseConnDbKey = (rawKey: string): { connectionId: string; database: string } | null => {
+		const sepIdx = rawKey.indexOf('::');
+		if (sepIdx <= 0) return null;
+		const connectionId = rawKey.slice(0, sepIdx);
+		const database = rawKey.slice(sepIdx + 2);
+		if (!connectionId || !database) return null;
+		if (allowed && !allowed.has(connectionId)) return null;
+		return { connectionId, database };
+	};
+
+	const mergeExplorerObjects = (
+		rawKey: string,
+		data: { tables?: DbExplorerTable[]; views?: DbExplorerViewDef[] } | null | undefined
+	) => {
+		const parsed = parseConnDbKey(rawKey);
+		if (!parsed || !data) return;
+		const entry = ensureEntry(parsed.connectionId, parsed.database);
+		if (Array.isArray(data.tables)) {
+			for (const t of data.tables) {
+				if (!t?.name) continue;
+				const colNames = Array.isArray(t.columns) ? t.columns.map((c) => c.name).filter(Boolean) : [];
+				entry.tables.set(t.name, {
+					name: t.name,
+					sizeLabel: t.sizeLabel || undefined,
+					columnCount: colNames.length > 0 ? colNames.length : undefined,
+					columnNames: colNames.length > 0 ? colNames : undefined
+				});
+			}
+		}
+		if (Array.isArray(data.views)) {
+			for (const v of data.views) {
+				if (!v?.name) continue;
+				const colCount = Array.isArray(v.columns) ? v.columns.length : 0;
+				entry.views.set(v.name, {
+					name: v.name,
+					columnCount: colCount > 0 ? colCount : undefined
+				});
+			}
+		}
+	};
+
+	const mergeTableSummaries = (
+		rawKey: string,
+		data: DbMigrationTableSummary[] | null | undefined
+	) => {
+		const parsed = parseConnDbKey(rawKey);
+		if (!parsed || !Array.isArray(data)) return;
+		const entry = ensureEntry(parsed.connectionId, parsed.database);
+		for (const t of data) {
+			if (!t?.name || entry.tables.has(t.name)) continue;
+			entry.tables.set(t.name, {
+				name: t.name,
+				columnCount: typeof t.columnCount === 'number' && t.columnCount > 0 ? t.columnCount : undefined
+			});
+		}
+	};
+
+	// 1. Scan disk cache files (exp-objs first so richer metadata takes priority over tbl-list)
+	try {
+		const dir = getCacheDir(dataDir);
+		const files = await fs.readdir(dir).catch(() => [] as string[]);
+		const expObjFiles = files.filter((f) => f.startsWith('exp-objs-') && f.endsWith('.json.gz'));
+		const tblListFiles = files.filter((f) => f.startsWith('tbl-list-') && f.endsWith('.json.gz'));
+
+		for (const file of expObjFiles) {
+			try {
+				const fullPath = path.resolve(dir, path.basename(file));
+				const gz = await fs.readFile(fullPath);
+				const buf = await gunzipAsync(gz);
+				const parsed = JSON.parse(buf.toString('utf-8')) as CacheEnvelope<{
+					tables?: DbExplorerTable[];
+					views?: DbExplorerViewDef[];
+				}>;
+				if (parsed?.version === CACHE_VERSION && typeof parsed.key === 'string') {
+					mergeExplorerObjects(parsed.key, parsed.data);
+				}
+			} catch {
+				// skip unreadable/corrupt file
+			}
+		}
+
+		for (const file of tblListFiles) {
+			try {
+				const fullPath = path.resolve(dir, path.basename(file));
+				const gz = await fs.readFile(fullPath);
+				const buf = await gunzipAsync(gz);
+				const parsed = JSON.parse(buf.toString('utf-8')) as CacheEnvelope<DbMigrationTableSummary[]>;
+				if (parsed?.version === CACHE_VERSION && typeof parsed.key === 'string') {
+					mergeTableSummaries(parsed.key, parsed.data);
+				}
+			} catch {
+				// skip unreadable/corrupt file
+			}
+		}
+	} catch {
+		// ignore missing cache dir
+	}
+
+	// 2. Overlay any in-memory entries (in case a write is still in flight)
+	const rootPrefix = `${resolveWorkspaceRoot(dataDir)}::`;
+	const expObjsMemPrefix = `${rootPrefix}exp-objs::`;
+	const tblListMemPrefix = `${rootPrefix}tbl-list::`;
+	for (const [memKey, env] of memoryCache.entries()) {
+		if (!env || env.version !== CACHE_VERSION) continue;
+		if (memKey.startsWith(expObjsMemPrefix)) {
+			mergeExplorerObjects(
+				env.key,
+				env.data as { tables?: DbExplorerTable[]; views?: DbExplorerViewDef[] }
+			);
+		} else if (memKey.startsWith(tblListMemPrefix)) {
+			mergeTableSummaries(env.key, env.data as DbMigrationTableSummary[]);
+		}
+	}
+
+	return Array.from(entriesMap.values())
+		.filter((e) => e.tables.size > 0 || e.views.size > 0)
+		.map((e) => ({
+			connectionId: e.connectionId,
+			database: e.database,
+			tables: Array.from(e.tables.values()),
+			views: Array.from(e.views.values())
+		}));
 }
 
 /**

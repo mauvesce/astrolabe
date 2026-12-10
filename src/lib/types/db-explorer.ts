@@ -273,11 +273,31 @@ export interface DbExplorerTab {
 	consoleAffectedRows: number | null;
 }
 
+export interface DbExplorerCachedTableItem {
+	name: string;
+	sizeLabel?: string;
+	columnCount?: number;
+	columnNames?: string[];
+}
+
+export interface DbExplorerCachedViewItem {
+	name: string;
+	columnCount?: number;
+}
+
+export interface DbExplorerCachedCatalogEntry {
+	connectionId: string;
+	database: string;
+	tables: DbExplorerCachedTableItem[];
+	views: DbExplorerCachedViewItem[];
+}
+
 export interface DbExplorerBootstrapPayload {
 	workspaces: DbExplorerWorkspace[];
 	connections: DbExplorerConnection[];
 	customFroms: DbExplorerCustomFrom[];
 	savedQueries: DbExplorerSavedQuery[];
 	copyScripts?: DbExplorerCopyScript[];
+	cachedCatalog?: DbExplorerCachedCatalogEntry[];
 	history: DbExplorerQueryHistoryEntry[];
 }

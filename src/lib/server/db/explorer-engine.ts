@@ -42,6 +42,7 @@ import {
 	getCachedExplorerObjects,
 	getCachedExplorerTableDetail,
 	invalidateConnectionSchemaCache,
+	listCachedCatalogObjects,
 	setCachedDatabases,
 	setCachedExplorerDatabases,
 	setCachedExplorerObjects,
@@ -126,14 +127,18 @@ export async function bootstrapExplorer(
 	workspace: WorkspaceData
 ): Promise<DbExplorerBootstrapPayload> {
 	const dataDir = workspace.settings.dataDir;
-	const [customFroms, savedQueries, copyScripts, prefs] = await Promise.all([
+	const dbConns = workspace.connections.filter((c): c is DbConnection => c.type === 'db');
+	const [customFroms, savedQueries, copyScripts, prefs, cachedCatalog] = await Promise.all([
 		listCustomFroms(dataDir),
 		listSavedQueries(dataDir),
 		listCopyScripts(dataDir),
-		loadExplorerPreferences(dataDir)
+		loadExplorerPreferences(dataDir),
+		listCachedCatalogObjects(
+			dbConns.map((c) => c.id),
+			dataDir
+		)
 	]);
 
-	const dbConns = workspace.connections.filter((c): c is DbConnection => c.type === 'db');
 	const connections: DbExplorerConnection[] = dbConns.map((c) => {
 		const defaultDb = c.database?.trim() || '';
 		const savedVis = prefs.visibleDatabases[c.id];
@@ -159,6 +164,7 @@ export async function bootstrapExplorer(
 		customFroms,
 		savedQueries,
 		copyScripts,
+		cachedCatalog,
 		history: []
 	};
 }

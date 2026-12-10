@@ -1,5 +1,6 @@
 import type {
 	DbExplorerBootstrapPayload,
+	DbExplorerCachedCatalogEntry,
 	DbExplorerColumn,
 	DbExplorerConnection,
 	DbExplorerCopyScript,
@@ -108,6 +109,7 @@ export class DbExplorerStore {
 	activeWorkspaceName = $state<string>('All Environments');
 	activeWorkspaceConnectionIds = $state<string[] | undefined>(undefined);
 	connections = $state<DbExplorerConnection[]>([]);
+	cachedCatalog = $state<DbExplorerCachedCatalogEntry[]>([]);
 	customFroms = $state<DbExplorerCustomFrom[]>([]);
 	savedQueries = $state<DbExplorerSavedQuery[]>([]);
 	copyScripts = $state<DbExplorerCopyScript[]>([]);
@@ -251,6 +253,7 @@ export class DbExplorerStore {
 	async ensureInitialized(workspaceDbConns: DbConnection[] = []): Promise<void> {
 		if (this.initialized) {
 			this.syncWorkspaceConnections(workspaceDbConns);
+			void this.refreshCachedCatalog();
 			return;
 		}
 		if (this.initPromise) {
@@ -266,6 +269,7 @@ export class DbExplorerStore {
 					data: DbExplorerBootstrapPayload;
 				}>({ action: 'bootstrap' });
 				this.connections = payload.data.connections;
+				this.cachedCatalog = payload.data.cachedCatalog ?? [];
 				this.customFroms = payload.data.customFroms;
 				this.savedQueries = payload.data.savedQueries;
 				this.copyScripts = payload.data.copyScripts ?? [];
@@ -285,6 +289,52 @@ export class DbExplorerStore {
 			}
 		})();
 		await this.initPromise;
+	}
+
+	async refreshCachedCatalog(): Promise<void> {
+		try {
+			const res = await this.postExplorer<{
+				ok: boolean;
+				cachedCatalog: DbExplorerCachedCatalogEntry[];
+			}>({ action: 'cached_catalog' });
+			this.cachedCatalog = res.cachedCatalog ?? [];
+		} catch {
+			// non-fatal background refresh
+		}
+	}
+
+	private upsertCachedCatalogEntry(
+		connectionId: string,
+		database: string,
+		tables: DbExplorerTable[],
+		views: DbExplorerViewDef[]
+	) {
+		const nextEntry: DbExplorerCachedCatalogEntry = {
+			connectionId,
+			database,
+			tables: tables.map((t) => ({
+				name: t.name,
+				sizeLabel: t.sizeLabel || undefined,
+				columnCount: t.columns.length > 0 ? t.columns.length : undefined,
+				columnNames: t.columns.length > 0 ? t.columns.map((c) => c.name) : undefined
+			})),
+			views: views.map((v) => ({
+				name: v.name,
+				columnCount: v.columns.length > 0 ? v.columns.length : undefined
+			}))
+		};
+		const idx = this.cachedCatalog.findIndex(
+			(e) => e.connectionId === connectionId && e.database === database
+		);
+		if (nextEntry.tables.length === 0 && nextEntry.views.length === 0) {
+			if (idx >= 0) this.cachedCatalog.splice(idx, 1);
+			return;
+		}
+		if (idx >= 0) {
+			this.cachedCatalog[idx] = nextEntry;
+		} else {
+			this.cachedCatalog.push(nextEntry);
+		}
 	}
 
 	syncWorkspaceScope(name: string, connectionIds?: string[]) {
@@ -393,6 +443,7 @@ export class DbExplorerStore {
 			conn.connected = true;
 			conn.databasesLoaded = true;
 			if (refresh) {
+				this.cachedCatalog = this.cachedCatalog.filter((e) => e.connectionId !== connectionId);
 				this.showToast(`Refreshed ${conn.name} (${conn.databases.length} databases)`, 'success');
 			}
 			return conn.databases;
@@ -461,6 +512,7 @@ export class DbExplorerStore {
 			db.routines = res.routines;
 			db.objectsLoaded = true;
 			conn.connected = true;
+			this.upsertCachedCatalogEntry(connectionId, database, db.tables, db.views);
 			return db;
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : `Failed to load objects for ${database}`;

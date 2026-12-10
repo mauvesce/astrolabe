@@ -19,7 +19,10 @@ import {
 	saveVisibleDatabases,
 	upsertSavedQuery
 } from '$lib/server/db/explorer-store';
-import { invalidateConnectionSchemaCache } from '$lib/server/db/schema-cache';
+import {
+	invalidateConnectionSchemaCache,
+	listCachedCatalogObjects
+} from '$lib/server/db/schema-cache';
 import { generateAlterTableDdl, generateTableDdl } from '$lib/utils/db-explorer-engine';
 import type {
 	DbExplorerCustomFrom,
@@ -41,6 +44,14 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'bootstrap') {
 			const data = await bootstrapExplorer(workspace);
 			return json({ ok: true, data });
+		}
+
+		if (action === 'cached_catalog') {
+			const dbConnIds = workspace.connections
+				.filter((c) => c.type === 'db')
+				.map((c) => c.id);
+			const cachedCatalog = await listCachedCatalogObjects(dbConnIds, dataDir);
+			return json({ ok: true, cachedCatalog });
 		}
 
 		if (action === 'databases') {

@@ -93,13 +93,23 @@
 	// Cmd+K Quick Jump items scoped to active Explorer Workspace
 	let paletteItems = $derived.by((): CommandPaletteItem[] => {
 		const list: CommandPaletteItem[] = [];
+		const seenIds = new Set<string>();
+		const loadedDbs = new Set<string>();
+		const workspaceConnById = new Map<string, (typeof explorer.workspaceConnections)[number]>();
+
 		for (const conn of explorer.workspaceConnections) {
+			workspaceConnById.set(conn.id, conn);
 			const vis = new Set(conn.visibleDatabases);
 			for (const db of conn.databases) {
 				if (vis.size > 0 && !vis.has(db.name)) continue;
+				if (db.objectsLoaded) {
+					loadedDbs.add(`${conn.id}::${db.name}`);
+				}
 				for (const tbl of db.tables) {
+					const id = `table::${conn.id}::${db.name}::${tbl.name}`;
+					seenIds.add(id);
 					list.push({
-						id: `table::${conn.id}::${db.name}::${tbl.name}`,
+						id,
 						label: tbl.name,
 						pathSegments: [conn.name, db.name, tbl.name],
 						category: 'Table',
@@ -109,8 +119,10 @@
 					});
 				}
 				for (const vw of db.views) {
+					const id = `view::${conn.id}::${db.name}::${vw.name}`;
+					seenIds.add(id);
 					list.push({
-						id: `view::${conn.id}::${db.name}::${vw.name}`,
+						id,
 						label: vw.name,
 						pathSegments: [conn.name, db.name, vw.name],
 						category: 'View',
@@ -121,6 +133,50 @@
 				}
 			}
 		}
+
+		// Include cached tables/views even when connections/databases have not been expanded yet
+		for (const entry of explorer.cachedCatalog) {
+			const conn = workspaceConnById.get(entry.connectionId);
+			if (!conn) continue;
+			if (conn.visibleDatabases.length > 0 && !conn.visibleDatabases.includes(entry.database)) {
+				continue;
+			}
+			if (loadedDbs.has(`${conn.id}::${entry.database}`)) continue;
+
+			for (const tbl of entry.tables) {
+				const id = `table::${conn.id}::${entry.database}::${tbl.name}`;
+				if (seenIds.has(id)) continue;
+				seenIds.add(id);
+				list.push({
+					id,
+					label: tbl.name,
+					pathSegments: [conn.name, entry.database, tbl.name],
+					category: 'Table',
+					icon: 'table',
+					meta:
+						tbl.columnCount && tbl.columnCount > 0
+							? `${tbl.columnCount} cols`
+							: tbl.sizeLabel || 'cached',
+					keywords: `${conn.engine} ${tbl.columnNames?.join(' ') ?? ''}`.trim()
+				});
+			}
+
+			for (const vw of entry.views) {
+				const id = `view::${conn.id}::${entry.database}::${vw.name}`;
+				if (seenIds.has(id)) continue;
+				seenIds.add(id);
+				list.push({
+					id,
+					label: vw.name,
+					pathSegments: [conn.name, entry.database, vw.name],
+					category: 'View',
+					icon: 'eyeglasses',
+					meta: vw.columnCount && vw.columnCount > 0 ? `${vw.columnCount} cols` : 'view',
+					keywords: conn.engine
+				});
+			}
+		}
+
 		for (const cf of explorer.workspaceCustomFroms) {
 			const connName = explorer.getConnection(cf.connectionId)?.name ?? cf.connectionId;
 			list.push({
