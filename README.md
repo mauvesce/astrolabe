@@ -36,8 +36,40 @@ An app containing a collection of utiities to manage server files, connect and t
 
 ## Usage
 
-### Desktop App
-Download the latest build for your platform from the **Releases** page.
+### Desktop App (Install / Update)
+
+Run the command for your OS to install the latest release (re-running the same command updates an existing installation):
+
+**macOS & Linux:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/install.sh | bash
+```
+
+***.deb package***
+```bash
+curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/install.sh | bash -- --deb
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/install.ps1 | iex
+```
+
+To install a specific release tag (e.g. `v0.1.8`):
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/install.sh | bash -s -- v0.1.8
+```
+
+```powershell
+# Windows (PowerShell)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/install.ps1))) -Tag v0.1.8
+```
+
+You can also download installers manually from the **Releases** page. MacOS one requires fixing permissions to execute.
 
 ### Run as a Server
 Clone the repository and start the server:
