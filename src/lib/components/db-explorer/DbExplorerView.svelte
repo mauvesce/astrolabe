@@ -40,6 +40,11 @@
 		void explorer.ensureInitialized(workspaceDbConns);
 	});
 
+	$effect(() => {
+		if (!explorer.initialized) return;
+		explorer.persistTabsToStorage();
+	});
+
 	const pageSizeOptions: SelectOption[] = [25, 50, 100, 250].map((n) => ({
 		value: n,
 		label: `${n} rows`,
@@ -293,7 +298,7 @@
 							role="tab"
 							aria-selected={isActive}
 							class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-							onclick={() => (explorer.activeTabId = tab.id)}
+							onclick={() => explorer.selectTab(tab.id)}
 						>
 							<PhIcon
 								name={tabIcon(tab.kind)}
@@ -683,6 +688,7 @@
 				<SqlClauseInput
 					variant="flush"
 					prefix="WHERE"
+					dialect={explorer.getConnection(tab.connectionId)?.engine ?? 'standard'}
 					bind:value={tab.whereClause}
 					placeholder="status = 'paid' AND total_amount > 250"
 					suggestions={whereSuggestions}
@@ -691,6 +697,7 @@
 				<SqlClauseInput
 					variant="flush"
 					prefix="ORDER BY"
+					dialect={explorer.getConnection(tab.connectionId)?.engine ?? 'standard'}
 					bind:value={tab.orderByClause}
 					placeholder="created_at DESC"
 					suggestions={orderBySuggestions}

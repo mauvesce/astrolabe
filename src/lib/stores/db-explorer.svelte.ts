@@ -13,6 +13,7 @@ import type {
 	DbExplorerSavedQuery,
 	DbExplorerSchemaModalState,
 	DbExplorerTab,
+	DbExplorerTabKind,
 	DbExplorerTable,
 	DbExplorerViewDef
 } from '$lib/types/db-explorer';
@@ -24,6 +25,28 @@ import {
 	generateDatabaseDdl,
 	generateTableDdl
 } from '$lib/utils/db-explorer-engine';
+
+const DB_EXPLORER_TABS_STORAGE_KEY = 'bench_db_explorer_tabs_v1';
+
+interface PersistedDbExplorerTab {
+	id: string;
+	kind: DbExplorerTabKind;
+	title: string;
+	connectionId: string;
+	database: string;
+	objectName: string;
+	customFromId?: string;
+	whereClause?: string;
+	orderByClause?: string;
+	pageSize?: number;
+	sql?: string;
+	consoleSavedQueryId?: string;
+}
+
+interface PersistedDbExplorerTabsState {
+	tabs: PersistedDbExplorerTab[];
+	activeTabId: string;
+}
 
 function makeId(prefix: string): string {
 	return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
@@ -189,6 +212,7 @@ export class DbExplorerStore {
 	private queryTokens = new Map<string, number>();
 	private activeQueryIds = new Map<string, string>();
 	private initPromise: Promise<void> | null = null;
+	private tabsRestored = false;
 
 	workspaceConnections = $derived<DbExplorerConnection[]>(
 		this.activeWorkspaceConnectionIds !== undefined
@@ -275,9 +299,11 @@ export class DbExplorerStore {
 				this.copyScripts = payload.data.copyScripts ?? [];
 				this.history = payload.data.history ?? [];
 				this.syncWorkspaceConnections(workspaceDbConns);
+				this.restoreTabsFromStorage();
 				this.initialized = true;
 			} catch (err) {
 				this.syncWorkspaceConnections(workspaceDbConns);
+				this.restoreTabsFromStorage();
 				this.initialized = true;
 				this.showToast(
 					err instanceof Error ? err.message : 'Failed to initialize Database Explorer',
@@ -742,6 +768,121 @@ export class DbExplorerStore {
 		};
 	}
 
+	persistTabsToStorage() {
+		const payload: PersistedDbExplorerTabsState = {
+			tabs: this.tabs.map((t) => ({
+				id: t.id,
+				kind: t.kind,
+				title: t.title,
+				connectionId: t.connectionId,
+				database: t.database,
+				objectName: t.objectName,
+				customFromId: t.customFromId,
+				whereClause: t.whereClause,
+				orderByClause: t.orderByClause,
+				pageSize: t.pageSize,
+				sql: t.sql,
+				consoleSavedQueryId: t.consoleSavedQueryId
+			})),
+			activeTabId: this.activeTabId
+		};
+		if (typeof localStorage === 'undefined') return;
+		try {
+			localStorage.setItem(DB_EXPLORER_TABS_STORAGE_KEY, JSON.stringify(payload));
+		} catch {
+			// ignore storage quota/security errors
+		}
+	}
+
+	private restoreTabsFromStorage() {
+		if (this.tabsRestored) return;
+		this.tabsRestored = true;
+		if (this.tabs.length > 0 || typeof localStorage === 'undefined') return;
+		try {
+			const raw = localStorage.getItem(DB_EXPLORER_TABS_STORAGE_KEY);
+			if (!raw) return;
+			const parsed = JSON.parse(raw) as Partial<PersistedDbExplorerTabsState> | null;
+			if (!parsed || !Array.isArray(parsed.tabs)) return;
+
+			const connIds = new Set(this.connections.map((c) => c.id));
+			const customFromIds = new Set(this.customFroms.map((cf) => cf.id));
+			const restored: DbExplorerTab[] = [];
+			const seenIds = new Set<string>();
+
+			for (const item of parsed.tabs) {
+				if (!item || typeof item !== 'object') continue;
+				const kind = item.kind;
+				if (kind !== 'table' && kind !== 'view' && kind !== 'custom_from' && kind !== 'console') {
+					continue;
+				}
+				const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : makeId('tab');
+				if (seenIds.has(id)) continue;
+
+				const connectionId = typeof item.connectionId === 'string' ? item.connectionId : '';
+				const database = typeof item.database === 'string' ? item.database : '';
+				const objectName = typeof item.objectName === 'string' ? item.objectName : '';
+				const title = typeof item.title === 'string' && item.title.trim() ? item.title : objectName || 'Tab';
+
+				if (kind === 'table' || kind === 'view') {
+					if (!connectionId || !database || !objectName) continue;
+					if (connIds.size > 0 && !connIds.has(connectionId)) continue;
+				} else if (kind === 'custom_from') {
+					if (!item.customFromId || !customFromIds.has(item.customFromId)) continue;
+				} else if (kind === 'console') {
+					if (connectionId && connIds.size > 0 && !connIds.has(connectionId)) continue;
+				}
+
+				seenIds.add(id);
+				restored.push(
+					this.createBaseTab({
+						id,
+						kind,
+						title,
+						connectionId,
+						database,
+						objectName,
+						customFromId: item.customFromId,
+						whereClause: typeof item.whereClause === 'string' ? item.whereClause : '',
+						orderByClause: typeof item.orderByClause === 'string' ? item.orderByClause : '',
+						pageSize:
+							typeof item.pageSize === 'number' && [25, 50, 100, 250].includes(item.pageSize)
+								? item.pageSize
+								: 25,
+						sql: typeof item.sql === 'string' ? item.sql : '',
+						consoleSavedQueryId:
+							typeof item.consoleSavedQueryId === 'string' ? item.consoleSavedQueryId : undefined
+					})
+				);
+			}
+
+			if (restored.length > 0) {
+				this.tabs = restored;
+				const savedActive =
+					typeof parsed.activeTabId === 'string' && restored.some((t) => t.id === parsed.activeTabId)
+						? parsed.activeTabId
+						: restored[0].id;
+				this.activeTabId = savedActive;
+			}
+		} catch {
+			// ignore corrupt localStorage payload
+		}
+	}
+
+	selectTab(tabId: string) {
+		const wasActive = this.activeTabId === tabId;
+		this.activeTabId = tabId;
+		if (wasActive) return;
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (
+			tab &&
+			(tab.kind === 'table' || tab.kind === 'view' || tab.kind === 'custom_from') &&
+			!tab.result &&
+			!tab.loading
+		) {
+			void this.runTabQuery(tab.id);
+		}
+	}
+
 	async openTableTab(connectionId: string, database: string, tableName: string) {
 		const existing = this.tabs.find(
 			(t) =>
@@ -752,6 +893,9 @@ export class DbExplorerStore {
 		);
 		if (existing) {
 			this.activeTabId = existing.id;
+			if (!existing.result && !existing.loading) {
+				await this.runTabQuery(existing.id);
+			}
 			return;
 		}
 
@@ -778,6 +922,9 @@ export class DbExplorerStore {
 		);
 		if (existing) {
 			this.activeTabId = existing.id;
+			if (!existing.result && !existing.loading) {
+				await this.runTabQuery(existing.id);
+			}
 			return;
 		}
 		const tab = this.createBaseTab({
@@ -801,6 +948,9 @@ export class DbExplorerStore {
 		);
 		if (existing) {
 			this.activeTabId = existing.id;
+			if (!existing.result && !existing.loading) {
+				await this.runTabQuery(existing.id);
+			}
 			return;
 		}
 		const tab = this.createBaseTab({

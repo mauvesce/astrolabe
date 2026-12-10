@@ -524,7 +524,20 @@
 			{/each}
 		</div>
 	{:else if !result}
-		<EmptyState description="Run a query or select a table to view records." />
+		{#if tab.kind === 'console'}
+			<EmptyState description="Run a query or select a table to view records." />
+		{:else}
+			<EmptyState description="Results have not been fetched yet.">
+				<Button
+					size="sm"
+					variant="primary"
+					onclick={() => void explorer.runTabQuery(tab.id)}
+				>
+					<PhIcon name="play" size={13} />
+					<span>Get results</span>
+				</Button>
+			</EmptyState>
+		{/if}
 	{:else if displayRows.length === 0}
 		<EmptyState
 			description={tab.whereClause.trim()

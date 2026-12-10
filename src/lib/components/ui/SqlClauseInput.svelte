@@ -1,5 +1,12 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { EditorView } from 'codemirror';
+	import { Prec, type Extension } from '@codemirror/state';
+	import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+	import { keymap } from '@codemirror/view';
+	import { MSSQL, MySQL, PostgreSQL, StandardSQL, sql } from '@codemirror/lang-sql';
 	import PhIcon from '../PhIcon.svelte';
+	import CodeMirror from './CodeMirror.svelte';
 	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
 
 	export interface SqlSuggestion {
@@ -9,11 +16,14 @@
 		kind: 'column' | 'keyword' | 'operator' | 'function';
 	}
 
+	export type SqlClauseDialect = 'postgres' | 'mysql' | 'mssql' | 'standard';
+
 	interface Props {
 		prefix: 'WHERE' | 'GROUP BY' | 'ORDER BY';
 		value?: string;
 		placeholder?: string;
 		suggestions?: SqlSuggestion[];
+		dialect?: SqlClauseDialect;
 		variant?: 'field' | 'flush';
 		disabled?: boolean;
 		onApply?: () => void;
@@ -26,6 +36,7 @@
 		value = $bindable(''),
 		placeholder = '',
 		suggestions = [],
+		dialect = 'standard',
 		variant = 'flush',
 		disabled = false,
 		onApply,
@@ -33,10 +44,28 @@
 		class: extraClass = ''
 	}: Props = $props();
 
-	let inputEl = $state<HTMLInputElement | null>(null);
+	let view = $state<EditorView | null>(null);
 	let open = $state<boolean>(false);
 	let activeIdx = $state<number>(0);
 	let cursorPos = $state<number>(0);
+	let blurTimer: ReturnType<typeof setTimeout> | null = null;
+
+	onDestroy(() => {
+		if (blurTimer) clearTimeout(blurTimer);
+	});
+
+	function resolveSqlExtension(d: SqlClauseDialect): Extension {
+		switch (d) {
+			case 'postgres':
+				return sql({ dialect: PostgreSQL });
+			case 'mysql':
+				return sql({ dialect: MySQL });
+			case 'mssql':
+				return sql({ dialect: MSSQL });
+			default:
+				return sql({ dialect: StandardSQL });
+		}
+	}
 
 	function getActiveToken(text: string, caret: number): { start: number; end: number; token: string } {
 		const before = text.slice(0, caret);
@@ -73,65 +102,121 @@
 	});
 
 	function acceptSuggestion(s: SqlSuggestion) {
-		const { start, end } = getActiveToken(value, cursorPos);
+		const currentDoc = view ? view.state.doc.toString() : value;
+		const caret = view ? view.state.selection.main.head : cursorPos;
+		const { start, end } = getActiveToken(currentDoc, caret);
 		const ins = s.insertText ?? s.label;
 		const suffix = s.kind === 'column' ? ' ' : s.kind === 'keyword' || s.kind === 'operator' ? ' ' : '';
-		const next = value.slice(0, start) + ins + suffix + value.slice(end);
+		const inserted = ins + suffix;
+		const nextCaret = start + inserted.length;
+		const next = currentDoc.slice(0, start) + inserted + currentDoc.slice(end);
 		value = next;
-		onChange?.(next);
-		const nextCaret = start + ins.length + suffix.length;
 		cursorPos = nextCaret;
 		open = false;
-		requestAnimationFrame(() => {
-			if (inputEl) {
-				inputEl.focus();
-				inputEl.setSelectionRange(nextCaret, nextCaret);
-			}
-		});
+
+		if (view) {
+			view.dispatch({
+				changes: { from: start, to: end, insert: inserted },
+				selection: { anchor: nextCaret }
+			});
+			view.focus();
+		}
+		onChange?.(next);
 	}
 
-	function handleKeydown(e: KeyboardEvent) {
-		if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-			e.preventDefault();
-			open = false;
-			onApply?.();
-			return;
-		}
-		if (e.ctrlKey && e.key === ' ') {
-			e.preventDefault();
-			cursorPos = inputEl?.selectionStart ?? value.length;
-			open = true;
-			return;
-		}
-		if (open && filteredSuggestions.length > 0) {
-			if (e.key === 'ArrowDown') {
-				e.preventDefault();
-				activeIdx = (activeIdx + 1) % filteredSuggestions.length;
-				return;
+	const clauseInteractions: Extension = [
+		Prec.highest(
+			keymap.of([
+				{
+					key: 'Enter',
+					run: () => {
+						open = false;
+						onApply?.();
+						return true;
+					}
+				},
+				{
+					key: 'Ctrl-Space',
+					run: (v) => {
+						cursorPos = v.state.selection.main.head;
+						if (suggestions.length > 0) open = true;
+						return true;
+					}
+				},
+				{
+					key: 'ArrowDown',
+					run: () => {
+						if (open && filteredSuggestions.length > 0) {
+							activeIdx = (activeIdx + 1) % filteredSuggestions.length;
+							return true;
+						}
+						return false;
+					}
+				},
+				{
+					key: 'ArrowUp',
+					run: () => {
+						if (open && filteredSuggestions.length > 0) {
+							activeIdx = (activeIdx - 1 + filteredSuggestions.length) % filteredSuggestions.length;
+							return true;
+						}
+						return false;
+					}
+				},
+				{
+					key: 'Tab',
+					run: () => {
+						if (open && filteredSuggestions.length > 0) {
+							acceptSuggestion(filteredSuggestions[activeIdx]);
+							return true;
+						}
+						return false;
+					}
+				},
+				{
+					key: 'Escape',
+					run: () => {
+						if (open && filteredSuggestions.length > 0) {
+							open = false;
+							return true;
+						}
+						return false;
+					}
+				}
+			])
+		),
+		EditorView.domEventHandlers({
+			focus: (_e, v) => {
+				if (blurTimer) {
+					clearTimeout(blurTimer);
+					blurTimer = null;
+				}
+				cursorPos = v.state.selection.main.head;
+				if (suggestions.length > 0) open = true;
+			},
+			blur: () => {
+				blurTimer = setTimeout(() => {
+					open = false;
+					blurTimer = null;
+				}, 130);
 			}
-			if (e.key === 'ArrowUp') {
-				e.preventDefault();
-				activeIdx = (activeIdx - 1 + filteredSuggestions.length) % filteredSuggestions.length;
-				return;
+		}),
+		EditorView.updateListener.of((update) => {
+			if (update.selectionSet || update.docChanged) {
+				cursorPos = update.state.selection.main.head;
 			}
-			if (e.key === 'Tab') {
-				e.preventDefault();
-				acceptSuggestion(filteredSuggestions[activeIdx]);
-				return;
+			if (update.docChanged && update.view.hasFocus && suggestions.length > 0) {
+				open = true;
 			}
-			if (e.key === 'Escape') {
-				e.preventDefault();
-				e.stopPropagation();
-				open = false;
-				return;
-			}
-		}
-		if (e.key === 'Enter') {
-			e.preventDefault();
-			open = false;
-			onApply?.();
-		}
-	}
+		})
+	];
+
+	let editorExtensions = $derived<Extension[]>([
+		resolveSqlExtension(dialect),
+		closeBrackets(),
+		keymap.of(closeBracketsKeymap),
+		clauseInteractions
+	]);
 </script>
 
 <div class="relative min-w-0 {extraClass}">
@@ -145,36 +230,22 @@
 		<span class="shrink-0 select-none font-mono text-method font-semibold text-acc">
 			{prefix}
 		</span>
-		<input
-			bind:this={inputEl}
-			type="text"
-			{disabled}
-			autocomplete="off"
-			spellcheck={false}
-			aria-label={`${prefix} clause`}
+		<CodeMirror
+			bind:value
+			bind:view
+			singleLine
+			lineNumbers={false}
+			readonly={disabled}
+			editable={!disabled}
 			{placeholder}
-			{value}
-			class="min-w-0 flex-1 border-0 bg-transparent font-mono text-xs text-ink placeholder:text-ink-muted/80 focus:outline-none"
-			onfocus={() => {
-				cursorPos = inputEl?.selectionStart ?? value.length;
-				if (suggestions.length > 0) open = true;
+			ariaLabel={`${prefix} clause`}
+			extensions={editorExtensions}
+			{onChange}
+			onModEnter={() => {
+				open = false;
+				onApply?.();
 			}}
-			onblur={() => {
-				setTimeout(() => {
-					open = false;
-				}, 130);
-			}}
-			oninput={(e) => {
-				const target = e.currentTarget as HTMLInputElement;
-				value = target.value;
-				cursorPos = target.selectionStart ?? value.length;
-				onChange?.(value);
-				if (suggestions.length > 0) open = true;
-			}}
-			onclick={() => {
-				cursorPos = inputEl?.selectionStart ?? value.length;
-			}}
-			onkeydown={handleKeydown}
+			class="min-w-0 flex-1"
 		/>
 		{#if value}
 			<button

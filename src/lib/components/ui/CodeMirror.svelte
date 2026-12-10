@@ -28,14 +28,19 @@
 		filename?: string;
 		placeholder?: string;
 		readonly?: boolean;
+		editable?: boolean;
 		lineWrapping?: boolean;
 		lineNumbers?: boolean;
+		singleLine?: boolean;
 		tabSize?: number;
 		compact?: boolean;
 		surface?: CodeMirrorSurface;
 		ariaLabel?: string;
 		id?: string;
 		class?: string;
+		extensions?: Extension | Extension[];
+		view?: EditorView | null;
+		onReady?: (view: EditorView) => void;
 		onChange?: (val: string) => void;
 		onModEnter?: () => void;
 	}
@@ -46,20 +51,24 @@
 		filename,
 		placeholder = '',
 		readonly = false,
+		editable = true,
 		lineWrapping = false,
 		lineNumbers = true,
+		singleLine = false,
 		tabSize = 2,
 		compact = false,
 		surface = 'transparent',
 		ariaLabel = 'Code editor',
 		id,
 		class: extraClass = '',
+		extensions,
+		view = $bindable<EditorView | null>(null),
+		onReady,
 		onChange,
 		onModEnter
 	}: Props = $props();
 
 	let hostEl = $state<HTMLDivElement | null>(null);
-	let view: EditorView | null = null;
 	let langLoadToken = 0;
 
 	const themeCompartment = new Compartment();
@@ -68,6 +77,8 @@
 	const wrappingCompartment = new Compartment();
 	const placeholderCompartment = new Compartment();
 	const modEnterCompartment = new Compartment();
+	const ariaCompartment = new Compartment();
+	const extraExtensionsCompartment = new Compartment();
 
 	let autoDetectedLanguage = $derived.by((): string => {
 		if (language !== 'auto') return language;
@@ -119,8 +130,53 @@
 		}
 	}
 
-	function buildThemeExt(isDark: boolean, isCompact: boolean, showGutter: boolean): Extension {
+	function buildThemeExt(
+		isDark: boolean,
+		isCompact: boolean,
+		showGutter: boolean,
+		isSingleLine: boolean
+	): Extension {
 		const catppuccin = isDark ? catppuccinMocha : catppuccinLatte;
+		if (isSingleLine) {
+			const singleLineTheme = EditorView.theme(
+				{
+					'&': {
+						backgroundColor: 'transparent',
+						color: 'var(--ink)',
+						fontFamily: 'var(--font-mono)',
+						fontSize: '0.75rem',
+						width: '100%'
+					},
+					'&.cm-focused': {
+						outline: 'none'
+					},
+					'.cm-scroller': {
+						fontFamily: 'var(--font-mono)',
+						lineHeight: '1.25rem',
+						overflowX: 'auto',
+						overflowY: 'hidden',
+						scrollbarWidth: 'none'
+					},
+					'.cm-scroller::-webkit-scrollbar': {
+						display: 'none'
+					},
+					'.cm-content': {
+						padding: '0',
+						caretColor: 'var(--ink)'
+					},
+					'.cm-line': {
+						padding: '0'
+					},
+					'.cm-placeholder': {
+						color: 'var(--ink2)',
+						opacity: '0.8'
+					}
+				},
+				{ dark: isDark }
+			);
+			return [catppuccin, Prec.highest(singleLineTheme)];
+		}
+
 		// Override only backgrounds and font integration to fit the app's design tokens seamlessly
 		const bgOverride = EditorView.theme(
 			{
@@ -219,29 +275,61 @@
 		return [base, extraClass].filter(Boolean).join(' ');
 	});
 
+	const singleLineFilter = EditorState.transactionFilter.of((tr) => {
+		if (!tr.docChanged || tr.newDoc.lines <= 1) return tr;
+		const collapsed = tr.newDoc.toString().replace(/\r?\n+/g, ' ');
+		const anchor = Math.min(tr.newSelection.main.anchor, collapsed.length);
+		const head = Math.min(tr.newSelection.main.head, collapsed.length);
+		return [
+			tr,
+			{
+				changes: { from: 0, to: tr.newDoc.length, insert: collapsed },
+				selection: { anchor, head }
+			}
+		];
+	});
+
+	function buildAriaExt(label: string, isSingleLine: boolean): Extension {
+		return EditorView.contentAttributes.of(
+			isSingleLine
+				? {
+						'aria-label': label,
+						autocomplete: 'off',
+						spellcheck: 'false'
+					}
+				: {
+						'aria-label': label
+					}
+		);
+	}
+
 	onMount(() => {
 		if (!hostEl) return;
 
-		const setup = lineNumbers ? basicSetup : minimalSetup;
+		const setup = lineNumbers && !singleLine ? basicSetup : minimalSetup;
 
 		view = new EditorView({
 			state: EditorState.create({
 				doc: value ?? '',
 				extensions: [
 					setup,
-					keymap.of([indentWithTab]),
+					...(singleLine ? [singleLineFilter] : [keymap.of([indentWithTab])]),
 					indentUnit.of(' '.repeat(Math.max(1, tabSize))),
 					EditorState.tabSize.of(Math.max(1, tabSize)),
-					EditorView.contentAttributes.of({
-						'aria-label': ariaLabel
-					}),
-					themeCompartment.of(buildThemeExt(isDarkTheme(), compact, lineNumbers)),
+					ariaCompartment.of(buildAriaExt(ariaLabel, singleLine)),
+					themeCompartment.of(buildThemeExt(isDarkTheme(), compact, lineNumbers, singleLine)),
 					langCompartment.of([]),
-					readonlyCompartment.of(EditorState.readOnly.of(readonly)),
-					wrappingCompartment.of(lineWrapping ? EditorView.lineWrapping : []),
+					readonlyCompartment.of([
+						EditorState.readOnly.of(readonly),
+						EditorView.editable.of(editable)
+					]),
+					wrappingCompartment.of(
+						singleLine ? [] : lineWrapping ? EditorView.lineWrapping : []
+					),
+					...(singleLine ? [] : [EditorView.lineWrapping]),
 					placeholderCompartment.of(placeholder ? cmPlaceholder(placeholder) : []),
 					modEnterCompartment.of(buildModEnterExt(onModEnter)),
-					EditorView.lineWrapping,
+					extraExtensionsCompartment.of(extensions ?? []),
 					EditorView.updateListener.of((update) => {
 						if (update.docChanged) {
 							const next = update.state.doc.toString();
@@ -256,12 +344,16 @@
 			parent: hostEl
 		});
 
+		onReady?.(view);
+
 		void applyLanguageAsync(autoDetectedLanguage, filename);
 
 		const observer = new MutationObserver(() => {
 			if (!view) return;
 			view.dispatch({
-				effects: themeCompartment.reconfigure(buildThemeExt(isDarkTheme(), compact, lineNumbers))
+				effects: themeCompartment.reconfigure(
+					buildThemeExt(isDarkTheme(), compact, lineNumbers, singleLine)
+				)
 			});
 		});
 
@@ -297,17 +389,24 @@
 
 	$effect(() => {
 		const nextReadonly = readonly;
+		const nextEditable = editable;
 		if (!view) return;
 		view.dispatch({
-			effects: readonlyCompartment.reconfigure(EditorState.readOnly.of(nextReadonly))
+			effects: readonlyCompartment.reconfigure([
+				EditorState.readOnly.of(nextReadonly),
+				EditorView.editable.of(nextEditable)
+			])
 		});
 	});
 
 	$effect(() => {
 		const nextWrap = lineWrapping;
+		const isSingle = singleLine;
 		if (!view) return;
 		view.dispatch({
-			effects: wrappingCompartment.reconfigure(nextWrap ? EditorView.lineWrapping : [])
+			effects: wrappingCompartment.reconfigure(
+				isSingle ? [] : nextWrap ? EditorView.lineWrapping : []
+			)
 		});
 	});
 
@@ -326,6 +425,23 @@
 		if (!view) return;
 		view.dispatch({
 			effects: modEnterCompartment.reconfigure(buildModEnterExt(handler))
+		});
+	});
+
+	$effect(() => {
+		const nextLabel = ariaLabel;
+		const isSingle = singleLine;
+		if (!view) return;
+		view.dispatch({
+			effects: ariaCompartment.reconfigure(buildAriaExt(nextLabel, isSingle))
+		});
+	});
+
+	$effect(() => {
+		const nextExts = extensions;
+		if (!view) return;
+		view.dispatch({
+			effects: extraExtensionsCompartment.reconfigure(nextExts ?? [])
 		});
 	});
 </script>

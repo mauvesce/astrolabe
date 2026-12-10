@@ -28,6 +28,7 @@ export { default as Sidebar } from './Sidebar.svelte';
 export { default as SidebarItem } from './SidebarItem.svelte';
 export {
 	default as SqlClauseInput,
+	type SqlClauseDialect,
 	type SqlSuggestion
 } from './SqlClauseInput.svelte';
 export { default as StatItem } from './StatItem.svelte';
