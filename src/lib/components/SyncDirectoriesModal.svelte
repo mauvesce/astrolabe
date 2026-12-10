@@ -168,14 +168,22 @@
 		pickingLocalDir = true;
 		pickerError = '';
 		try {
-			const res = await fetch('/api/workspace/pick-directory', { method: 'POST' });
-			const body = (await res.json()) as {
-				path?: string | null;
-				cancelled?: boolean;
-				error?: string;
-			};
+			const res = await fetch('/api/workspace/pick-directory', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: '{}'
+			});
+			const raw = await res.text();
+			let body: { path?: string | null; cancelled?: boolean; error?: string } = {};
+			try {
+				body = raw ? (JSON.parse(raw) as typeof body) : {};
+			} catch {
+				body = { error: raw.trim() || `Folder picker failed (HTTP ${res.status}).` };
+			}
 			if (body.error) {
 				pickerError = body.error;
+			} else if (!res.ok) {
+				pickerError = `Folder picker failed (HTTP ${res.status}).`;
 			} else if (body.path) {
 				target.workingDir = body.path;
 				if (!target.label.trim() || /^(Local|Server|Target) \d+$/.test(target.label.trim())) {

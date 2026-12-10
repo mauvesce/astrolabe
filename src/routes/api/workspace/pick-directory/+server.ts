@@ -8,11 +8,15 @@ const execFileAsync = promisify(execFile);
 async function pickDirectoryNative(): Promise<{ path: string | null; cancelled: boolean }> {
 	if (process.platform === 'darwin') {
 		try {
-			const { stdout } = await execFileAsync('osascript', [
+			const { stdout } = await execFileAsync('/usr/bin/osascript', [
+				'-e',
+				'activate',
 				'-e',
 				'POSIX path of (choose folder with prompt "Select Astrolabe Workspace Directory")'
 			]);
-			const selected = stdout.trim().replace(/\/+$/, '') || '/';
+			const trimmed = stdout.trim();
+			if (!trimmed) return { path: null, cancelled: true };
+			const selected = trimmed.replace(/\/+$/, '') || '/';
 			return { path: selected, cancelled: false };
 		} catch (err) {
 			const stderr = (err as { stderr?: string })?.stderr || '';

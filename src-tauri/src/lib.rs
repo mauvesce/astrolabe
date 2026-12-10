@@ -39,8 +39,7 @@ pub fn run() {
                 .expect("failed to create `astrolabe-server` binary command")
                 .env("HOST", "127.0.0.1")
                 .env("PORT", "0")
-                .env("APP_SESSION_TOKEN", &token)
-                .env("ORIGIN", "http://127.0.0.1");
+                .env("APP_SESSION_TOKEN", &token);
 
             if let Some(config_dir) = app_config_dir {
                 sidecar_cmd = sidecar_cmd.env("ASTROLABE_CONFIG_DIR", config_dir);
