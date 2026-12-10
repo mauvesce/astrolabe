@@ -48,6 +48,11 @@ interface PersistedDbExplorerTabsState {
 	activeTabId: string;
 }
 
+interface PersistedDbExplorerTabsStorage {
+	version: 2;
+	byWorkspace: Record<string, PersistedDbExplorerTabsState>;
+}
+
 function makeId(prefix: string): string {
 	return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -129,6 +134,7 @@ interface GeneralQueryApiResponse {
 export class DbExplorerStore {
 	initialized = $state<boolean>(false);
 	loadingCatalog = $state<boolean>(false);
+	activeWorkspaceId = $state<string>('__default__');
 	activeWorkspaceName = $state<string>('All Environments');
 	activeWorkspaceConnectionIds = $state<string[] | undefined>(undefined);
 	connections = $state<DbExplorerConnection[]>([]);
@@ -212,7 +218,11 @@ export class DbExplorerStore {
 	private queryTokens = new Map<string, number>();
 	private activeQueryIds = new Map<string, string>();
 	private initPromise: Promise<void> | null = null;
-	private tabsRestored = false;
+	private workspaceTabsCache = new Map<
+		string,
+		{ tabs: DbExplorerTab[]; activeTabId: string }
+	>();
+	private restoredWorkspaces = new Set<string>();
 
 	workspaceConnections = $derived<DbExplorerConnection[]>(
 		this.activeWorkspaceConnectionIds !== undefined
@@ -299,11 +309,11 @@ export class DbExplorerStore {
 				this.copyScripts = payload.data.copyScripts ?? [];
 				this.history = payload.data.history ?? [];
 				this.syncWorkspaceConnections(workspaceDbConns);
-				this.restoreTabsFromStorage();
+				this.restoreTabsForWorkspace(this.activeWorkspaceId);
 				this.initialized = true;
 			} catch (err) {
 				this.syncWorkspaceConnections(workspaceDbConns);
-				this.restoreTabsFromStorage();
+				this.restoreTabsForWorkspace(this.activeWorkspaceId);
 				this.initialized = true;
 				this.showToast(
 					err instanceof Error ? err.message : 'Failed to initialize Database Explorer',
@@ -363,7 +373,8 @@ export class DbExplorerStore {
 		}
 	}
 
-	syncWorkspaceScope(name: string, connectionIds?: string[]) {
+	syncWorkspaceScope(workspaceId: string, name: string, connectionIds?: string[]) {
+		const nextId = workspaceId || '__default__';
 		const nextName = name || 'All Environments';
 		if (this.activeWorkspaceName !== nextName) {
 			this.activeWorkspaceName = nextName;
@@ -377,6 +388,34 @@ export class DbExplorerStore {
 				prevIds.every((id, i) => id === connectionIds[i]));
 		if (!sameIds) {
 			this.activeWorkspaceConnectionIds = connectionIds ? [...connectionIds] : undefined;
+		}
+
+		if (this.activeWorkspaceId !== nextId) {
+			const prevId = this.activeWorkspaceId;
+			if (this.initialized) {
+				this.workspaceTabsCache.set(prevId, {
+					tabs: this.tabs,
+					activeTabId: this.activeTabId
+				});
+				this.persistTabsToStorage(prevId);
+				if (this.inspector.open) {
+					this.inspector.open = false;
+				}
+			}
+
+			this.activeWorkspaceId = nextId;
+
+			if (this.initialized) {
+				const cached = this.workspaceTabsCache.get(nextId);
+				if (cached) {
+					this.tabs = cached.tabs;
+					this.activeTabId = cached.activeTabId;
+				} else {
+					this.tabs = [];
+					this.activeTabId = '';
+					this.restoreTabsForWorkspace(nextId);
+				}
+			}
 		}
 	}
 
@@ -768,7 +807,36 @@ export class DbExplorerStore {
 		};
 	}
 
-	persistTabsToStorage() {
+	private readPersistedTabsStorage(): Record<string, PersistedDbExplorerTabsState> {
+		if (typeof localStorage === 'undefined') return {};
+		try {
+			const raw = localStorage.getItem(DB_EXPLORER_TABS_STORAGE_KEY);
+			if (!raw) return {};
+			const parsed = JSON.parse(raw) as
+				| Partial<PersistedDbExplorerTabsStorage>
+				| Partial<PersistedDbExplorerTabsState>
+				| null;
+			if (!parsed || typeof parsed !== 'object') return {};
+			if ('byWorkspace' in parsed && parsed.byWorkspace && typeof parsed.byWorkspace === 'object') {
+				return { ...parsed.byWorkspace };
+			}
+			// Backwards-compatible migration from v1 flat { tabs, activeTabId }
+			if ('tabs' in parsed && Array.isArray(parsed.tabs)) {
+				return {
+					[this.activeWorkspaceId]: {
+						tabs: parsed.tabs,
+						activeTabId: typeof parsed.activeTabId === 'string' ? parsed.activeTabId : ''
+					}
+				};
+			}
+		} catch {
+			// ignore corrupt localStorage payload
+		}
+		return {};
+	}
+
+	persistTabsToStorage(workspaceId = this.activeWorkspaceId) {
+		const wsKey = workspaceId || '__default__';
 		const payload: PersistedDbExplorerTabsState = {
 			tabs: this.tabs.map((t) => ({
 				id: t.id,
@@ -788,20 +856,26 @@ export class DbExplorerStore {
 		};
 		if (typeof localStorage === 'undefined') return;
 		try {
-			localStorage.setItem(DB_EXPLORER_TABS_STORAGE_KEY, JSON.stringify(payload));
+			const byWorkspace = this.readPersistedTabsStorage();
+			byWorkspace[wsKey] = payload;
+			const storage: PersistedDbExplorerTabsStorage = {
+				version: 2,
+				byWorkspace
+			};
+			localStorage.setItem(DB_EXPLORER_TABS_STORAGE_KEY, JSON.stringify(storage));
 		} catch {
 			// ignore storage quota/security errors
 		}
 	}
 
-	private restoreTabsFromStorage() {
-		if (this.tabsRestored) return;
-		this.tabsRestored = true;
+	private restoreTabsForWorkspace(workspaceId: string) {
+		const wsKey = workspaceId || '__default__';
+		if (this.restoredWorkspaces.has(wsKey)) return;
+		this.restoredWorkspaces.add(wsKey);
 		if (this.tabs.length > 0 || typeof localStorage === 'undefined') return;
 		try {
-			const raw = localStorage.getItem(DB_EXPLORER_TABS_STORAGE_KEY);
-			if (!raw) return;
-			const parsed = JSON.parse(raw) as Partial<PersistedDbExplorerTabsState> | null;
+			const byWorkspace = this.readPersistedTabsStorage();
+			const parsed = byWorkspace[wsKey];
 			if (!parsed || !Array.isArray(parsed.tabs)) return;
 
 			const connIds = new Set(this.connections.map((c) => c.id));

@@ -1,16 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import type { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import type { ApiTab, DbTab } from "$lib/types/workspace";
   import ApiConfigModal from "./ApiConfigModal.svelte";
   import PhIcon from "./PhIcon.svelte";
   import { Button, SegmentedControl, Select, type SelectOption } from "./ui";
-
-  const LAST_WORKSPACE_STORAGE_KEYS = {
-    api: "bench_last_api_workspace",
-    sync: "bench_last_sync_workspace",
-    export: "bench_last_db_workspace",
-  } as const;
 
   interface Props {
     store: WorkspaceStore;
@@ -21,70 +14,6 @@
   let apiConfigOpen = $state<boolean>(false);
   let syncPathDraft = $state<string>("");
   let syncPathInputEl = $state<HTMLInputElement | null>(null);
-  let workspaceStorageReady = $state<boolean>(false);
-
-  onMount(() => {
-    try {
-      const savedApiId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.api);
-      if (
-        savedApiId &&
-        savedApiId !== store.activeApiId &&
-        store.data.apis.some((api) => api.id === savedApiId)
-      ) {
-        store.selectApi(savedApiId);
-      }
-
-      const savedSyncId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
-      if (
-        savedSyncId &&
-        savedSyncId !== store.syncSel &&
-        store.data.syncWorkspaces.some((sw) => sw.id === savedSyncId)
-      ) {
-        store.selectSyncWorkspace(savedSyncId);
-      }
-
-      const savedDbWorkspaceId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.export);
-      if (
-        savedDbWorkspaceId &&
-        savedDbWorkspaceId !== store.exportWorkspaceSel &&
-        store.data.exportWorkspaces.some((ew) => ew.id === savedDbWorkspaceId)
-      ) {
-        store.selectExportWorkspace(savedDbWorkspaceId);
-      }
-    } catch {
-      // Ignore storage access errors (e.g. private mode / restricted storage)
-    }
-    workspaceStorageReady = true;
-  });
-
-  $effect(() => {
-    const apiId = store.activeApiId;
-    const syncId = store.syncSel;
-    const dbWorkspaceId = store.exportWorkspaceSel;
-    if (!workspaceStorageReady) return;
-
-    try {
-      if (apiId) {
-        localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.api, apiId);
-      } else {
-        localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.api);
-      }
-
-      if (syncId) {
-        localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.sync, syncId);
-      } else {
-        localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
-      }
-
-      if (dbWorkspaceId) {
-        localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.export, dbWorkspaceId);
-      } else {
-        localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.export);
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  });
 
   let currentSyncPath = $derived(store.syncSelectedPath || store.syncCurrentDir || "");
 

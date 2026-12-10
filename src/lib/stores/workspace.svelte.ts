@@ -105,6 +105,12 @@ async function readNdjsonStream<T>(
 	}
 }
 
+export const LAST_WORKSPACE_STORAGE_KEYS = {
+	api: 'bench_last_api_workspace',
+	sync: 'bench_last_sync_workspace',
+	export: 'bench_last_db_workspace'
+} as const;
+
 export class WorkspaceStore {
 	data = $state<WorkspaceData>({
 		settings: { theme: 'system', dataDir: '', defaultApi: '' },
@@ -357,6 +363,68 @@ export class WorkspaceStore {
 		this.syncExplorerWorkspace();
 		if (typeof localStorage !== 'undefined') {
 			this.exportSheetTipDismissed = localStorage.getItem('bench_export_sheet_tip_dismissed') === '1';
+		}
+	}
+
+	restoreLastWorkspacesFromStorage(): void {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			const savedApiId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.api);
+			if (
+				savedApiId &&
+				savedApiId !== this.activeApiId &&
+				this.data.apis.some((api) => api.id === savedApiId)
+			) {
+				this.selectApi(savedApiId);
+			}
+
+			const savedSyncId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
+			if (
+				savedSyncId &&
+				savedSyncId !== this.syncSel &&
+				this.data.syncWorkspaces.some((sw) => sw.id === savedSyncId)
+			) {
+				this.selectSyncWorkspace(savedSyncId);
+			}
+
+			const savedDbWorkspaceId = localStorage.getItem(LAST_WORKSPACE_STORAGE_KEYS.export);
+			if (
+				savedDbWorkspaceId &&
+				savedDbWorkspaceId !== this.exportWorkspaceSel &&
+				this.data.exportWorkspaces.some((ew) => ew.id === savedDbWorkspaceId)
+			) {
+				this.selectExportWorkspace(savedDbWorkspaceId);
+			}
+		} catch {
+			// Ignore storage access errors (e.g. private mode / restricted storage)
+		}
+	}
+
+	persistLastWorkspacesToStorage(): void {
+		const apiId = this.activeApiId;
+		const syncId = this.syncSel;
+		const dbWorkspaceId = this.exportWorkspaceSel;
+		if (typeof localStorage === 'undefined') return;
+		try {
+			if (apiId) {
+				localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.api, apiId);
+			} else {
+				localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.api);
+			}
+
+			if (syncId) {
+				localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.sync, syncId);
+			} else {
+				localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.sync);
+			}
+
+			if (dbWorkspaceId) {
+				localStorage.setItem(LAST_WORKSPACE_STORAGE_KEYS.export, dbWorkspaceId);
+			} else {
+				localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEYS.export);
+			}
+		} catch {
+			// Ignore storage access errors
 		}
 	}
 
@@ -1784,7 +1852,11 @@ export class WorkspaceStore {
 
 	syncExplorerWorkspace(): void {
 		const ws = this.activeExportWorkspace;
-		this.dbExplorer.syncWorkspaceScope(ws?.name ?? 'All Environments', ws?.connectionIds);
+		this.dbExplorer.syncWorkspaceScope(
+			ws?.id || '__default__',
+			ws?.name ?? 'All Environments',
+			ws?.connectionIds
+		);
 	}
 
 	selectExportWorkspace(workspaceId: string): void {

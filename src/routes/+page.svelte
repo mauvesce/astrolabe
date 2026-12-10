@@ -44,9 +44,11 @@
 	});
 
 	let hashReady = $state<boolean>(false);
+	let workspaceStorageReady = $state<boolean>(false);
 	let syncingFromHash = false;
 
 	onMount(() => {
+		store.restoreLastWorkspacesFromStorage();
 		if (window.location.hash) {
 			syncingFromHash = true;
 			store.applyHash(window.location.hash);
@@ -57,6 +59,7 @@
 			window.history.replaceState(null, '', initialHash);
 		}
 		hashReady = true;
+		workspaceStorageReady = true;
 
 		const onHashChange = () => {
 			syncingFromHash = true;
@@ -66,6 +69,11 @@
 		window.addEventListener('hashchange', onHashChange);
 		void store.refreshActiveConnections();
 		return () => window.removeEventListener('hashchange', onHashChange);
+	});
+
+	$effect(() => {
+		if (!workspaceStorageReady) return;
+		store.persistLastWorkspacesToStorage();
 	});
 
 	$effect(() => {
@@ -115,10 +123,11 @@
 
 	$effect(() => {
 		const ws = store.activeExportWorkspace;
+		const wsId = ws?.id || '__default__';
 		const wsName = ws?.name ?? 'All Environments';
 		const wsConnIds = ws?.connectionIds ? [...ws.connectionIds] : undefined;
 		untrack(() => {
-			store.dbExplorer.syncWorkspaceScope(wsName, wsConnIds);
+			store.dbExplorer.syncWorkspaceScope(wsId, wsName, wsConnIds);
 		});
 	});
 
