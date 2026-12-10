@@ -184,7 +184,7 @@
 
 	<!-- Top Toolbar OR Search Replacement Bar -->
 	{#if searchOpen}
-		<Toolbar borderBottom class="panel-enter !p-2">
+		<Toolbar borderBottom class="!p-2">
 			<div class="flex min-w-0 flex-1 items-center gap-1.5">
 				<SearchInput
 					bind:inputEl={searchInputEl}
@@ -316,7 +316,7 @@
 	{/if}
 
 	{#if loading}
-		<div class="panel-enter flex flex-1 flex-col gap-3 px-4 py-6">
+		<div class="flex flex-1 flex-col gap-3 px-4 py-6">
 			<div class="text-xs font-medium text-ink-muted">Sending request…</div>
 			<div class="space-y-2 opacity-60">
 				<div class="h-3.5 w-3/4 animate-pulse rounded bg-sel"></div>
@@ -381,7 +381,7 @@
 						{#if filter.trim() && !searchOpen}
 							<button
 								type="button"
-								class="inline-flex items-center gap-1 rounded bg-sel px-1.5 py-0.5 font-mono text-xs text-ink transition-[background-color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.96]"
+								class="inline-flex items-center gap-1 rounded bg-sel px-1.5 py-0.5 font-mono text-xs text-ink transition-[background-color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.98]"
 								data-tip="Edit or clear filter"
 								onclick={() => onFilterChange?.('')}
 							>
@@ -397,7 +397,7 @@
 			{/if}
 
 			{#if rawView}
-				<div class="panel-enter min-h-0 flex-1 overflow-auto px-4 pb-4 pt-2">
+				<div class="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-2">
 					<pre
 						class="m-0 overflow-auto rounded-r1 bg-field px-3 py-2.5 font-mono text-xs leading-relaxed"
 					>{response.format === 'xml'
@@ -405,7 +405,7 @@
 							: JSON.stringify(response.data, null, 2)}</pre>
 				</div>
 			{:else}
-				<div class="jt panel-enter min-h-0 flex-1 overflow-auto px-2 pb-3 pt-0.5">
+				<div class="jt min-h-0 flex-1 overflow-auto px-2 pb-3 pt-0.5">
 					<JsonTreeNode
 						value={response.data}
 						query={filter}
@@ -417,7 +417,7 @@
 				</div>
 			{/if}
 		{:else if detailTab === 'headers'}
-			<div class="panel-enter min-h-0 flex-1 overflow-auto p-4">
+			<div class="min-h-0 flex-1 overflow-auto p-4">
 				<div class="mb-4 grid grid-cols-2 gap-2 rounded-r2 bg-field p-3 text-xs md:grid-cols-3">
 					<StatItem
 						label="Status"
@@ -482,7 +482,7 @@
 			</div>
 		{:else if detailTab === 'request' && response.requestDetails}
 			{@const req = response.requestDetails}
-			<div class="panel-enter min-h-0 flex-1 overflow-auto p-4">
+			<div class="min-h-0 flex-1 overflow-auto p-4">
 				<div class="mb-4 rounded-r2 bg-field p-3 text-xs">
 					<div class="mb-1 flex items-center justify-between gap-2 text-ink-muted">
 						<span>Sent URL</span>

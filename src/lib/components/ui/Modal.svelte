@@ -1,10 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import PhIcon from '../PhIcon.svelte';
 	import Button from './Button.svelte';
-	import { DIALOG_IN, DIALOG_OUT, subtleShift } from './transitions';
+	import { DIALOG_IN, DIALOG_OUT, PALETTE_IN, PALETTE_OUT, easeCriticallyDamped, subtleShift } from './transitions';
 
 	type ModalSize = 'xs' | 'sm' | 'md' | 'lg' | 'full';
 
@@ -14,6 +13,7 @@
 		title?: string;
 		subtitle?: string;
 		size?: ModalSize;
+		transitionPreset?: 'dialog' | 'palette';
 		closeOnBackdrop?: boolean;
 		closeOnEscape?: boolean;
 		showClose?: boolean;
@@ -30,6 +30,7 @@
 		title,
 		subtitle,
 		size = 'md',
+		transitionPreset = 'dialog',
 		closeOnBackdrop = true,
 		closeOnEscape = true,
 		showClose = true,
@@ -62,8 +63,8 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
-		in:fade={{ duration: 150, easing: cubicOut }}
-		out:fade={{ duration: 120, easing: cubicOut }}
+		in:fade={{ duration: transitionPreset === 'palette' ? 100 : 130, easing: easeCriticallyDamped }}
+		out:fade={{ duration: transitionPreset === 'palette' ? 80 : 100, easing: easeCriticallyDamped }}
 		class="fixed inset-0 z-40 grid place-items-center bg-scrim p-3"
 		role="presentation"
 		onclick={(e) => {
@@ -73,9 +74,11 @@
 		}}
 	>
 		<div
-			in:subtleShift={DIALOG_IN}
-			out:subtleShift={DIALOG_OUT}
-			class="flex flex-col overflow-hidden rounded-r4 bg-sheet shadow-pop {sizeClass} {extraClass}"
+			in:subtleShift={transitionPreset === 'palette' ? PALETTE_IN : DIALOG_IN}
+			out:subtleShift={transitionPreset === 'palette' ? PALETTE_OUT : DIALOG_OUT}
+			class="flex flex-col overflow-hidden rounded-r4 bg-sheet shadow-pop {transitionPreset === 'palette'
+				? 'origin-top'
+				: 'origin-center'} {sizeClass} {extraClass}"
 			role="dialog"
 			aria-modal="true"
 			aria-label={ariaLabel || title || 'Dialog'}

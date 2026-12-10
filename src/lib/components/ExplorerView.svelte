@@ -335,7 +335,7 @@
 				/>
 
 				{#if activeSubTab === 'params'}
-					<div class="panel-enter">
+					<div>
 						{#each ep.params as param, idx (idx)}
 							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 								<Input
@@ -380,7 +380,7 @@
 						</Button>
 					</div>
 				{:else if activeSubTab === 'headers'}
-					<div class="panel-enter">
+					<div>
 						<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
 							<span>Request headers</span>
 							<em class="font-mono text-xs not-italic opacity-90">overrides API headers</em>
@@ -478,7 +478,7 @@
 						</div>
 					</div>
 				{:else}
-					<div class="panel-enter">
+					<div>
 						<CodeMirror
 							language={api.protocol === 'soap' ? 'xml' : 'auto'}
 							surface="field"

@@ -255,7 +255,7 @@
 						</button>
 						<button
 							type="button"
-							class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.96] after:absolute after:-inset-1.5"
+							class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.98] after:absolute after:-inset-1.5"
 							aria-label={`Close ${tab.title}`}
 							onclick={(e) => {
 								e.stopPropagation();

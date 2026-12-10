@@ -240,7 +240,7 @@
 	}
 
 	.bench-btn:active {
-		transform: scale(0.96);
+		transform: scale(0.98);
 	}
 
 	.bench-btn:disabled {
@@ -354,49 +354,27 @@
 	}
 
 	.dlg-enter {
-		animation: dlg-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+		animation: dlg-in 0.14s var(--ease);
 	}
 
 	.scrim-enter {
-		animation: scrim-in 0.14s ease-out;
-	}
-
-	.view-enter {
-		animation: view-in 0.17s cubic-bezier(0.16, 1, 0.3, 1);
-	}
-
-	.panel-enter {
-		animation: panel-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+		animation: scrim-in 0.12s var(--ease);
 	}
 
 	.toast-enter {
-		animation: toast-in 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+		animation: toast-in 0.12s var(--ease);
 	}
 
 	@keyframes dlg-in {
 		from {
 			opacity: 0;
-			transform: translateY(6px) scale(0.985);
+			transform: translateY(4px) scale(0.98);
 		}
 	}
 
 	@keyframes scrim-in {
 		from {
 			opacity: 0;
-		}
-	}
-
-	@keyframes view-in {
-		from {
-			opacity: 0;
-			transform: translateY(4px);
-		}
-	}
-
-	@keyframes panel-in {
-		from {
-			opacity: 0;
-			transform: translateY(3px);
 		}
 	}
 
@@ -410,6 +388,33 @@
 	.bench-tooltip {
 		background: var(--tip-bg);
 		color: var(--tip-ink);
+		box-shadow: var(--elev);
+		opacity: 0;
+		transform: scale(0.96) translateY(2px);
+		transition:
+			transform 125ms cubic-bezier(0.23, 1, 0.32, 1),
+			opacity 125ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.bench-tooltip[data-side='bottom'] {
+		transform: scale(0.96) translateY(-2px);
+	}
+
+	.bench-tooltip[data-state='open'] {
+		opacity: 1;
+		transform: scale(1) translateY(0);
+	}
+
+	.bench-tooltip[data-instant] {
+		transition-duration: 0ms;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.bench-tooltip,
+		.bench-tooltip[data-side='bottom'] {
+			transform: none;
+			transition: opacity 100ms ease;
+		}
 	}
 
 	/* Syntax highlighting (highlight.js token scopes) & code diff rows */

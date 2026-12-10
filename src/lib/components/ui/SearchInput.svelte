@@ -54,9 +54,9 @@
 	{#if value}
 		<button
 			type="button"
-			in:subtleShift={{ duration: 120, y: 0, scale: 0.7 }}
-			out:subtleShift={{ duration: 90, y: 0, scale: 0.7 }}
-			class="absolute grid place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.96] after:absolute after:-inset-2 {size === 'sm'
+			in:subtleShift={{ duration: 100, y: 0, scale: 0.92 }}
+			out:subtleShift={{ duration: 80, y: 0, scale: 0.92 }}
+			class="absolute grid place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] after:absolute after:-inset-2 {size === 'sm'
 				? 'right-1 h-5 w-5'
 				: 'right-1.5 top-1 h-6 w-6'}"
 			aria-label="Clear search"

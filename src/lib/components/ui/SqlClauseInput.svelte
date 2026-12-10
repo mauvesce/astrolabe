@@ -179,7 +179,7 @@
 		{#if value}
 			<button
 				type="button"
-				class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.96] after:absolute after:-inset-2"
+				class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] after:absolute after:-inset-2"
 				aria-label={`Clear ${prefix}`}
 				data-tip={`Clear ${prefix}`}
 				onmousedown={(e) => e.preventDefault()}

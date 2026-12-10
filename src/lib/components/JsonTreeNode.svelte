@@ -170,7 +170,7 @@
 				<span class="row-action flex flex-none items-center gap-1 font-sans text-xs">
 					<button
 						type="button"
-						class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
+						class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
 						title="Copy JSON value"
 						onclick={(e) => {
 							e.preventDefault();
@@ -183,7 +183,7 @@
 					{#if path}
 						<button
 							type="button"
-							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
+							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
 							title="Copy path"
 							onclick={(e) => {
 								e.preventDefault();
@@ -197,7 +197,7 @@
 					{#if keyName !== null && keyName !== ''}
 						<button
 							type="button"
-							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
+							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
 							title="Copy key and value"
 							onclick={(e) => {
 								e.preventDefault();
@@ -249,7 +249,7 @@
 		<span class="row-action flex flex-none items-center gap-1 font-sans text-xs">
 			<button
 				type="button"
-				class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
+				class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
 				title="Copy value"
 				onclick={() => triggerCopy('value')}
 			>
@@ -258,7 +258,7 @@
 			{#if path}
 				<button
 					type="button"
-					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
+					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
 					title="Copy path"
 					onclick={() => triggerCopy('path')}
 				>
@@ -268,7 +268,7 @@
 			{#if keyName !== null && keyName !== ''}
 				<button
 					type="button"
-					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.96]"
+					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
 					title="Copy key and value"
 					onclick={() => triggerCopy('both')}
 				>

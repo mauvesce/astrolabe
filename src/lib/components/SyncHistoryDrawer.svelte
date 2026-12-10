@@ -202,7 +202,7 @@
 					{@const syncedHosts = entry.results.filter((r) => r.status === 'synced')}
 					{@const errorHosts = entry.results.filter((r) => r.status === 'error')}
 					{@const hasSnapshots = entry.fileSnapshots.length > 0}
-					<div class="flex items-center gap-2.5 px-3 py-2 transition-colors duration-100 ease-ui hover:bg-hover/60">
+					<div class="flex items-center gap-2.5 px-3 py-2 hover:bg-hover/60">
 						<PhIcon
 							name={entry.ok ? 'check-circle' : 'warning-circle'}
 							weight="fill"
@@ -215,7 +215,7 @@
 						</span>
 
 						<span
-							class="shrink-0 rounded px-1.5 py-0.5 font-mono text-method font-semibold uppercase {entry.kind === 'revert'
+							class="shrink-0 rounded-r1 px-1.5 py-0.5 font-mono text-method font-semibold uppercase {entry.kind === 'revert'
 								? 'bg-sel text-method-put'
 								: 'bg-acc-soft text-acc'}"
 						>

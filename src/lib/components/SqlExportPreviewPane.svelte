@@ -266,7 +266,7 @@
 
 	<!-- Body -->
 	{#if loading}
-		<div class="panel-enter flex flex-1 flex-col gap-2.5 p-4">
+		<div class="flex flex-1 flex-col gap-2.5 p-4">
 			<div class="text-xs text-ink-muted">Running query preview…</div>
 			<div class="space-y-1.5 opacity-60">
 				<div class="h-8 w-full animate-pulse rounded bg-sel"></div>

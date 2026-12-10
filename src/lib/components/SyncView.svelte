@@ -217,14 +217,14 @@
 					{@const isLocal = isLocalTarget(target)}
 					{@const conn = isLocal ? undefined : connFor(target)}
 					<div
-						class="rounded-r1 transition-colors duration-100 ease-ui {isMaster
+						class="rounded-r1 {isMaster
 							? 'bg-sel font-medium'
 							: 'hover:bg-hover'}"
 					>
 						<div class="row-reveal flex min-h-8 items-center gap-2 px-2 py-1">
 							<button
 								type="button"
-								class="relative grid h-5 w-5 shrink-0 place-items-center rounded-r1 text-ink-muted transition-[opacity,color,transform] duration-150 ease-ui hover:text-ink active:enabled:scale-[0.96] after:absolute after:-inset-1.5 {isMaster
+								class="relative grid h-5 w-5 shrink-0 place-items-center rounded-r1 text-ink-muted transition-[opacity,color,transform] duration-150 ease-ui hover:text-ink active:enabled:scale-[0.98] after:absolute after:-inset-1.5 {isMaster
 									? 'opacity-40'
 									: ''}"
 								disabled={isMaster}
@@ -360,7 +360,7 @@
 				{/if}
 
 				{#if store.syncError}
-					<StatusNotice tone="error" class="panel-enter mx-1 my-2 rounded-r2">
+					<StatusNotice tone="error" class="mx-1 my-2 rounded-r2">
 						<div class="space-y-2">
 							<div class="break-words">{store.syncError}</div>
 							<div class="flex items-center gap-1.5">
@@ -416,7 +416,7 @@
 							store.syncCompare?.entryType === 'file' && store.syncSelectedPath === entry.path}
 						{@const isQueued = store.isSyncQueued(entry.path)}
 						<div
-							class="row-reveal flex min-h-9 w-full items-center gap-1 rounded-r1 px-1.5 transition-colors {isSelectedFile
+							class="row-reveal flex min-h-9 w-full items-center gap-1 rounded-r1 px-1.5 {isSelectedFile
 								? 'bg-sel font-medium'
 								: 'hover:bg-hover'}"
 						>
@@ -474,7 +474,7 @@
 			</div>
 
 			{#if store.syncSelectedQueue.length > 0}
-				<div class="panel-enter flex h-1/4 min-h-28 shrink-0 flex-col overflow-hidden shadow-inset-top">
+				<div class="flex h-1/4 min-h-28 shrink-0 flex-col overflow-hidden shadow-inset-top">
 					<div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
 						<span class="font-semibold text-ink-muted tabular-nums">
 							Selected ({store.syncSelectedQueue.length})

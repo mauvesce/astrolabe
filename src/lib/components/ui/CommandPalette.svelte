@@ -183,6 +183,7 @@
 		onClose?.();
 	}}
 	size="sm"
+	transitionPreset="palette"
 	showClose={false}
 	{ariaLabel}
 	class="!max-w-[600px]"
@@ -215,7 +216,7 @@
 					role="option"
 					aria-selected={active}
 					data-cp-idx={idx}
-					class="flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-xs transition-colors duration-100 ease-ui {active
+					class="flex w-full items-center gap-2.5 rounded-r1 px-2.5 py-2 text-left text-xs {active
 						? 'bg-sel text-ink'
 						: 'text-ink hover:bg-hover'}"
 					onmouseenter={() => (activeIdx = idx)}

@@ -452,7 +452,7 @@
 				</div>
 
 				{#if runResult && !runResult.ok && runResult.error}
-					<StatusNotice tone="error" class="panel-enter mb-2.5 rounded-r2 bg-sheet px-3.5 py-2.5 shadow-elev">
+					<StatusNotice tone="error" class="mb-2.5 rounded-r2 bg-sheet px-3.5 py-2.5 shadow-elev">
 						{runResult.error}
 					</StatusNotice>
 				{/if}
@@ -461,7 +461,7 @@
 					<StatusNotice
 						tone="warning"
 						icon="stop-circle"
-						class="panel-enter mb-2.5 rounded-r2 bg-sheet px-3.5 py-2 text-ink shadow-elev"
+						class="mb-2.5 rounded-r2 bg-sheet px-3.5 py-2 text-ink shadow-elev"
 					>
 						Paused at session breakpoint after Step {runResult.stoppedAtBreakpointStep + 1}. Subsequent steps did not run.
 						{#snippet actions()}
@@ -1102,7 +1102,7 @@
 					</div>
 
 					{#if hasBreakpoint}
-						<div class="panel-enter mt-2 flex items-center gap-2">
+						<div class="mt-2 flex items-center gap-2">
 							<div class="h-px flex-1 bg-danger"></div>
 							<div class="flex items-center gap-1.5 rounded-r2 bg-sheet px-2.5 py-1 text-xs font-medium text-danger shadow-elev-s">
 								<PhIcon name="stop-circle" size={14} />

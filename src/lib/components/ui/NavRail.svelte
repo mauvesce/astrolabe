@@ -83,7 +83,7 @@
 					type="button"
 					aria-current={active ? 'page' : undefined}
 					aria-label={item.label}
-					class="relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-r2 px-2 text-left text-xs font-medium transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.96] {active
+					class="relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-r2 px-2 text-left text-xs font-medium transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.98] {active
 						? 'bg-acc-soft text-acc font-semibold'
 						: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 					onclick={() => onChange?.(item.id)}
@@ -113,7 +113,7 @@
 					<button
 						type="button"
 						aria-label={item.tooltip || item.label}
-						class="relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-r2 px-2 text-left text-xs font-medium transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.96] {item.active
+						class="relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-r2 px-2 text-left text-xs font-medium transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.98] {item.active
 							? 'bg-acc-soft text-acc font-semibold'
 							: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 						onclick={() => onFooterClick?.(item.id)}

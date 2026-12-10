@@ -230,7 +230,7 @@
       >
         <button
           type="button"
-          class="inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-0.5 text-xs font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.96]"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-0.5 text-xs font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.98]"
           data-tip={activeMasterTarget.workingDir
             ? `Go to root (${activeMasterTarget.workingDir})`
             : "Go to working directory root"}

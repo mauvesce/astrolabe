@@ -763,7 +763,7 @@
 													{#if isExpandable}
 														<button
 															type="button"
-															class="flex h-5 items-center gap-0.5 rounded bg-sheet px-1 text-method text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-acc active:scale-[0.96]"
+															class="flex h-5 items-center gap-0.5 rounded bg-sheet px-1 text-method text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-acc active:scale-[0.98]"
 															aria-label={`Inspect ${col.name} value`}
 															data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
 															onclick={(e) => {
@@ -784,7 +784,7 @@
 													{/if}
 													<button
 														type="button"
-														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-ink active:scale-[0.96]"
+														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-ink active:scale-[0.98]"
 														aria-label="Cell actions"
 														data-tip="Cell menu"
 														onclick={(e) => openCellContextMenu(e, row.__rowKey, col.name)}

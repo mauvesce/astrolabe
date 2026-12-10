@@ -280,7 +280,7 @@
 						>
 							<button
 								type="button"
-								class="relative grid h-6 w-6 shrink-0 place-items-center rounded transition-[opacity,color,transform] duration-150 ease-ui active:scale-[0.96] after:absolute after:-inset-1.5 {isQueued
+								class="relative grid h-6 w-6 shrink-0 place-items-center rounded transition-[opacity,color,transform] duration-150 ease-ui active:scale-[0.98] after:absolute after:-inset-1.5 {isQueued
 									? 'text-acc opacity-100'
 									: 'text-ink-muted opacity-40 hover:text-ink hover:opacity-100'}"
 								aria-label={isQueued
@@ -330,7 +330,7 @@
 
 		{#snippet footer()}
 			{#if activeWorkspace && store.exportBundle.length > 0}
-				<div class="panel-enter flex h-1/4 min-h-32 shrink-0 flex-col overflow-hidden shadow-inset-top">
+				<div class="flex h-1/4 min-h-32 shrink-0 flex-col overflow-hidden shadow-inset-top">
 					<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
 						<span class="font-semibold text-ink-muted tabular-nums">
 							XLSX Workbook ({store.exportBundle.length})
@@ -353,7 +353,7 @@
 										<span class="truncate font-medium text-ink">{qItem.name}</span>
 										<button
 											type="button"
-											class="relative grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.96] after:absolute after:-inset-1.5"
+											class="relative grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] after:absolute after:-inset-1.5"
 											aria-label="Remove {qItem.name}"
 											onclick={() => store.toggleExportBundleItem(qItem)}
 										>
@@ -582,7 +582,7 @@
 					<!-- Arguments Scrollable Right Sidebar (single-line rows, rendered when arguments exist) -->
 					{#if activeQuery.params.length > 0}
 						<aside
-							class="panel-enter flex max-h-56 min-h-0 w-full shrink-0 flex-col shadow-inset-top md:h-full md:max-h-none md:w-80 lg:w-96 md:border-l md:border-line md:shadow-none"
+							class="flex max-h-56 min-h-0 w-full shrink-0 flex-col shadow-inset-top md:h-full md:max-h-none md:w-80 lg:w-96 md:border-l md:border-line md:shadow-none"
 							aria-label="Query arguments"
 						>
 							<div class="flex shrink-0 items-center justify-between gap-1 px-3 py-1.5 shadow-inset-line">
@@ -615,7 +615,7 @@
 							</div>
 
 							{#if addArgOpen}
-								<div class="panel-enter flex shrink-0 items-center gap-1 px-3 py-1.5 shadow-inset-line">
+								<div class="flex shrink-0 items-center gap-1 px-3 py-1.5 shadow-inset-line">
 									<Input
 										size="sm"
 										mono

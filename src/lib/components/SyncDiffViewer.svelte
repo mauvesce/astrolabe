@@ -659,7 +659,7 @@
   </Toolbar>
 
   {#if isCustomActive && customMaster && compare?.entryType === "file"}
-    <Toolbar surface="field" density="sm" borderBottom class="panel-enter text-xs">
+    <Toolbar surface="field" density="sm" borderBottom class="text-xs">
       <div class="flex flex-wrap items-center gap-2">
         <span class="font-medium text-ink">
           {#if manualEditOpen}
@@ -762,7 +762,7 @@
   <!-- Comparison Body -->
   <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
     {#if loading && !compare}
-      <div class="panel-enter flex flex-1 flex-col gap-3 p-4">
+      <div class="flex flex-1 flex-col gap-3 p-4">
         <div class="text-xs font-medium text-ink-muted">Loading…</div>
         <div class="space-y-2 opacity-60">
           <div class="h-4 w-3/4 animate-pulse rounded bg-sel"></div>
@@ -912,7 +912,7 @@
         </div>
       {:else}
         <!-- Full-Width CodeMirror Editor -->
-        <div class="panel-enter flex min-h-0 flex-1 overflow-hidden">
+        <div class="flex min-h-0 flex-1 overflow-hidden">
           <CodeMirror
             filename={compare.relativePath}
             language={lang}
@@ -936,7 +936,7 @@
         : "Target"}
       <!-- Split Diff: Non-scrollable outer shell with collapsible, synchronized scrollable halves -->
       <div
-        class="code-hljs panel-enter flex min-h-0 flex-1 flex-col overflow-hidden font-mono text-code-ui leading-relaxed"
+        class="code-hljs flex min-h-0 flex-1 flex-col overflow-hidden font-mono text-code-ui leading-relaxed"
       >
         {#if splitCollapse === "none"}
           <div
@@ -1378,7 +1378,7 @@
       <!-- Unified Diff -->
       <div
         bind:this={diffScroller}
-        class="code-hljs panel-enter min-h-0 flex-1 overflow-auto font-mono text-code-ui leading-relaxed"
+        class="code-hljs min-h-0 flex-1 overflow-auto font-mono text-code-ui leading-relaxed"
       >
         <div class="{wrapLines ? 'w-full' : 'min-w-full w-max'} py-1.5">
           {#if displayUnified.length === 0}

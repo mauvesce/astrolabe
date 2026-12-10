@@ -50,7 +50,7 @@
 			{indeterminate}
 			{disabled}
 			aria-label={ariaLabel}
-			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.96] {inputClass}"
+			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.98] {inputClass}"
 			onchange={handleChange}
 			{...rest as HTMLInputAttributes}
 		/>
@@ -73,7 +73,7 @@
 			{indeterminate}
 			{disabled}
 			aria-label={ariaLabel}
-			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.96] {inputClass}"
+			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.98] {inputClass}"
 			onchange={handleChange}
 			{...rest as HTMLInputAttributes}
 		/>

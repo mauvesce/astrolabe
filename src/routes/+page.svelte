@@ -206,7 +206,7 @@
 		<TopBar {store} />
 
 		{#key activeViewKey}
-			<div class="view-enter flex min-h-0 flex-1 flex-col">
+			<div class="flex min-h-0 flex-1 flex-col">
 				{#if store.mode === 'command'}
 					<CommandModeView {store} />
 				{:else if store.mode === 'sync'}

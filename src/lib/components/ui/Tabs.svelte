@@ -36,6 +36,40 @@
 		class: extraClass = ''
 	}: Props = $props();
 
+	let tablistEl = $state<HTMLDivElement | null>(null);
+	let indicatorLeft = $state<number>(0);
+	let indicatorWidth = $state<number>(0);
+	let indicatorVisible = $state<boolean>(false);
+	let indicatorAnimated = $state<boolean>(false);
+
+	function measureIndicator(animate: boolean) {
+		if (!tablistEl || variant !== 'underline') return;
+		const activeBtn = tablistEl.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+		if (!activeBtn) {
+			indicatorVisible = false;
+			return;
+		}
+		indicatorAnimated = animate && indicatorVisible;
+		indicatorLeft = activeBtn.offsetLeft;
+		indicatorWidth = activeBtn.offsetWidth;
+		indicatorVisible = true;
+	}
+
+	$effect(() => {
+		// Re-measure whenever active value, items, or variant changes
+		void value;
+		void items;
+		void variant;
+		measureIndicator(true);
+	});
+
+	$effect(() => {
+		if (!tablistEl || variant !== 'underline' || typeof ResizeObserver === 'undefined') return;
+		const ro = new ResizeObserver(() => measureIndicator(false));
+		ro.observe(tablistEl);
+		return () => ro.disconnect();
+	});
+
 	function select(id: string, disabled?: boolean) {
 		if (disabled) return;
 		value = id;
@@ -50,7 +84,8 @@
 			: ''} {extraClass}"
 	>
 		<div
-			class="flex items-center {size === 'lg' ? 'gap-6' : 'gap-4'}"
+			bind:this={tablistEl}
+			class="relative flex items-center {size === 'lg' ? 'gap-6' : 'gap-4'}"
 			role="tablist"
 			aria-label={ariaLabel}
 		>
@@ -67,7 +102,7 @@
 						: size === 'lg'
 							? 'gap-2 pb-3 pt-2.5 text-sm'
 							: 'gap-1.5 pb-2 pt-1.5'} {active
-						? 'text-ink shadow-inset-tab'
+						? 'text-ink'
 						: 'text-ink-muted hover:text-ink'} {item.disabled
 						? 'pointer-events-none opacity-45'
 						: ''}"
@@ -81,12 +116,22 @@
 						<span class="tabular-nums opacity-75">{item.count}</span>
 					{/if}
 					{#if item.badge !== undefined && item.badge !== ''}
-						<span class="rounded bg-sel px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
+						<span class="rounded-r1 bg-sel px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
 							{item.badge}
 						</span>
 					{/if}
 				</button>
 			{/each}
+
+			{#if indicatorVisible}
+				<span
+					aria-hidden="true"
+					class="tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2px] bg-ink"
+					data-animated={indicatorAnimated ? '' : undefined}
+					style:transform="translate3d({indicatorLeft}px, 0, 0)"
+					style:width="{indicatorWidth}px"
+				></span>
+			{/if}
 		</div>
 
 		{#if right}
@@ -127,3 +172,11 @@
 		{/each}
 	</div>
 {/if}
+
+<style>
+	.tab-indicator[data-animated] {
+		transition:
+			transform 130ms cubic-bezier(0.2, 0, 0, 1),
+			width 130ms cubic-bezier(0.2, 0, 0, 1);
+	}
+</style>

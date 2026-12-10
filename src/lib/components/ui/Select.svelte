@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import PhIcon from '../PhIcon.svelte';
 	import SearchInput from './SearchInput.svelte';
-	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
+	import { MENU_IN, MENU_OUT, subtleShift } from './transitions';
 
 	export interface SelectOption {
 		value: string | number;
@@ -405,9 +405,10 @@
 	<div
 		use:portal
 		bind:this={menuEl}
-		in:subtleShift={PANEL_IN}
-		out:subtleShift={PANEL_OUT}
+		in:subtleShift={MENU_IN}
+		out:subtleShift={MENU_OUT}
 		class="fixed z-50 flex flex-col overflow-hidden rounded-r2 bg-sheet shadow-pop {menuClass}"
+		style:transform-origin={menuStyle.bottom !== undefined ? 'bottom left' : 'top left'}
 		style:left="{menuStyle.left}px"
 		style:top={menuStyle.top !== undefined ? `${menuStyle.top}px` : undefined}
 		style:bottom={menuStyle.bottom !== undefined ? `${menuStyle.bottom}px` : undefined}
@@ -450,7 +451,7 @@
 						data-opt-idx={idx}
 						aria-selected={isSelected}
 						disabled={opt.disabled}
-						class="flex min-h-7 w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs transition-colors duration-100 ease-ui {isSelected
+						class="flex min-h-7 w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs {isSelected
 							? 'bg-sel font-medium text-ink'
 							: isHighlighted
 								? 'bg-hover text-ink'

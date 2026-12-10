@@ -3,7 +3,6 @@
 	import PhIcon from '../PhIcon.svelte';
 	import Button from './Button.svelte';
 	import Modal from './Modal.svelte';
-	import { subtleShift } from './transitions';
 
 	interface Props {
 		open?: boolean;
@@ -30,7 +29,7 @@
 		popoutTitle,
 		popoutSubtitle,
 		canPopout = false,
-		heightClass = 'h-2/5 min-h-48',
+		heightClass = 'h-56 min-h-48',
 		class: extraClass = '',
 		headerMeta,
 		headerActions,
@@ -38,8 +37,12 @@
 	}: Props = $props();
 </script>
 
-<div class="flex flex-none flex-col overflow-hidden shadow-inset-top {open ? heightClass : ''} {extraClass}">
-	<div class="flex items-center justify-between gap-2 bg-sheet px-3 py-1.5 shadow-inset-line">
+<div class="flex flex-none flex-col overflow-hidden shadow-inset-top {extraClass}">
+	<div
+		class="flex items-center justify-between gap-2 bg-sheet px-3 py-1.5 {open
+			? 'shadow-inset-line'
+			: ''}"
+	>
 		<Button
 			variant="ghost"
 			size="sm"
@@ -86,15 +89,16 @@
 		</div>
 	</div>
 
-	{#if open}
-		<div
-			in:subtleShift={{ duration: 160, y: 6 }}
-			out:subtleShift={{ duration: 110, y: 6 }}
-			class="flex min-h-0 flex-1 flex-col overflow-hidden"
-		>
-			{@render children?.()}
+	<div class="drawer-collapse" data-open={open ? '' : undefined} inert={!open}>
+		<div class="min-h-0 overflow-hidden">
+			<div
+				class="drawer-body flex flex-col overflow-hidden {heightClass}"
+				data-open={open ? '' : undefined}
+			>
+				{@render children?.()}
+			</div>
 		</div>
-	{/if}
+	</div>
 </div>
 
 {#if canPopout && popoutOpen}
@@ -121,8 +125,47 @@
 				</Button>
 			</div>
 		{/snippet}
-		<div class="min-h-0 flex-1 overflow-auto">
+
+		<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
 			{@render children?.()}
 		</div>
 	</Modal>
 {/if}
+
+<style>
+	.drawer-collapse {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows 180ms cubic-bezier(0.2, 0, 0, 1);
+	}
+
+	.drawer-collapse[data-open] {
+		grid-template-rows: 1fr;
+	}
+
+	.drawer-body {
+		opacity: 0;
+		transform: translateY(4px);
+		transition:
+			opacity 100ms cubic-bezier(0.2, 0, 0, 1),
+			transform 140ms cubic-bezier(0.2, 0, 0, 1);
+	}
+
+	.drawer-body[data-open] {
+		opacity: 1;
+		transform: translateY(0);
+		transition:
+			opacity 160ms cubic-bezier(0.2, 0, 0, 1) 20ms,
+			transform 180ms cubic-bezier(0.2, 0, 0, 1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.drawer-collapse,
+		.drawer-body,
+		.drawer-body[data-open] {
+			transition-duration: 0ms;
+			transition-delay: 0ms;
+			transform: none;
+		}
+	}
+</style>
