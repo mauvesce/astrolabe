@@ -309,12 +309,73 @@
 		}, FK_HOVER_DELAY_MS);
 	}
 
+	const GRID_SCROLL_X_STORAGE_KEY = 'db_explorer_grid_scroll_x_v1';
+	let scrollXMemory = new Map<string, number>();
+
+	function readSavedScrollX(tabId: string): number {
+		if (typeof sessionStorage !== 'undefined') {
+			try {
+				const raw = sessionStorage.getItem(GRID_SCROLL_X_STORAGE_KEY);
+				if (raw) {
+					const parsed = JSON.parse(raw) as Record<string, unknown>;
+					const val = parsed?.[tabId];
+					if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+						scrollXMemory.set(tabId, val);
+						return val;
+					}
+				}
+			} catch {
+				// ignore storage errors
+			}
+		}
+		return scrollXMemory.get(tabId) ?? 0;
+	}
+
+	function writeSavedScrollX(tabId: string, scrollLeft: number) {
+		const normalized = Math.max(0, Math.round(scrollLeft));
+		scrollXMemory.set(tabId, normalized);
+		if (typeof sessionStorage !== 'undefined') {
+			try {
+				const raw = sessionStorage.getItem(GRID_SCROLL_X_STORAGE_KEY);
+				const parsed: Record<string, number> =
+					raw ? (JSON.parse(raw) as Record<string, number>) : {};
+				parsed[tabId] = normalized;
+				sessionStorage.setItem(GRID_SCROLL_X_STORAGE_KEY, JSON.stringify(parsed));
+			} catch {
+				// ignore storage quota/security errors
+			}
+		}
+	}
+
 	$effect(() => {
 		const scroller = gridScrollEl;
-		const onScroll = () => cancelFkHoverIntent(true);
-		scroller?.addEventListener('scroll', onScroll, { passive: true });
+		const activeTabId = tab.id;
+		// Track columns length so scroll restores cleanly after a tab finishes loading its table
+		const _colCount = orderedColumns.length;
+		void _colCount;
+		if (!scroller) return;
+
+		let restoring = true;
+		const targetX = readSavedScrollX(activeTabId);
+		scroller.scrollLeft = targetX;
+		const rafId = requestAnimationFrame(() => {
+			if (gridScrollEl === scroller) {
+				scroller.scrollLeft = targetX;
+			}
+			restoring = false;
+		});
+
+		const onScroll = () => {
+			cancelFkHoverIntent(true);
+			if (!restoring) {
+				writeSavedScrollX(activeTabId, scroller.scrollLeft);
+			}
+		};
+
+		scroller.addEventListener('scroll', onScroll, { passive: true });
 		return () => {
-			scroller?.removeEventListener('scroll', onScroll);
+			cancelAnimationFrame(rafId);
+			scroller.removeEventListener('scroll', onScroll);
 			cancelFkHoverIntent(false);
 		};
 	});
