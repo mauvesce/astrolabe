@@ -2,6 +2,7 @@
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
+		DbExplorerGridResult,
 		DbExplorerRowRecord,
 		DbExplorerTab
 	} from '$lib/types/db-explorer';
@@ -12,7 +13,9 @@
 		isLongOrStructuredValue
 	} from '$lib/utils/db-explorer-engine';
 	import PhIcon from '../PhIcon.svelte';
-	import { Button, EmptyState, PopoverMenu, StatusNotice } from '../ui';
+	import { Button, EmptyState, Input, PopoverMenu, StatusNotice } from '../ui';
+	import { MENU_IN, MENU_OUT, subtleShift } from '../ui/transitions';
+	import DbExplorerFkPopover, { type FkTargetInfo } from './DbExplorerFkPopover.svelte';
 
 	interface Props {
 		explorer: DbExplorerStore;
@@ -78,11 +81,300 @@
 		return selectedColumnSet.has(colName);
 	}
 
+	type TemporalKind = 'date' | 'datetime' | null;
+
+	function hasSchemaDefault(col: DbExplorerColumn): boolean {
+		return Boolean(
+			col.autoIncrement ||
+				(col.defaultValue !== null && col.defaultValue !== undefined && col.defaultValue.trim() !== '')
+		);
+	}
+
+	function isCellUsingDefault(row: DbExplorerRowRecord, col: DbExplorerColumn, val: unknown): boolean {
+		return Boolean(row.__isNew && hasSchemaDefault(col) && val === undefined);
+	}
+
+	function getTemporalKind(col: DbExplorerColumn): TemporalKind {
+		const t = col.type.toLowerCase();
+		if (
+			/\b(timestamp|timestamptz|datetime|datetime2|smalldatetime|datetimeoffset)\b/.test(t) ||
+			t.includes('timestamp') ||
+			t.includes('datetime')
+		) {
+			return 'datetime';
+		}
+		if (t === 'date' || /\bdate\b/.test(t)) {
+			return 'date';
+		}
+		return null;
+	}
+
+	function parseTemporalParts(raw: string): {
+		date: string;
+		time: string;
+		tz: string;
+		useT: boolean;
+	} {
+		const trimmed = raw.trim();
+		if (!trimmed) return { date: '', time: '', tz: '', useT: false };
+		const m = trimmed.match(
+			/^(\d{4}-\d{2}-\d{2})(?:([T ])(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i
+		);
+		if (m) {
+			const rawTime = m[3] || '';
+			const time = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
+			return {
+				date: m[1],
+				time,
+				tz: m[4] || '',
+				useT: m[2]?.toUpperCase() === 'T'
+			};
+		}
+		const d = new Date(trimmed);
+		if (!Number.isNaN(d.getTime())) {
+			const pad = (n: number) => String(n).padStart(2, '0');
+			return {
+				date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+				time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,
+				tz: '',
+				useT: false
+			};
+		}
+		return { date: '', time: '', tz: '', useT: false };
+	}
+
+	function composeTemporalDraft(
+		kind: 'date' | 'datetime',
+		date: string,
+		time: string,
+		tz: string,
+		useT: boolean
+	): string {
+		if (!date) return '';
+		if (kind === 'date') return date;
+		return `${date}${useT ? 'T' : ' '}${time || '00:00:00'}${tz}`;
+	}
+
+	function resolveForeignKeyTarget(col: DbExplorerColumn): FkTargetInfo | null {
+		if (!col.isForeignKey) return null;
+		const tbl = explorer.getTable(tab.connectionId, tab.database, tab.objectName);
+		if (tbl?.constraints) {
+			for (const con of tbl.constraints) {
+				if (con.kind !== 'FOREIGN KEY') continue;
+				const mapping = con.fkMappings?.find(
+					(m) => m.column.toLowerCase() === col.name.toLowerCase()
+				);
+				if (mapping && mapping.refTable && mapping.refColumn) {
+					return {
+						refDatabase: mapping.refDatabase || con.refDatabase || tab.database,
+						refTable: mapping.refTable,
+						refColumn: mapping.refColumn
+					};
+				}
+				const colIdx = con.columns.findIndex((c) => c.toLowerCase() === col.name.toLowerCase());
+				if (colIdx >= 0 && con.refTable) {
+					const refCol = con.refColumns?.[colIdx] || con.refColumns?.[0];
+					if (refCol) {
+						return {
+							refDatabase: con.refDatabase || tab.database,
+							refTable: con.refTable,
+							refColumn: refCol
+						};
+					}
+				}
+			}
+		}
+		if (col.foreignKeyRef) {
+			const lastDot = col.foreignKeyRef.lastIndexOf('.');
+			if (lastDot > 0 && lastDot < col.foreignKeyRef.length - 1) {
+				return {
+					refDatabase: tab.database,
+					refTable: col.foreignKeyRef.slice(0, lastDot),
+					refColumn: col.foreignKeyRef.slice(lastDot + 1)
+				};
+			}
+		}
+		return null;
+	}
+
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return {
+			destroy() {
+				node.remove();
+			}
+		};
+	}
+
 	// Inline editing state
-	let editingCell = $state<{ rowKey: string; column: string; draft: string; isNull: boolean } | null>(
-		null
-	);
+	let editingCell = $state<{
+		rowKey: string;
+		column: string;
+		draft: string;
+		isNull: boolean;
+		isDefault: boolean;
+		isNewRow: boolean;
+		temporalKind: TemporalKind;
+		datePart: string;
+		timePart: string;
+		tzSuffix: string;
+		useT: boolean;
+	} | null>(null);
 	let editInputEl = $state<HTMLInputElement | null>(null);
+	let activeEditorCellEl = $state<HTMLTableCellElement | null>(null);
+	let activeEditorPortalEl = $state<HTMLDivElement | null>(null);
+	let gridScrollEl = $state<HTMLDivElement | null>(null);
+	let floatingBarPos = $state<{
+		top: number;
+		left: number;
+		minWidth: number;
+		origin: string;
+		visible: boolean;
+	} | null>(null);
+
+	let activeEditCol = $derived.by(() =>
+		editingCell ? orderedColumns.find((c) => c.name === editingCell!.column) : undefined
+	);
+
+	let showFloatingActionBar = $derived.by(() => {
+		if (!editingCell || !activeEditCol) return false;
+		return Boolean(
+			activeEditCol.nullable ||
+				hasSchemaDefault(activeEditCol) ||
+				editingCell.temporalKind === 'datetime'
+		);
+	});
+
+	// Foreign Key related fields popover state & hover-intent timer
+	const FK_HOVER_DELAY_MS = 500;
+	let fkHoverTimer: ReturnType<typeof setTimeout> | null = null;
+	let fkPreviewCache = new Map<string, DbExplorerGridResult>();
+
+	let fkPopover = $state<{
+		mode: 'hover' | 'interactive';
+		rowKey: string;
+		column: string;
+		target: FkTargetInfo;
+		value: unknown;
+		anchorRect: { top: number; left: number; bottom: number; right: number; width: number };
+	} | null>(null);
+
+	function fkCacheKey(target: FkTargetInfo, value: unknown): string {
+		return `${tab.connectionId}::${target.refDatabase}::${target.refTable}::${target.refColumn}::${String(value)}`;
+	}
+
+	function cancelFkHoverIntent(dismissHoverPopover = false) {
+		if (fkHoverTimer) {
+			clearTimeout(fkHoverTimer);
+			fkHoverTimer = null;
+		}
+		if (dismissHoverPopover && fkPopover?.mode === 'hover') {
+			fkPopover = null;
+		}
+	}
+
+	function scheduleFkHoverIntent(
+		row: DbExplorerRowRecord,
+		col: DbExplorerColumn,
+		val: unknown,
+		cellEl: HTMLTableCellElement
+	) {
+		if (editingCell || ctxMenu?.open) return;
+		if (fkPopover?.mode === 'interactive') return;
+		if (typeof window !== 'undefined' && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+			return;
+		}
+		const target = resolveForeignKeyTarget(col);
+		if (!target || val === null || val === undefined || isCellUsingDefault(row, col, val)) return;
+
+		cancelFkHoverIntent(false);
+		fkHoverTimer = setTimeout(() => {
+			fkHoverTimer = null;
+			if (editingCell || ctxMenu?.open || fkPopover?.mode === 'interactive') return;
+			const rect = cellEl.getBoundingClientRect();
+			fkPopover = {
+				mode: 'hover',
+				rowKey: row.__rowKey,
+				column: col.name,
+				target,
+				value: val,
+				anchorRect: {
+					top: rect.top,
+					left: rect.left,
+					bottom: rect.bottom,
+					right: rect.right,
+					width: rect.width
+				}
+			};
+		}, FK_HOVER_DELAY_MS);
+	}
+
+	$effect(() => {
+		const scroller = gridScrollEl;
+		const onScroll = () => cancelFkHoverIntent(true);
+		scroller?.addEventListener('scroll', onScroll, { passive: true });
+		return () => {
+			scroller?.removeEventListener('scroll', onScroll);
+			cancelFkHoverIntent(false);
+		};
+	});
+
+	function updateFloatingBarPosition() {
+		if (!editingCell || !activeEditorCellEl) {
+			floatingBarPos = null;
+			return;
+		}
+		const rect = activeEditorCellEl.getBoundingClientRect();
+		const scrollRect = gridScrollEl?.getBoundingClientRect();
+		const visible =
+			!scrollRect ||
+			(rect.bottom > scrollRect.top + 24 &&
+				rect.top < scrollRect.bottom &&
+				rect.right > scrollRect.left &&
+				rect.left < scrollRect.right);
+
+		const estWidth = editingCell.temporalKind === 'datetime' ? 276 : 168;
+		const estHeight = editingCell.temporalKind === 'datetime' ? 76 : 36;
+		const spaceBelow = window.innerHeight - rect.bottom - 8;
+		const flipAbove = spaceBelow < estHeight && rect.top > estHeight + 8;
+		const top = flipAbove ? Math.max(8, rect.top - estHeight - 4) : rect.bottom + 4;
+		const left = Math.max(8, Math.min(rect.left, window.innerWidth - estWidth - 8));
+
+		floatingBarPos = {
+			top,
+			left,
+			minWidth: Math.max(rect.width, editingCell.temporalKind === 'datetime' ? 268 : 120),
+			origin: flipAbove ? 'bottom left' : 'top left',
+			visible
+		};
+	}
+
+	$effect(() => {
+		if (!editingCell || !activeEditorCellEl) {
+			floatingBarPos = null;
+			return;
+		}
+		updateFloatingBarPosition();
+		const scroller = gridScrollEl;
+		const onReposition = () => updateFloatingBarPosition();
+		const onOutsidePointerDown = (e: PointerEvent) => {
+			if (!editingCell) return;
+			const target = e.target;
+			if (target instanceof Node) {
+				if (activeEditorCellEl?.contains(target)) return;
+				if (activeEditorPortalEl?.contains(target)) return;
+			}
+			commitInlineEdit();
+		};
+		scroller?.addEventListener('scroll', onReposition, { passive: true });
+		window.addEventListener('resize', onReposition, { passive: true });
+		window.addEventListener('pointerdown', onOutsidePointerDown, true);
+		return () => {
+			scroller?.removeEventListener('scroll', onReposition);
+			window.removeEventListener('resize', onReposition);
+			window.removeEventListener('pointerdown', onOutsidePointerDown, true);
+		};
+	});
 
 	// Column resize drag state
 	let resizing = $state<{ col: string; startX: number; startWidth: number } | null>(null);
@@ -123,7 +415,8 @@
 		return tab.deletedRowKeys.includes(row.__rowKey);
 	}
 
-	function formatCellPreview(val: unknown): string {
+	function formatCellPreview(val: unknown, isDefault = false): string {
+		if (isDefault) return '<default>';
 		if (val === null || val === undefined) return 'NULL';
 		if (typeof val === 'object') {
 			const s = JSON.stringify(val);
@@ -150,39 +443,151 @@
 		onSortColumn(colName, next);
 	}
 
-	function startInlineEdit(row: DbExplorerRowRecord, col: DbExplorerColumn) {
+	function startInlineEdit(
+		row: DbExplorerRowRecord,
+		col: DbExplorerColumn,
+		cellEl?: HTMLTableCellElement | null
+	) {
 		if (!editable || isRowDeleted(row)) return;
+		fkPopover = null;
+		ctxMenu = null;
 		const val = getEffectiveValue(row, col.name);
+		const isDefault = isCellUsingDefault(row, col, val);
+		const isNull = !isDefault && (val === null || val === undefined);
+		const temporalKind = getTemporalKind(col);
+		let draft =
+			isDefault || isNull
+				? ''
+				: typeof val === 'object'
+					? JSON.stringify(val)
+					: String(val);
+
+		const parts = temporalKind ? parseTemporalParts(draft) : { date: '', time: '', tz: '', useT: false };
+		if (temporalKind === 'date' && parts.date) {
+			draft = parts.date;
+		}
+
+		activeEditorCellEl = cellEl ?? null;
 		editingCell = {
 			rowKey: row.__rowKey,
 			column: col.name,
-			draft: val === null || val === undefined ? '' : typeof val === 'object' ? JSON.stringify(val) : String(val),
-			isNull: val === null || val === undefined
+			draft,
+			isNull,
+			isDefault,
+			isNewRow: Boolean(row.__isNew),
+			temporalKind,
+			datePart: parts.date,
+			timePart: parts.time,
+			tzSuffix: parts.tz,
+			useT: parts.useT
 		};
 		requestAnimationFrame(() => {
+			updateFloatingBarPosition();
 			editInputEl?.focus();
-			editInputEl?.select();
+			if (temporalKind !== 'date') {
+				editInputEl?.select();
+			}
 		});
 	}
 
-	function commitInlineEdit() {
+	function commitInlineEdit(override?: { isNull?: boolean; isDefault?: boolean }) {
 		if (!editingCell) return;
-		const { rowKey, column, draft, isNull } = editingCell;
+		const { rowKey, column, draft, isNewRow } = editingCell;
+		const isDefault = override?.isDefault ?? editingCell.isDefault;
+		const isNull = override?.isNull ?? editingCell.isNull;
 		const colDef = orderedColumns.find((c) => c.name === column);
-		let parsed: unknown = isNull ? null : draft;
-		if (!isNull && colDef && /(int|numeric|decimal|float|double)/i.test(colDef.type) && draft.trim() !== '') {
-			const n = Number(draft);
-			if (!Number.isNaN(n)) parsed = n;
-		} else if (!isNull && colDef && /bool/i.test(colDef.type)) {
-			if (draft.toLowerCase() === 'true') parsed = true;
-			if (draft.toLowerCase() === 'false') parsed = false;
+
+		let parsed: unknown;
+		if (
+			isDefault ||
+			(isNewRow && colDef && hasSchemaDefault(colDef) && !isNull && draft.trim() === '')
+		) {
+			// Omit field from INSERT payload so the database applies its schema default
+			parsed = undefined;
+		} else if (isNull) {
+			parsed = null;
+		} else {
+			parsed = draft;
+			if (colDef && /(int|numeric|decimal|float|double)/i.test(colDef.type) && draft.trim() !== '') {
+				const n = Number(draft);
+				if (!Number.isNaN(n)) parsed = n;
+			} else if (colDef && /bool/i.test(colDef.type)) {
+				if (draft.toLowerCase() === 'true') parsed = true;
+				if (draft.toLowerCase() === 'false') parsed = false;
+			}
 		}
+
 		explorer.stageCellEdit(tab.id, rowKey, column, parsed);
 		editingCell = null;
+		activeEditorCellEl = null;
+		floatingBarPos = null;
 	}
 
 	function cancelInlineEdit() {
 		editingCell = null;
+		activeEditorCellEl = null;
+		floatingBarPos = null;
+	}
+
+	function handleEditorBlur(e: FocusEvent) {
+		if (!editingCell) return;
+		const next = e.relatedTarget;
+		if (next instanceof Node) {
+			if (activeEditorPortalEl?.contains(next) || activeEditorCellEl?.contains(next)) {
+				return;
+			}
+		} else if (editingCell.temporalKind !== null) {
+			// Native <input type="date"> / <input type="time"> OS pickers may blur with relatedTarget === null;
+			// outside clicks are handled by the window pointerdown listener instead.
+			return;
+		}
+		commitInlineEdit();
+	}
+
+	function openFkInspector(
+		rowKey: string,
+		col: DbExplorerColumn,
+		val: unknown,
+		anchorEl?: HTMLElement | null,
+		fallbackPoint?: { x: number; y: number }
+	) {
+		const target = resolveForeignKeyTarget(col);
+		if (!target || val === null || val === undefined) return;
+		cancelFkHoverIntent(false);
+		ctxMenu = null;
+		const rect = anchorEl?.getBoundingClientRect();
+		const anchorRect = rect
+			? {
+					top: rect.top,
+					left: rect.left,
+					bottom: rect.bottom,
+					right: rect.right,
+					width: rect.width
+				}
+			: {
+					top: fallbackPoint?.y ?? 120,
+					left: fallbackPoint?.x ?? 120,
+					bottom: (fallbackPoint?.y ?? 120) + 24,
+					right: (fallbackPoint?.x ?? 120) + 120,
+					width: 120
+				};
+		fkPopover = { mode: 'interactive', rowKey, column: col.name, target, value: val, anchorRect };
+	}
+
+	function openFkFilteredTab(col: DbExplorerColumn, val: unknown) {
+		const target = resolveForeignKeyTarget(col);
+		if (!target || val === null || val === undefined) return;
+		const conn = explorer.getConnection(tab.connectionId);
+		const qCol =
+			conn?.engine === 'mysql'
+				? `\`${target.refColumn.replace(/`/g, '``')}\``
+				: `"${target.refColumn.replace(/"/g, '""')}"`;
+		const whereClause = `${qCol} = ${formatSqlLiteral(val)}`;
+		ctxMenu = null;
+		fkPopover = null;
+		void explorer.openTableTab(tab.connectionId, target.refDatabase, target.refTable, {
+			whereClause
+		});
 	}
 
 	function clearSelection() {
@@ -391,15 +796,24 @@
 		dragOverCol = null;
 	}
 
-	function openCellContextMenu(e: MouseEvent, rowKey: string, column: string) {
+	function openCellContextMenu(
+		e: MouseEvent,
+		rowKey: string,
+		column: string,
+		anchorEl?: HTMLElement | null
+	) {
 		e.preventDefault();
 		e.stopPropagation();
+		fkPopover = null;
 		tab.selectedCell = { rowKey, column };
+		const rect = anchorEl?.getBoundingClientRect();
+		const rawTop = rect ? rect.bottom + 4 : e.clientY;
+		const rawLeft = rect ? rect.right - 208 : e.clientX;
 		ctxMenu = {
 			open: true,
 			kind: 'cell',
-			top: Math.min(e.clientY, window.innerHeight - 290),
-			left: Math.min(e.clientX, window.innerWidth - 220),
+			top: Math.max(8, Math.min(rawTop, window.innerHeight - 320)),
+			left: Math.max(8, Math.min(rawLeft, window.innerWidth - 224)),
 			rowKey,
 			column
 		};
@@ -427,9 +841,15 @@
 	}
 
 	function buildRowInsertSql(row: DbExplorerRowRecord): string {
-		const cols = orderedColumns.map((c) => c.name);
-		const vals = cols.map((c) => formatSqlLiteral(getEffectiveValue(row, c)));
-		return `INSERT INTO ${tab.objectName} (${cols.join(', ')}) VALUES (${vals.join(', ')});`;
+		const cols = orderedColumns.filter(
+			(c) => !(row.__isNew && getEffectiveValue(row, c.name) === undefined)
+		);
+		if (cols.length === 0) {
+			return `INSERT INTO ${tab.objectName} DEFAULT VALUES;`;
+		}
+		const colNames = cols.map((c) => c.name);
+		const vals = colNames.map((c) => formatSqlLiteral(getEffectiveValue(row, c)));
+		return `INSERT INTO ${tab.objectName} (${colNames.join(', ')}) VALUES (${vals.join(', ')});`;
 	}
 
 	function buildRowJson(row: DbExplorerRowRecord): string {
@@ -486,7 +906,12 @@
 			selectSingle(rowIdx, colIdx - 1);
 		} else if (e.key === 'Enter' || e.key === 'F2') {
 			e.preventDefault();
-			startInlineEdit(displayRows[rowIdx], orderedColumns[colIdx]);
+			const targetRow = displayRows[rowIdx];
+			const targetCol = orderedColumns[colIdx];
+			const cellEl = gridScrollEl?.querySelector<HTMLTableCellElement>(
+				`td[data-row-key="${CSS.escape(targetRow.__rowKey)}"][data-col-name="${CSS.escape(targetCol.name)}"]`
+			);
+			startInlineEdit(targetRow, targetCol, cellEl);
 		} else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && editable) {
 			try {
 				const clip = await navigator.clipboard?.readText();
@@ -565,6 +990,7 @@
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
+			bind:this={gridScrollEl}
 			class="min-h-0 flex-1 overflow-auto focus:outline-none {tab.loading ? 'opacity-65' : ''}"
 			tabindex="0"
 			role="grid"
@@ -682,7 +1108,8 @@
 
 							{#each orderedColumns as col (col.name)}
 								{@const val = getEffectiveValue(row, col.name)}
-								{@const isNull = val === null || val === undefined}
+								{@const isDefault = isCellUsingDefault(row, col, val)}
+								{@const isNull = !isDefault && (val === null || val === undefined)}
 								{@const isEditing =
 									editingCell?.rowKey === row.__rowKey && editingCell?.column === col.name}
 								{@const isSelCell =
@@ -690,11 +1117,15 @@
 								{@const isInSelection = isCellInSelection(row.__rowKey, col.name)}
 								{@const modified = isCellModified(row, col.name)}
 								{@const isNumeric = /(int|numeric|decimal|float|double)/i.test(col.type)}
-								{@const isExpandable = isLongOrStructuredValue(val)}
+								{@const isExpandable = !isDefault && isLongOrStructuredValue(val)}
 								{@const inferredFmt = isExpandable ? inferValueFormat(val) : 'text'}
+								{@const fkTarget = col.isForeignKey ? resolveForeignKeyTarget(col) : null}
+								{@const canInspectFk = Boolean(fkTarget && !isNull && !isDefault)}
 								{@const w = getColumnWidth(col)}
 
 								<td
+									data-row-key={row.__rowKey}
+									data-col-name={col.name}
 									class="group/cell relative select-none px-2 py-0.5 align-middle shadow-inset-right {isNumeric
 										? 'text-right'
 										: 'text-left'} {isSelCell
@@ -707,24 +1138,48 @@
 									style:width="{w}px"
 									style:min-width="{w}px"
 									style:max-width="{w}px"
-									onclick={(e) => handleCellClick(e, row, col)}
-									ondblclick={() => startInlineEdit(row, col)}
-									oncontextmenu={(e) => openCellContextMenu(e, row.__rowKey, col.name)}
+									onclick={(e) => {
+										cancelFkHoverIntent(true);
+										handleCellClick(e, row, col);
+									}}
+									ondblclick={(e) => {
+										cancelFkHoverIntent(true);
+										startInlineEdit(row, col, e.currentTarget as HTMLTableCellElement);
+									}}
+									oncontextmenu={(e) => {
+										cancelFkHoverIntent(true);
+										openCellContextMenu(e, row.__rowKey, col.name);
+									}}
+									onpointerenter={(e) => {
+										if (canInspectFk) {
+											scheduleFkHoverIntent(row, col, val, e.currentTarget as HTMLTableCellElement);
+										}
+									}}
+									onpointerleave={() => {
+										if (canInspectFk || fkPopover?.mode === 'hover') {
+											cancelFkHoverIntent(true);
+										}
+									}}
 								>
 									{#if isEditing && editingCell}
-										<div class="flex items-center gap-1">
-											<input
-												bind:this={editInputEl}
-												type="text"
-												class="h-6 min-w-0 flex-1 rounded bg-sheet px-1.5 font-mono text-xs text-ink shadow-inset-focus-plain focus:outline-none"
-												value={editingCell.isNull ? '' : editingCell.draft}
-												placeholder={editingCell.isNull ? 'NULL' : ''}
-												oninput={(e) => {
+										{#if editingCell.temporalKind === 'date'}
+											<Input
+												bind:el={editInputEl}
+												type="date"
+												size="xs"
+												mono
+												class="w-full bg-sheet shadow-inset-focus-plain"
+												value={editingCell.isNull || editingCell.isDefault ? '' : editingCell.draft}
+												aria-label={`Edit ${col.name} date`}
+												oninput={(e: Event) => {
 													if (!editingCell) return;
-													editingCell.draft = (e.currentTarget as HTMLInputElement).value;
+													const v = (e.currentTarget as HTMLInputElement).value;
+													editingCell.draft = v;
+													editingCell.datePart = v;
 													editingCell.isNull = false;
+													editingCell.isDefault = false;
 												}}
-												onkeydown={(e) => {
+												onkeydown={(e: KeyboardEvent) => {
 													if (e.key === 'Enter') {
 														e.preventDefault();
 														commitInlineEdit();
@@ -734,78 +1189,119 @@
 														cancelInlineEdit();
 													}
 												}}
-												onblur={commitInlineEdit}
+												onblur={handleEditorBlur}
 											/>
-											{#if col.nullable}
-												<button
-													type="button"
-													class="rounded bg-sel px-1 py-0.5 text-method text-ink-muted hover:text-ink"
-													onmousedown={(e) => {
+										{:else}
+											<Input
+												bind:el={editInputEl}
+												type="text"
+												size="xs"
+												mono
+												class="w-full bg-sheet shadow-inset-focus-plain"
+												value={editingCell.isNull || editingCell.isDefault ? '' : editingCell.draft}
+												placeholder={editingCell.isDefault
+													? '<default>'
+													: editingCell.isNull
+														? 'NULL'
+														: editingCell.isNewRow && hasSchemaDefault(col)
+															? '<default>'
+															: ''}
+												aria-label={`Edit ${col.name}`}
+												oninput={(e: Event) => {
+													if (!editingCell) return;
+													const v = (e.currentTarget as HTMLInputElement).value;
+													editingCell.draft = v;
+													editingCell.isNull = false;
+													editingCell.isDefault = false;
+													if (editingCell.temporalKind === 'datetime') {
+														const parts = parseTemporalParts(v);
+														editingCell.datePart = parts.date;
+														editingCell.timePart = parts.time;
+														editingCell.tzSuffix = parts.tz;
+														editingCell.useT = parts.useT;
+													}
+												}}
+												onkeydown={(e: KeyboardEvent) => {
+													if (e.key === 'Enter') {
 														e.preventDefault();
-														if (editingCell) {
-															editingCell.isNull = true;
-															editingCell.draft = '';
-															commitInlineEdit();
-														}
-													}}
-												>
-													NULL
-												</button>
-											{/if}
-										</div>
+														commitInlineEdit();
+													} else if (e.key === 'Escape') {
+														e.preventDefault();
+														e.stopPropagation();
+														cancelInlineEdit();
+													}
+												}}
+												onblur={handleEditorBlur}
+											/>
+										{/if}
 									{:else}
-										<div class="flex items-center gap-1 {isNumeric ? 'justify-end' : 'justify-between'}">
-											<span
-												class="min-w-0 flex-1 truncate {isNull
+										<span
+											class="block w-full truncate {isDefault
+												? 'italic text-ink-muted/75'
+												: isNull
 													? 'italic text-ink-muted/70'
 													: typeof val === 'boolean'
 														? 'text-syntax-bool'
 														: isNumeric
 															? 'text-syntax-num'
-															: 'text-ink'}"
-											>
-												{formatCellPreview(val)}
-											</span>
+															: 'text-ink'} {canInspectFk
+												? 'group-hover/cell:underline group-hover/cell:decoration-acc/50 group-hover/cell:underline-offset-2'
+												: ''}"
+											title={isDefault && col.defaultValue
+												? `Schema default: ${col.defaultValue}`
+												: undefined}
+										>
+											{formatCellPreview(val, isDefault)}
+										</span>
 
-											{#if isExpandable || isSelCell}
-												<span
-													class="flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ease-ui {isSelCell
-														? 'opacity-100'
-														: 'opacity-0 group-hover/cell:opacity-100'}"
+										<!-- Zero-layout-width hover/focus overlay for cell actions -->
+										<div
+											class="pointer-events-none absolute inset-y-0.5 right-1 z-[1] flex items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-ui group-focus-within/cell:pointer-events-auto group-focus-within/cell:opacity-100 group-hover/cell:pointer-events-auto group-hover/cell:opacity-100"
+										>
+											{#if canInspectFk && fkTarget}
+												<button
+													type="button"
+													class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-acc shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover active:scale-[0.97]"
+													aria-label={`Open ${fkTarget.refTable} filtered`}
+													data-tip={`Open ${fkTarget.refTable} (${fkTarget.refColumn} = ${formatCellPreview(val)})`}
+													onclick={(e) => {
+														e.stopPropagation();
+														cancelFkHoverIntent(true);
+														openFkFilteredTab(col, val);
+													}}
 												>
-													{#if isExpandable}
-														<button
-															type="button"
-															class="flex h-5 items-center gap-0.5 rounded bg-sheet px-1 text-method text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-acc active:scale-[0.98]"
-															aria-label={`Inspect ${col.name} value`}
-															data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
-															onclick={(e) => {
-																e.stopPropagation();
-																explorer.openInspector({
-																	tabId: tab.id,
-																	rowKey: row.__rowKey,
-																	column: col.name,
-																	mode: 'field'
-																});
-															}}
-														>
-															<PhIcon name="arrows-out-simple" size={11} />
-															{#if inferredFmt !== 'text'}
-																<span class="uppercase">{inferredFmt}</span>
-															{/if}
-														</button>
-													{/if}
-													<button
-														type="button"
-														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[color,transform] duration-150 ease-ui hover:text-ink active:scale-[0.98]"
-														aria-label="Cell actions"
-														data-tip="Cell menu"
-														onclick={(e) => openCellContextMenu(e, row.__rowKey, col.name)}
-													>
-														<PhIcon name="dots-three" size={12} />
-													</button>
-												</span>
+													<PhIcon name="arrow-square-out" size={11} />
+												</button>
 											{/if}
+											{#if isExpandable}
+												<button
+													type="button"
+													class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-acc active:scale-[0.97]"
+													aria-label={`Inspect ${col.name} value`}
+													data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
+													onclick={(e) => {
+														e.stopPropagation();
+														explorer.openInspector({
+															tabId: tab.id,
+															rowKey: row.__rowKey,
+															column: col.name,
+															mode: 'field'
+														});
+													}}
+												>
+													<PhIcon name="arrows-out-simple" size={11} />
+												</button>
+											{/if}
+											<button
+												type="button"
+												class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-ink active:scale-[0.97]"
+												aria-label="Cell actions"
+												data-tip="Cell menu"
+												onclick={(e) =>
+													openCellContextMenu(e, row.__rowKey, col.name, e.currentTarget)}
+											>
+												<PhIcon name="dots-three" size={12} />
+											</button>
 										</div>
 									{/if}
 
@@ -824,6 +1320,165 @@
 		</div>
 	{/if}
 
+	<!-- Portaled Floating Action Bar / DateTime Picker for Active Cell -->
+	{#if editingCell && activeEditCol && showFloatingActionBar && floatingBarPos && floatingBarPos.visible}
+		{@const activeEdit = editingCell}
+		{@const colHasDefault = hasSchemaDefault(activeEditCol)}
+		<div
+			use:portal
+			bind:this={activeEditorPortalEl}
+			in:subtleShift={MENU_IN}
+			out:subtleShift={MENU_OUT}
+			role="toolbar"
+			aria-label={`${activeEditCol.name} edit actions`}
+			class="fixed z-[60] flex flex-col gap-1.5 rounded-r2 bg-sheet p-1.5 shadow-pop"
+			style:top="{floatingBarPos.top}px"
+			style:left="{floatingBarPos.left}px"
+			style:min-width="{floatingBarPos.minWidth}px"
+			style:transform-origin={floatingBarPos.origin}
+		>
+			{#if activeEdit.temporalKind === 'datetime'}
+				<div class="flex items-center gap-1.5">
+					<Input
+						type="date"
+						size="xs"
+						mono
+						class="min-w-[126px] flex-1"
+						value={activeEdit.datePart}
+						aria-label={`${activeEditCol.name} date`}
+						oninput={(e: Event) => {
+							if (!editingCell) return;
+							const nextDate = (e.currentTarget as HTMLInputElement).value;
+							editingCell.datePart = nextDate;
+							editingCell.isNull = false;
+							editingCell.isDefault = false;
+							editingCell.draft = composeTemporalDraft(
+								'datetime',
+								nextDate,
+								editingCell.timePart,
+								editingCell.tzSuffix,
+								editingCell.useT
+							);
+						}}
+						onkeydown={(e: KeyboardEvent) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								commitInlineEdit();
+							} else if (e.key === 'Escape') {
+								e.preventDefault();
+								e.stopPropagation();
+								cancelInlineEdit();
+							}
+						}}
+						onblur={handleEditorBlur}
+					/>
+					<Input
+						type="time"
+						step="1"
+						size="xs"
+						mono
+						class="w-[106px] shrink-0"
+						value={activeEdit.timePart}
+						aria-label={`${activeEditCol.name} time`}
+						oninput={(e: Event) => {
+							if (!editingCell) return;
+							const nextTime = (e.currentTarget as HTMLInputElement).value;
+							editingCell.timePart = nextTime;
+							editingCell.isNull = false;
+							editingCell.isDefault = false;
+							if (!editingCell.datePart) {
+								const now = new Date();
+								const pad = (n: number) => String(n).padStart(2, '0');
+								editingCell.datePart = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+							}
+							editingCell.draft = composeTemporalDraft(
+								'datetime',
+								editingCell.datePart,
+								nextTime,
+								editingCell.tzSuffix,
+								editingCell.useT
+							);
+						}}
+						onkeydown={(e: KeyboardEvent) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								commitInlineEdit();
+							} else if (e.key === 'Escape') {
+								e.preventDefault();
+								e.stopPropagation();
+								cancelInlineEdit();
+							}
+						}}
+						onblur={handleEditorBlur}
+					/>
+				</div>
+			{/if}
+
+			{#if activeEditCol.nullable || colHasDefault}
+				<div class="flex items-center justify-between gap-1">
+					<div class="flex items-center gap-1">
+						{#if activeEditCol.nullable}
+							<button
+								type="button"
+								class="inline-flex h-6 items-center gap-1 rounded-r1 bg-field px-2 font-mono text-[11px] font-medium text-ink-muted shadow-inset-fline transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97]"
+								data-tip="Set cell value to NULL"
+								onmousedown={(e) => e.preventDefault()}
+								onclick={() => commitInlineEdit({ isNull: true, isDefault: false })}
+							>
+								<span>NULL</span>
+							</button>
+						{/if}
+						{#if colHasDefault}
+							<button
+								type="button"
+								class="inline-flex h-6 items-center gap-1 rounded-r1 bg-field px-2 text-[11px] font-medium text-ink-muted shadow-inset-fline transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97]"
+								data-tip={activeEdit.isNewRow
+									? `Reset to <default>${activeEditCol.defaultValue ? ` (${activeEditCol.defaultValue})` : ''}`
+									: 'Clear value'}
+								onmousedown={(e) => e.preventDefault()}
+								onclick={() => {
+									if (editingCell?.isNewRow) {
+										commitInlineEdit({ isDefault: true, isNull: false });
+									} else if (editingCell) {
+										editingCell.draft = '';
+										editingCell.isNull = false;
+										editingCell.isDefault = false;
+										editingCell.datePart = '';
+										editingCell.timePart = '';
+										editInputEl?.focus();
+									}
+								}}
+							>
+								<span>Clear</span>
+							</button>
+						{/if}
+					</div>
+				</div>
+			{/if}
+		</div>
+	{/if}
+
+	<!-- Foreign Key Related Fields Popover -->
+	{#if fkPopover}
+		{@const activeFk = fkPopover}
+		{@const cacheKey = fkCacheKey(activeFk.target, activeFk.value)}
+		<DbExplorerFkPopover
+			{explorer}
+			connectionId={tab.connectionId}
+			txSessionId={tab.txSessionId}
+			target={activeFk.target}
+			value={activeFk.value}
+			mode={activeFk.mode}
+			anchorRect={activeFk.anchorRect}
+			cachedResult={fkPreviewCache.get(cacheKey) ?? null}
+			onResultLoaded={(res) => {
+				if (fkPreviewCache.size > 100) fkPreviewCache.clear();
+				fkPreviewCache.set(cacheKey, res);
+			}}
+			onClose={() => (fkPopover = null)}
+		/>
+	{/if}
+
 	<!-- Context Menu (Cell or Row) -->
 	{#if ctxMenu && ctxMenu.open}
 		{@const activeCtx = ctxMenu}
@@ -832,14 +1487,47 @@
 		<PopoverMenu
 			bind:open={ctxMenu.open}
 			position={{ top: activeCtx.top, left: activeCtx.left }}
-			widthClass="w-52"
+			widthClass="w-56"
 			ariaLabel={activeCtx.kind === 'cell' ? 'Cell context menu' : 'Row context menu'}
 		>
 			{#if activeCtx.kind === 'cell' && targetRow && targetCol}
 				{@const cellVal = getEffectiveValue(targetRow, targetCol.name)}
+				{@const cellIsDefault = isCellUsingDefault(targetRow, targetCol, cellVal)}
+				{@const fkTarget = targetCol.isForeignKey ? resolveForeignKeyTarget(targetCol) : null}
+				{@const fkHasVal = Boolean(fkTarget && !cellIsDefault && cellVal !== null && cellVal !== undefined)}
+				{#if fkTarget}
+					<button
+						type="button"
+						disabled={!fkHasVal}
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
+						onclick={() => {
+							const cellEl = gridScrollEl?.querySelector<HTMLTableCellElement>(
+								`td[data-row-key="${CSS.escape(targetRow.__rowKey)}"][data-col-name="${CSS.escape(targetCol.name)}"]`
+							);
+							openFkInspector(targetRow.__rowKey, targetCol, cellVal, cellEl, {
+								x: activeCtx.left,
+								y: activeCtx.top
+							});
+						}}
+					>
+						<PhIcon name="link-simple" size={14} class="shrink-0 text-acc" />
+						<span class="truncate">Inspect related {fkTarget.refTable}…</span>
+					</button>
+					<button
+						type="button"
+						disabled={!fkHasVal}
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
+						onclick={() => openFkFilteredTab(targetCol, cellVal)}
+					>
+						<PhIcon name="arrow-square-out" size={14} class="shrink-0 text-ink-muted" />
+						<span class="truncate">Open {fkTarget.refTable} filtered</span>
+					</button>
+					<div class="my-1 h-px bg-line"></div>
+				{/if}
+
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
 						const rowKey = targetRow.__rowKey;
 						const colName = targetCol.name;
@@ -857,7 +1545,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
 						const rowKey = targetRow.__rowKey;
 						ctxMenu = null;
@@ -873,9 +1561,13 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
-						const txt = cellVal === null || cellVal === undefined ? 'NULL' : String(cellVal);
+						const txt = cellIsDefault
+							? 'DEFAULT'
+							: cellVal === null || cellVal === undefined
+								? 'NULL'
+								: String(cellVal);
 						ctxMenu = null;
 						void copyText(txt, 'Copied value');
 					}}
@@ -885,9 +1577,9 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
-						const lit = formatSqlLiteral(cellVal);
+						const lit = cellIsDefault ? 'DEFAULT' : formatSqlLiteral(cellVal);
 						ctxMenu = null;
 						void copyText(lit, 'Copied SQL literal');
 					}}
@@ -896,11 +1588,11 @@
 					<span>Copy as SQL literal</span>
 				</button>
 
-				{#if onApplyFilterClause}
-					<div class="my-1 shadow-inset-line">&nbsp;</div>
+				{#if onApplyFilterClause && !cellIsDefault}
+					<div class="my-1 h-px bg-line"></div>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 						onclick={() => {
 							const expr =
 								cellVal === null || cellVal === undefined
@@ -915,7 +1607,7 @@
 					</button>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 						onclick={() => {
 							const expr =
 								cellVal === null || cellVal === undefined
@@ -930,12 +1622,12 @@
 					</button>
 				{/if}
 
-				{#if editable}
-					<div class="my-1 shadow-inset-line">&nbsp;</div>
+				{#if editable && (targetCol.nullable || (targetRow.__isNew && hasSchemaDefault(targetCol)) || isCellModified(targetRow, targetCol.name))}
+					<div class="my-1 h-px bg-line"></div>
 					{#if targetCol.nullable}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 							onclick={() => {
 								const rowKey = targetRow.__rowKey;
 								const colName = targetCol.name;
@@ -947,10 +1639,25 @@
 							<span>Set NULL</span>
 						</button>
 					{/if}
+					{#if targetRow.__isNew && hasSchemaDefault(targetCol)}
+						<button
+							type="button"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+							onclick={() => {
+								const rowKey = targetRow.__rowKey;
+								const colName = targetCol.name;
+								ctxMenu = null;
+								explorer.stageCellEdit(tab.id, rowKey, colName, undefined);
+							}}
+						>
+							<PhIcon name="arrow-counter-clockwise" size={14} class="text-ink-muted" />
+							<span>Use &lt;default&gt;</span>
+						</button>
+					{/if}
 					{#if isCellModified(targetRow, targetCol.name)}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 							onclick={() => {
 								const rowKey = targetRow.__rowKey;
 								const colName = targetCol.name;
@@ -966,7 +1673,7 @@
 			{:else if targetRow}
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
 						const rowKey = targetRow.__rowKey;
 						ctxMenu = null;
@@ -982,7 +1689,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
 						const json = buildRowJson(targetRow);
 						ctxMenu = null;
@@ -994,7 +1701,7 @@
 				</button>
 				<button
 					type="button"
-					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 					onclick={() => {
 						const sql = buildRowInsertSql(targetRow);
 						ctxMenu = null;
@@ -1005,10 +1712,10 @@
 					<span>Copy as INSERT SQL</span>
 				</button>
 				{#if editable}
-					<div class="my-1 shadow-inset-line">&nbsp;</div>
+					<div class="my-1 h-px bg-line"></div>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 						onclick={() => {
 							const rowCopy = targetRow;
 							ctxMenu = null;
@@ -1020,7 +1727,7 @@
 					</button>
 					<button
 						type="button"
-						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
 						onclick={() => {
 							const rowKey = targetRow.__rowKey;
 							ctxMenu = null;

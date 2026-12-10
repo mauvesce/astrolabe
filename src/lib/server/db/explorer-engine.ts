@@ -1404,8 +1404,9 @@ export async function mutateExplorerRows(
 		const entries = Object.entries(row).filter(([col, val]) => {
 			const meta = validCols.get(col);
 			if (!meta) return false;
+			if (val === undefined) return false;
 			// Skip auto-increment PK column when blank/null so DB generates it
-			if (meta.autoIncrement && (val === null || val === undefined || val === '')) return false;
+			if (meta.autoIncrement && (val === null || val === '')) return false;
 			return true;
 		});
 		if (entries.length === 0) {

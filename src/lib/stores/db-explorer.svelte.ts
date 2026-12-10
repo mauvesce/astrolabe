@@ -79,24 +79,6 @@ function quoteObjName(name: string, engine: 'postgres' | 'mysql' | 'mssql'): str
 	return parts.map((p) => `"${p.replace(/"/g, '""')}"`).join('.');
 }
 
-function parseDefaultLiteral(rawDefault: string | null): unknown {
-	if (rawDefault === null || rawDefault === undefined) return null;
-	const trimmed = rawDefault.trim();
-	if (!trimmed) return null;
-	// Skip SQL function expressions / sequences — let database evaluate them on insert if omitted or edited
-	if (/\b(nextval|now|current_timestamp|current_date|gen_random_uuid|uuid_generate)\b/i.test(trimmed)) {
-		return null;
-	}
-	const pgTypedStr = trimmed.match(/^'((?:[^']|'')*)'::/);
-	if (pgTypedStr) return pgTypedStr[1].replace(/''/g, "'");
-	if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
-		return trimmed.slice(1, -1).replace(/''/g, "'");
-	}
-	if (/^(true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
-	if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
-	return trimmed;
-}
-
 export interface DbExplorerConfirmState {
 	title: string;
 	message: string;
@@ -957,7 +939,12 @@ export class DbExplorerStore {
 		}
 	}
 
-	async openTableTab(connectionId: string, database: string, tableName: string) {
+	async openTableTab(
+		connectionId: string,
+		database: string,
+		tableName: string,
+		opts?: { whereClause?: string }
+	) {
 		const existing = this.tabs.find(
 			(t) =>
 				t.kind === 'table' &&
@@ -967,7 +954,11 @@ export class DbExplorerStore {
 		);
 		if (existing) {
 			this.activeTabId = existing.id;
-			if (!existing.result && !existing.loading) {
+			if (opts?.whereClause !== undefined) {
+				existing.whereClause = opts.whereClause;
+				existing.page = 1;
+				await this.runTabQuery(existing.id, true);
+			} else if (!existing.result && !existing.loading) {
 				await this.runTabQuery(existing.id);
 			}
 			return;
@@ -979,11 +970,41 @@ export class DbExplorerStore {
 			title: tableName,
 			connectionId,
 			database,
-			objectName: tableName
+			objectName: tableName,
+			whereClause: opts?.whereClause ?? ''
 		});
 		this.tabs.push(tab);
 		this.activeTabId = tab.id;
 		await this.runTabQuery(tab.id);
+	}
+
+	async fetchForeignKeyRecord(opts: {
+		connectionId: string;
+		database: string;
+		refTable: string;
+		refColumn: string;
+		value: unknown;
+		txSessionId?: string | null;
+	}): Promise<DbExplorerGridResult> {
+		const conn = this.getConnection(opts.connectionId);
+		const engine = conn?.engine ?? 'postgres';
+		const quotedCol = quoteObjName(opts.refColumn, engine);
+		const whereClause =
+			opts.value === null || opts.value === undefined
+				? `${quotedCol} IS NULL`
+				: `${quotedCol} = ${formatSqlLiteral(opts.value)}`;
+		const res = await this.postExplorer<{ ok: boolean; result: DbExplorerGridResult }>({
+			action: 'query_data',
+			connectionId: opts.connectionId,
+			database: opts.database,
+			kind: 'table',
+			objectName: opts.refTable,
+			whereClause,
+			page: 1,
+			pageSize: 5,
+			txSessionId: opts.txSessionId || null
+		});
+		return res.result;
 	}
 
 	async openViewTab(connectionId: string, database: string, viewName: string) {
@@ -1430,7 +1451,11 @@ export class DbExplorerStore {
 
 		const inserted = tab.insertedRows.find((r) => r.__rowKey === rowKey);
 		if (inserted) {
-			inserted[column] = newValue;
+			if (newValue === undefined) {
+				delete inserted[column];
+			} else {
+				inserted[column] = newValue;
+			}
 			return;
 		}
 
@@ -1473,13 +1498,16 @@ export class DbExplorerStore {
 		};
 
 		for (const c of tab.result.columns) {
+			const hasDefault = Boolean(
+				c.autoIncrement ||
+					(c.defaultValue !== null && c.defaultValue !== undefined && c.defaultValue.trim() !== '')
+			);
 			if (templateRow && !c.autoIncrement) {
-				row[c.name] = templateRow[c.name] ?? null;
-			} else if (c.autoIncrement) {
-				// Leave null so the database generates the auto-increment / identity key
-				row[c.name] = null;
-			} else if (c.defaultValue !== null) {
-				row[c.name] = parseDefaultLiteral(c.defaultValue);
+				if (templateRow[c.name] !== undefined) {
+					row[c.name] = templateRow[c.name];
+				}
+			} else if (hasDefault) {
+				// Omit key (undefined) so the grid displays <default> and INSERT omits it for DB evaluation
 			} else {
 				row[c.name] = c.nullable ? null : '';
 			}
@@ -1579,7 +1607,7 @@ export class DbExplorerStore {
 		const inserts: Record<string, unknown>[] = tab.insertedRows.map((ins) => {
 			const clean: Record<string, unknown> = {};
 			for (const [k, v] of Object.entries(clonePlain(ins))) {
-				if (k === '__rowKey' || k === '__isNew') continue;
+				if (k === '__rowKey' || k === '__isNew' || v === undefined) continue;
 				clean[k] = v;
 			}
 			return clean;
