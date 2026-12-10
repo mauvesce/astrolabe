@@ -250,6 +250,7 @@
 		{#if value}
 			<button
 				type="button"
+				tabindex="-1"
 				class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] after:absolute after:-inset-2"
 				aria-label={`Clear ${prefix}`}
 				data-tip={`Clear ${prefix}`}

@@ -1,6 +1,6 @@
 [package]
 name = "astrolabe-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "Tauri v2 wrapper for Astrolabe"
 authors = ["Christian Belmonte"]
 edition = "2021"
