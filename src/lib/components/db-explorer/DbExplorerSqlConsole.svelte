@@ -428,6 +428,92 @@
     });
   }
 
+  const MIN_EDITOR_HEIGHT = 128;
+  let consoleRootEl = $state<HTMLDivElement | null>(null);
+  let editorPaneEl = $state<HTMLDivElement | null>(null);
+  let editorHeight = $state<number | null>(null);
+  let resizingEditor = $state<boolean>(false);
+  let activeResizePointerId: number | null = null;
+  let resizeStartY = 0;
+  let resizeStartHeight = 0;
+
+  function getMaxEditorHeight(): number {
+    const rootH = consoleRootEl?.clientHeight ?? 0;
+    if (rootH <= 0) return 600;
+    return Math.max(MIN_EDITOR_HEIGHT, Math.floor(rootH * 0.75));
+  }
+
+  function clampEditorHeight(h: number): number {
+    return Math.max(MIN_EDITOR_HEIGHT, Math.min(Math.round(h), getMaxEditorHeight()));
+  }
+
+  function startEditorResize(e: PointerEvent) {
+    if (e.button !== 0 || resizingEditor || !editorPaneEl) return;
+    e.preventDefault();
+    const target = e.currentTarget as HTMLElement;
+    target.setPointerCapture(e.pointerId);
+    activeResizePointerId = e.pointerId;
+    resizeStartY = e.clientY;
+    resizeStartHeight = editorPaneEl.getBoundingClientRect().height;
+    resizingEditor = true;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "row-resize";
+  }
+
+  function moveEditorResize(e: PointerEvent) {
+    if (!resizingEditor || e.pointerId !== activeResizePointerId) return;
+    editorHeight = clampEditorHeight(resizeStartHeight + (e.clientY - resizeStartY));
+  }
+
+  function endEditorResize(e: PointerEvent) {
+    if (!resizingEditor || e.pointerId !== activeResizePointerId) return;
+    const target = e.currentTarget as HTMLElement;
+    if (target.hasPointerCapture(e.pointerId)) {
+      target.releasePointerCapture(e.pointerId);
+    }
+    activeResizePointerId = null;
+    resizingEditor = false;
+    document.body.style.userSelect = "";
+    document.body.style.cursor = "";
+  }
+
+  function handleResizeKeydown(e: KeyboardEvent) {
+    if (!editorPaneEl) return;
+    const current = editorHeight ?? editorPaneEl.getBoundingClientRect().height;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      editorHeight = clampEditorHeight(current + 24);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      editorHeight = clampEditorHeight(current - 24);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      editorHeight = MIN_EDITOR_HEIGHT;
+    } else if (e.key === "End") {
+      e.preventDefault();
+      editorHeight = getMaxEditorHeight();
+    }
+  }
+
+  $effect(() => {
+    const root = consoleRootEl;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (editorHeight !== null) {
+        const clamped = clampEditorHeight(editorHeight);
+        if (clamped !== editorHeight) editorHeight = clamped;
+      }
+    });
+    observer.observe(root);
+    return () => {
+      observer.disconnect();
+      if (resizingEditor) {
+        document.body.style.userSelect = "";
+        document.body.style.cursor = "";
+      }
+    };
+  });
+
   // ---------- Console :param Arguments ----------
 
   let paramsDrawerOpen = $state<boolean>(false);
@@ -567,7 +653,7 @@
   }
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+<div bind:this={consoleRootEl} class="flex min-h-0 flex-1 flex-col overflow-hidden">
   <!-- Icon-first Console Toolbar -->
   <Toolbar borderBottom density="sm">
     <div class="flex flex-wrap items-center gap-1">
@@ -651,7 +737,7 @@
         onclick={toggleParamsPanel}
       >
         <PhIcon name="sliders-horizontal" size={14} />
-        <span class="font-mono text-xs tabular-nums">
+        <span class="text-xs tabular-nums">
           {consoleParams.length > 0
             ? `:args (${consoleParams.length})`
             : ":args"}
@@ -697,7 +783,6 @@
       />
       <Select
         size="sm"
-        mono
         searchable
         class="w-36"
         aria-label="Console database"
@@ -728,7 +813,7 @@
               ? "text-method-get"
               : "text-ink-muted"}
         />
-        <span class="font-mono text-xs tabular-nums">
+        <span class="text-xs tabular-nums">
           {#if introspecting}
             Introspecting…
           {:else if cachedSqlEntry}
@@ -743,7 +828,11 @@
 
   <!-- Flush SQL Editor (+ optional right-docked :param Arguments rail) -->
   <div
-    class="flex h-48 min-h-32 flex-none flex-col overflow-hidden shadow-inset-line md:flex-row lg:h-56"
+    bind:this={editorPaneEl}
+    class="flex min-h-32 flex-none flex-col overflow-hidden md:flex-row {editorHeight === null
+      ? 'h-48 lg:h-56'
+      : ''}"
+    style:height={editorHeight !== null ? `${editorHeight}px` : undefined}
   >
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <CodeMirror
@@ -816,7 +905,6 @@
           >
             <Input
               size="sm"
-              mono
               class="min-w-0 flex-1"
               placeholder="param_name"
               aria-label="New parameter name"
@@ -880,7 +968,6 @@
                       ? "number"
                       : "text"}
                   size="sm"
-                  mono
                   class="min-w-0 flex-1 tabular-nums"
                   placeholder={param.defaultValue || "Value…"}
                   aria-label="Value for {param.name}"
@@ -913,6 +1000,37 @@
         </div>
       </aside>
     {/if}
+  </div>
+
+  <!-- Vertical Resize Handle: 1px hairline in flow, 13px invisible hit target -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    role="separator"
+    aria-orientation="horizontal"
+    aria-label="Resize SQL editor"
+    tabindex="0"
+    data-tip={resizingEditor ? undefined : "Drag to resize · Double-click to reset"}
+    class="group relative z-10 h-px flex-none cursor-row-resize select-none bg-line focus-visible:outline-none after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']"
+    onpointerdown={startEditorResize}
+    onpointermove={moveEditorResize}
+    onpointerup={endEditorResize}
+    onpointercancel={endEditorResize}
+    ondblclick={() => (editorHeight = null)}
+    onkeydown={handleResizeKeydown}
+  >
+    <!-- Accent rail that reveals smoothly on hover/focus/drag without shifting layout -->
+    <span
+      class="pointer-events-none absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-acc transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] {resizingEditor
+        ? 'opacity-100'
+        : 'opacity-0 group-hover:opacity-65 group-focus-visible:opacity-80'}"
+    ></span>
+    <!-- Whisper-quiet centered grip pill that expands via scaleX on interaction -->
+    <span
+      class="pointer-events-none absolute left-1/2 top-1/2 h-[3px] w-7 -translate-x-1/2 -translate-y-1/2 rounded-full transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] {resizingEditor
+        ? 'scale-x-150 bg-acc'
+        : 'bg-ink-muted/30 group-hover:scale-x-125 group-hover:bg-acc group-focus-visible:scale-x-125 group-focus-visible:bg-acc'}"
+    ></span>
   </div>
 
   <PopoverMenu
@@ -1008,7 +1126,7 @@
     </PopoverMenu>
   {/if}
 
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+  <div bind:this={consoleRootEl} class="flex min-h-0 flex-1 flex-col overflow-hidden">
     <!-- Results Toolbar matching DbExplorerView -->
     <div
       class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line"

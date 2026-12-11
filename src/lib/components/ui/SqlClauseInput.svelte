@@ -45,10 +45,74 @@
 	}: Props = $props();
 
 	let view = $state<EditorView | null>(null);
+	let anchorEl = $state<HTMLDivElement | null>(null);
+	let menuEl = $state<HTMLDivElement | null>(null);
 	let open = $state<boolean>(false);
 	let activeIdx = $state<number>(0);
 	let cursorPos = $state<number>(0);
 	let blurTimer: ReturnType<typeof setTimeout> | null = null;
+	let menuStyle = $state<{
+		left: number;
+		top?: number;
+		bottom?: number;
+		width: number;
+		maxHeight: number;
+	}>({ left: 0, top: 0, width: 240, maxHeight: 208 });
+
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return {
+			destroy() {
+				node.remove();
+			}
+		};
+	}
+
+	function updatePosition() {
+		if (!anchorEl) return;
+		const rect = anchorEl.getBoundingClientRect();
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		const margin = 8;
+
+		const width = Math.min(Math.max(Math.round(rect.width), 220), vw - margin * 2);
+		let left = rect.left;
+		if (left + width > vw - margin) {
+			left = rect.right - width;
+		}
+		left = Math.max(margin, Math.min(left, vw - width - margin));
+
+		const spaceBelow = vh - rect.bottom - margin - 4;
+		const spaceAbove = rect.top - margin - 4;
+		const openUpward = spaceBelow < 180 && spaceAbove > spaceBelow;
+		const maxHeight = Math.max(96, Math.min(208, openUpward ? spaceAbove : spaceBelow));
+
+		menuStyle = {
+			left,
+			...(openUpward
+				? { bottom: Math.max(margin, vh - rect.top + 4) }
+				: { top: Math.max(margin, rect.bottom + 4) }),
+			width,
+			maxHeight
+		};
+	}
+
+	$effect(() => {
+		if (!open || filteredSuggestions.length === 0) return;
+		updatePosition();
+		const handleViewportChange = (e: Event) => {
+			if (e.type === 'scroll' && e.target instanceof Node && menuEl?.contains(e.target)) {
+				return;
+			}
+			updatePosition();
+		};
+		window.addEventListener('resize', handleViewportChange);
+		window.addEventListener('scroll', handleViewportChange, true);
+		return () => {
+			window.removeEventListener('resize', handleViewportChange);
+			window.removeEventListener('scroll', handleViewportChange, true);
+		};
+	});
 
 	onDestroy(() => {
 		if (blurTimer) clearTimeout(blurTimer);
@@ -219,7 +283,7 @@
 	]);
 </script>
 
-<div class="relative min-w-0 {extraClass}">
+<div bind:this={anchorEl} class="relative min-w-0 {extraClass}">
 	<div
 		class="flex items-center gap-1.5 transition-[box-shadow,background-color] {variant === 'field'
 			? 'h-7 rounded-r1 bg-field px-2 shadow-inset-field hover:bg-field-hover focus-within:shadow-inset-focus'
@@ -268,9 +332,17 @@
 
 	{#if open && filteredSuggestions.length > 0}
 		<div
+			use:portal
+			bind:this={menuEl}
 			in:subtleShift={PANEL_IN}
 			out:subtleShift={PANEL_OUT}
-			class="absolute left-0 right-0 top-full z-40 mt-1 max-h-52 overflow-y-auto rounded-r2 bg-sheet p-1 shadow-pop"
+			class="fixed z-50 overflow-y-auto rounded-r2 bg-sheet p-1 shadow-pop"
+			style:transform-origin={menuStyle.bottom !== undefined ? 'bottom left' : 'top left'}
+			style:left="{menuStyle.left}px"
+			style:top={menuStyle.top !== undefined ? `${menuStyle.top}px` : undefined}
+			style:bottom={menuStyle.bottom !== undefined ? `${menuStyle.bottom}px` : undefined}
+			style:width="{menuStyle.width}px"
+			style:max-height="{menuStyle.maxHeight}px"
 			role="listbox"
 			aria-label={`${prefix} suggestions`}
 		>

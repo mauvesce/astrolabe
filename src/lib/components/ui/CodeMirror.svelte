@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { basicSetup, minimalSetup, EditorView } from 'codemirror';
 	import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
-	import { keymap, placeholder as cmPlaceholder } from '@codemirror/view';
+	import { keymap, placeholder as cmPlaceholder, tooltips } from '@codemirror/view';
 	import { indentWithTab } from '@codemirror/commands';
 	import { acceptCompletion } from '@codemirror/autocomplete';
 	import { indentUnit, LanguageDescription } from '@codemirror/language';
@@ -131,6 +131,136 @@
 		}
 	}
 
+	const tooltipThemeSpec = {
+		'&:not(.cm-editor)': {
+			flex: 'none',
+			width: '0',
+			height: '0',
+			overflow: 'visible'
+		},
+		'& .cm-tooltip': {
+			backgroundColor: 'var(--sheet)',
+			color: 'var(--ink)',
+			border: 'none',
+			borderRadius: 'var(--r2)',
+			boxShadow: 'var(--pop)',
+			fontFamily: 'var(--font-sans)',
+			fontSize: '12px',
+			lineHeight: '1.45',
+			maxWidth: '420px',
+			zIndex: '500'
+		},
+		'& .cm-tooltip:not(.cm-tooltip-autocomplete)': {
+			padding: '8px 12px'
+		},
+		'& .cm-tooltip-below': {
+			marginTop: '6px'
+		},
+		'& .cm-tooltip-above': {
+			marginTop: '-6px'
+		},
+		'& .cm-tooltip .cm-tooltip-section': {
+			padding: '6px 0'
+		},
+		'& .cm-tooltip .cm-tooltip-section:first-child': {
+			paddingTop: '0'
+		},
+		'& .cm-tooltip .cm-tooltip-section:last-child': {
+			paddingBottom: '0'
+		},
+		'& .cm-tooltip .cm-tooltip-section:not(:first-child)': {
+			borderTop: '1px solid var(--line)'
+		},
+		'& .cm-tooltip code, & .cm-tooltip pre': {
+			fontFamily: 'var(--font-mono)',
+			fontSize: '11.5px'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete': {
+			padding: '5px',
+			backgroundColor: 'var(--sheet)',
+			border: 'none',
+			borderRadius: 'var(--r2)',
+			boxShadow: 'var(--pop)'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete > ul': {
+			fontFamily: 'var(--font-mono)',
+			fontSize: '12px',
+			minWidth: '260px',
+			maxWidth: '420px',
+			maxHeight: '240px',
+			padding: '0',
+			margin: '0',
+			display: 'flex',
+			flexDirection: 'column',
+			gap: '2px'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete > ul > li': {
+			display: 'flex',
+			alignItems: 'center',
+			gap: '8px',
+			minHeight: '28px',
+			padding: '5px 10px',
+			borderRadius: 'var(--r1)',
+			lineHeight: '1.35',
+			color: 'var(--ink)',
+			cursor: 'pointer',
+			transition: 'background-color 100ms var(--ease)'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete > ul > li:hover': {
+			backgroundColor: 'var(--hover)'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+			backgroundColor: 'var(--sel)',
+			color: 'var(--ink)'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon': {
+			width: '16px',
+			height: '16px',
+			display: 'inline-flex',
+			alignItems: 'center',
+			justifyContent: 'center',
+			padding: '0',
+			margin: '0',
+			fontSize: '12px',
+			color: 'var(--ink2)',
+			opacity: '0.75',
+			flexShrink: '0'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel': {
+			flex: '1 1 auto',
+			minWidth: '0',
+			overflow: 'hidden',
+			textOverflow: 'ellipsis',
+			whiteSpace: 'nowrap'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText': {
+			textDecoration: 'none',
+			fontWeight: '600',
+			color: 'var(--acc)'
+		},
+		'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail': {
+			marginLeft: 'auto',
+			paddingLeft: '14px',
+			fontStyle: 'normal',
+			fontFamily: 'var(--font-mono)',
+			fontSize: '11px',
+			color: 'var(--ink2)',
+			opacity: '0.8',
+			flexShrink: '0'
+		},
+		'& .cm-tooltip.cm-completionInfo': {
+			padding: '8px 12px',
+			fontFamily: 'var(--font-sans)',
+			fontSize: '12px',
+			lineHeight: '1.45',
+			color: 'var(--ink2)',
+			backgroundColor: 'var(--sheet)',
+			border: 'none',
+			borderRadius: 'var(--r2)',
+			boxShadow: 'var(--pop)'
+		}
+	};
+
 	function buildThemeExt(
 		isDark: boolean,
 		isCompact: boolean,
@@ -141,7 +271,7 @@
 		if (isSingleLine) {
 			const singleLineTheme = EditorView.theme(
 				{
-					'&': {
+					'&.cm-editor': {
 						backgroundColor: 'transparent',
 						color: 'var(--ink)',
 						fontFamily: 'var(--font-mono)',
@@ -171,7 +301,8 @@
 					'.cm-placeholder': {
 						color: 'var(--ink2)',
 						opacity: '0.8'
-					}
+					},
+					...tooltipThemeSpec
 				},
 				{ dark: isDark }
 			);
@@ -181,7 +312,7 @@
 		// Override only backgrounds and font integration to fit the app's design tokens seamlessly
 		const bgOverride = EditorView.theme(
 			{
-				'&': {
+				'&.cm-editor': {
 					backgroundColor: 'transparent',
 					color: 'var(--ink)',
 					fontFamily: 'var(--font-mono)',
@@ -231,127 +362,7 @@
 				'& .cm-panels.cm-panels-bottom': {
 					borderTop: '1px solid var(--line)'
 				},
-				'& .cm-tooltip': {
-					backgroundColor: 'var(--sheet)',
-					color: 'var(--ink)',
-					border: 'none',
-					borderRadius: 'var(--r2)',
-					boxShadow: 'var(--pop)',
-					fontFamily: 'var(--font-sans)',
-					fontSize: '12px',
-					lineHeight: '1.45',
-					maxWidth: '420px'
-				},
-				'& .cm-tooltip:not(.cm-tooltip-autocomplete)': {
-					padding: '8px 12px'
-				},
-				'& .cm-tooltip-below': {
-					marginTop: '6px'
-				},
-				'& .cm-tooltip-above': {
-					marginBottom: '6px'
-				},
-				'& .cm-tooltip .cm-tooltip-section': {
-					padding: '6px 0'
-				},
-				'& .cm-tooltip .cm-tooltip-section:first-child': {
-					paddingTop: '0'
-				},
-				'& .cm-tooltip .cm-tooltip-section:last-child': {
-					paddingBottom: '0'
-				},
-				'& .cm-tooltip .cm-tooltip-section:not(:first-child)': {
-					borderTop: '1px solid var(--line)'
-				},
-				'& .cm-tooltip code, & .cm-tooltip pre': {
-					fontFamily: 'var(--font-mono)',
-					fontSize: '11.5px'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete': {
-					padding: '5px',
-					backgroundColor: 'var(--sheet)',
-					border: 'none',
-					borderRadius: 'var(--r2)',
-					boxShadow: 'var(--pop)',
-					marginTop: '4px'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete > ul': {
-					fontFamily: 'var(--font-mono)',
-					fontSize: '12px',
-					minWidth: '260px',
-					maxWidth: '420px',
-					maxHeight: '240px',
-					padding: '0',
-					margin: '0',
-					display: 'flex',
-					flexDirection: 'column',
-					gap: '2px'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete > ul > li': {
-					display: 'flex',
-					alignItems: 'center',
-					gap: '8px',
-					minHeight: '28px',
-					padding: '5px 10px',
-					borderRadius: 'var(--r1)',
-					lineHeight: '1.35',
-					color: 'var(--ink)',
-					cursor: 'pointer',
-					transition: 'background-color 100ms var(--ease)'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete > ul > li:hover': {
-					backgroundColor: 'var(--hover)'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
-					backgroundColor: 'var(--sel)',
-					color: 'var(--ink)'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon': {
-					width: '16px',
-					height: '16px',
-					display: 'inline-flex',
-					alignItems: 'center',
-					justifyContent: 'center',
-					padding: '0',
-					margin: '0',
-					fontSize: '12px',
-					color: 'var(--ink2)',
-					opacity: '0.75',
-					flexShrink: '0'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel': {
-					flex: '1 1 auto',
-					minWidth: '0',
-					overflow: 'hidden',
-					textOverflow: 'ellipsis',
-					whiteSpace: 'nowrap'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText': {
-					textDecoration: 'none',
-					fontWeight: '600',
-					color: 'var(--acc)'
-				},
-				'& .cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail': {
-					marginLeft: 'auto',
-					paddingLeft: '14px',
-					fontStyle: 'normal',
-					fontFamily: 'var(--font-mono)',
-					fontSize: '11px',
-					color: 'var(--ink2)',
-					opacity: '0.8',
-					flexShrink: '0'
-				},
-				'& .cm-tooltip.cm-completionInfo': {
-					padding: '8px 12px',
-					fontFamily: 'var(--font-sans)',
-					fontSize: '12px',
-					lineHeight: '1.45',
-					color: 'var(--ink2)',
-					backgroundColor: 'var(--sheet)',
-					border: 'none',
-					borderRadius: 'var(--r2)',
-					boxShadow: 'var(--pop)'
-				},
+				...tooltipThemeSpec,
 				'.cm-placeholder': {
 					color: 'var(--ink2)',
 					opacity: '0.8'
@@ -430,6 +441,19 @@
 				doc: value ?? '',
 				extensions: [
 					setup,
+					tooltips({
+						parent: document.body,
+						tooltipSpace: (editorView) => {
+							const docEl = editorView.dom.ownerDocument.documentElement;
+							const margin = 8;
+							return {
+								top: margin,
+								left: margin,
+								right: Math.max(margin, docEl.clientWidth - margin),
+								bottom: Math.max(margin, docEl.clientHeight - margin)
+							};
+						}
+					}),
 					Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
 					...(singleLine ? [singleLineFilter] : [keymap.of([indentWithTab])]),
 					indentUnit.of(' '.repeat(Math.max(1, tabSize))),

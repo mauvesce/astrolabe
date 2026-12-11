@@ -3,8 +3,60 @@ import { findCaseInsensitiveKey, lookupTableMeta } from './catalog-lookup';
 import { analyzeCursorContext } from './context-analyzer';
 import { resolveStatementScope } from './scope-resolver';
 import { sliceActiveStatement } from './statement-slicer';
-import type { SqlColumnMeta, SqlSchemaCatalog, TableRef } from './types';
+import type { SqlColumnMeta, SqlSchemaCatalog, SqlToken, TableRef, CursorContext } from './types';
 import { buildJoinOnCompletions } from './join-on-suggestions';
+
+const PASSIVE_COLUMN_TRIGGER_KEYWORDS = new Set([
+	'SELECT',
+	'DISTINCT',
+	'WHERE',
+	'ON',
+	'HAVING',
+	'BY',
+	'SET',
+	'AND',
+	'OR',
+	'NOT',
+	'WHEN',
+	'THEN',
+	'ELSE',
+	'CASE'
+]);
+
+function findPrevToken(tokens: SqlToken[], cursorOffset: number): SqlToken | undefined {
+	for (let i = tokens.length - 1; i >= 0; i--) {
+		if (tokens[i].to <= cursorOffset) return tokens[i];
+	}
+	return undefined;
+}
+
+function shouldTriggerPassively(
+	ctx: CursorContext,
+	tokens: SqlToken[],
+	cursorOffset: number,
+	hasScopedTables: boolean
+): boolean {
+	if (ctx.kind === 'DOT_QUALIFIED' || ctx.kind === 'TABLE_POSITION' || ctx.kind === 'UPDATE_SET') {
+		return true;
+	}
+
+	const prevTok = findPrevToken(tokens, cursorOffset);
+	if (!prevTok) return false;
+
+	if (ctx.kind === 'INSERT_COLUMNS') {
+		return prevTok.type === 'lparen' || prevTok.type === 'comma';
+	}
+
+	if (ctx.kind === 'COLUMN_POSITION') {
+		if (!hasScopedTables) return false;
+		if (prevTok.type === 'comma' || prevTok.type === 'lparen' || prevTok.type === 'operator') {
+			return true;
+		}
+		return prevTok.type === 'word' && PASSIVE_COLUMN_TRIGGER_KEYWORDS.has(prevTok.value.toUpperCase());
+	}
+
+	return false;
+}
 
 const SQL_KEYWORDS = [
 	'SELECT',
@@ -53,7 +105,12 @@ function resolveColumnsForRef(ref: TableRef, catalog: SqlSchemaCatalog): SqlColu
 	return lookupTableMeta(catalog, ref.table, ref.database)?.meta.columns ?? [];
 }
 
-function columnToCompletion(col: SqlColumnMeta, sourceLabel: string, boost: number): Completion {
+function columnToCompletion(
+	col: SqlColumnMeta,
+	sourceLabel: string,
+	boost: number,
+	qualify = false
+): Completion {
 	const flags: string[] = [];
 	if (col.isPrimaryKey) flags.push('PK');
 	if (col.foreignKey) flags.push(`FK → ${col.foreignKey.table}.${col.foreignKey.column}`);
@@ -62,6 +119,7 @@ function columnToCompletion(col: SqlColumnMeta, sourceLabel: string, boost: numb
 
 	return {
 		label: col.name,
+		apply: qualify && sourceLabel !== '(subquery)' ? `${sourceLabel}.${col.name}` : undefined,
 		type: 'property',
 		detail: `${col.type} · ${sourceLabel}`,
 		info: flags.length > 0 ? flags.join(' · ') : undefined,
@@ -123,12 +181,18 @@ export function computeSqlCompletions(
 	const ctx = analyzeCursorContext(stmt.tokens, stmt.ignoredRanges, stmt.cursorOffset);
 	if (!ctx) return null;
 
-	// Avoid popping up passively on empty whitespace (except right after a dot)
-	if (!explicit && ctx.prefix.length === 0 && ctx.kind !== 'DOT_QUALIFIED') {
+	const scope = resolveStatementScope(stmt.tokens, catalog, stmt.cursorOffset);
+
+	// Avoid popping up passively on arbitrary empty whitespace, but DO trigger
+	// immediately after dots, table-introducing clauses, column clauses, commas, etc.
+	if (
+		!explicit &&
+		ctx.prefix.length === 0 &&
+		!shouldTriggerPassively(ctx, stmt.tokens, stmt.cursorOffset, scope.tables.length > 0)
+	) {
 		return null;
 	}
 
-	const scope = resolveStatementScope(stmt.tokens, catalog, stmt.cursorOffset);
 	const options: Completion[] = [];
 	const docFrom = stmt.offset + ctx.from;
 
@@ -297,6 +361,7 @@ export function computeSqlCompletions(
 		}
 
 		const seenAliases = new Set<string>();
+		const multiTable = scope.tables.length > 1;
 
 		for (const ref of scope.tables) {
 			const cols = resolveColumnsForRef(ref, catalog);
@@ -327,7 +392,7 @@ export function computeSqlCompletions(
 			}
 
 			for (const col of cols) {
-				options.push(columnToCompletion(col, sourceLabel, 90));
+				options.push(columnToCompletion(col, sourceLabel, 90, multiTable));
 			}
 		}
 

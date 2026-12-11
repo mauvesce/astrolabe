@@ -167,6 +167,75 @@ describe("Phase 1: SQL Intelligence Engine", () => {
       expect(labels).toContain("o");
     });
 
+    it("passively triggers zero-prefix suggestions after FROM, SELECT, WHERE, ON, AND, and commas", () => {
+      const fromRes = completeAtCursor("SELECT * FROM |", false);
+      expect(fromRes?.options.map((o) => o.label)).toContain("users");
+
+      const whereRes = completeAtCursor(
+        "SELECT * FROM users u JOIN orders o ON u.id = o.user_id WHERE |",
+        false,
+      );
+      const whereLabels = whereRes?.options.map((o) => o.label) ?? [];
+      expect(whereLabels).toContain("email");
+      expect(whereLabels).toContain("total_cents");
+
+      const selectRes = completeAtCursor(
+        "SELECT | FROM users u JOIN orders o ON u.id = o.user_id",
+        false,
+      );
+      expect(selectRes?.options.map((o) => o.label)).toContain("email");
+
+      const andRes = completeAtCursor(
+        "SELECT * FROM users u WHERE u.id = 1 AND |",
+        false,
+      );
+      expect(andRes?.options.map((o) => o.label)).toContain("email");
+
+      // Does not passively pop up at the end of a completed expression
+      expect(
+        completeAtCursor("SELECT * FROM users u WHERE u.id = 1 |", false),
+      ).toBeNull();
+    });
+
+    it("prepends alias or table name on column apply when multiple tables are in scope", () => {
+      const multiAliased = completeAtCursor(
+        "SELECT * FROM users u JOIN orders o ON u.id = o.user_id WHERE |",
+        false,
+      );
+      expect(
+        multiAliased?.options.find((o) => o.label === "email")?.apply,
+      ).toBe("u.email");
+      expect(
+        multiAliased?.options.find((o) => o.label === "total_cents")?.apply,
+      ).toBe("o.total_cents");
+
+      const multiUnaliased = completeAtCursor(
+        "SELECT * FROM users JOIN orders ON users.id = orders.user_id WHERE |",
+        false,
+      );
+      expect(
+        multiUnaliased?.options.find((o) => o.label === "email")?.apply,
+      ).toBe("users.email");
+      expect(
+        multiUnaliased?.options.find((o) => o.label === "total_cents")?.apply,
+      ).toBe("orders.total_cents");
+
+      // Single table should not qualify
+      const single = completeAtCursor("SELECT * FROM users WHERE |", false);
+      expect(
+        single?.options.find((o) => o.label === "email")?.apply,
+      ).toBeUndefined();
+
+      // Dot-qualified should not double-qualify
+      const dot = completeAtCursor(
+        "SELECT u.| FROM users u JOIN orders o ON u.id = o.user_id",
+        false,
+      );
+      expect(
+        dot?.options.find((o) => o.label === "email")?.apply,
+      ).toBeUndefined();
+    });
+
     it("suppresses completions inside string literals and comments", () => {
       expect(completeAtCursor("SELECT 'u.|' FROM users u")).toBeNull();
       expect(completeAtCursor("SELECT * FROM users u -- u.|")).toBeNull();
