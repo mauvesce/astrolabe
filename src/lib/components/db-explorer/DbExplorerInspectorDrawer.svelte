@@ -1,8 +1,13 @@
 <script lang="ts">
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
-	import type { DbExplorerRowRecord, DbExplorerValueFormat } from '$lib/types/db-explorer';
+	import type {
+		DbExplorerColumn,
+		DbExplorerRowRecord,
+		DbExplorerValueFormat
+	} from '$lib/types/db-explorer';
 	import {
 		decodeJwtParts,
+		formatSqlLiteral,
 		inferValueFormat,
 		isLongOrStructuredValue
 	} from '$lib/utils/db-explorer-engine';
@@ -13,6 +18,7 @@
 		Button,
 		CodeMirror,
 		Input,
+		JsonEditor,
 		Modal,
 		SearchInput,
 		SegmentedControl,
@@ -42,6 +48,13 @@
 	let activeColumnName = $derived(insp.column || columns[0]?.name || '');
 	let activeColDef = $derived(columns.find((c) => c.name === activeColumnName));
 
+	// Drawer sizing & record-mode UX state
+	let wideDrawer = $state<boolean>(false);
+	let fieldSearch = $state<string>('');
+	let collapsedBlocks = $state<Record<string, boolean>>({});
+	let saving = $state<boolean>(false);
+	let recordScrollEl = $state<HTMLDivElement | null>(null);
+
 	function getCellValue(colName: string): unknown {
 		if (!tab || !activeRow) return null;
 		const staged = tab.cellEdits[activeRow.__rowKey]?.[colName];
@@ -49,17 +62,247 @@
 		return activeRow[colName];
 	}
 
+	function isColumnModified(colName: string): boolean {
+		if (!tab || !activeRow) return false;
+		return Boolean(tab.cellEdits[activeRow.__rowKey]?.[colName]);
+	}
+
+	let rowModifiedCols = $derived.by((): string[] => {
+		if (!tab || !activeRow) return [];
+		return Object.keys(tab.cellEdits[activeRow.__rowKey] ?? {});
+	});
+
+	let tabPendingCount = $derived(tab ? explorer.getPendingCount(tab) : 0);
+
+	let primaryKeySummary = $derived.by((): string => {
+		if (!tab || !activeRow) return '';
+		if (activeRow.__isNew) return 'New row';
+		const pkCols = tab.result?.primaryKeyColumns ?? [];
+		if (pkCols.length === 0) return `Row ${rowIndex + 1}`;
+		return pkCols
+			.map((pk) => {
+				const v = activeRow![pk];
+				const s = v === null || v === undefined ? 'NULL' : String(v);
+				return `${pk} = ${s.length > 24 ? `${s.slice(0, 24)}…` : s}`;
+			})
+			.join(' · ');
+	});
+
 	let rawFieldValue = $derived(getCellValue(activeColumnName));
 
-	// Format selector & editor draft
+	type TemporalKind = 'date' | 'datetime' | null;
+
+	function hasSchemaDefault(col?: DbExplorerColumn): boolean {
+		if (!col) return false;
+		return Boolean(
+			col.autoIncrement ||
+				(col.defaultValue !== null && col.defaultValue !== undefined && col.defaultValue.trim() !== '')
+		);
+	}
+
+	function isCellUsingDefault(row: DbExplorerRowRecord, col: DbExplorerColumn, val: unknown): boolean {
+		return Boolean(row.__isNew && hasSchemaDefault(col) && val === undefined);
+	}
+
+	function isBooleanColumn(col: DbExplorerColumn): boolean {
+		return /\bbool(ean)?\b/i.test(col.type || '');
+	}
+
+	function isNumericColumn(col: DbExplorerColumn): boolean {
+		return /(int|numeric|decimal|float|double|real|serial)/i.test(col.type || '');
+	}
+
+	function isJsonColumn(col: DbExplorerColumn, val: unknown): boolean {
+		if (/\bjsonb?\b/i.test(col.type || '')) return true;
+		if (val !== null && val !== undefined && typeof val === 'object') return true;
+		if (typeof val === 'string' && inferValueFormat(val) === 'json') return true;
+		return false;
+	}
+
+	function isComplexColumn(col: DbExplorerColumn, val: unknown): boolean {
+		const t = (col.type || '').toLowerCase();
+		if (
+			/\b(json|jsonb|text|tinytext|mediumtext|longtext|ntext|clob|xml|bytea|blob|tinyblob|mediumblob|longblob|geometry|geography|tsvector|hstore)\b|\[\]/i.test(
+				t
+			)
+		) {
+			return true;
+		}
+		if (val !== null && val !== undefined) {
+			if (typeof val === 'object') return true;
+			if (isLongOrStructuredValue(val)) return true;
+			const s = String(val);
+			if (s.includes('\n') || s.length > 80) return true;
+		}
+		return false;
+	}
+
+	function getTemporalKind(col?: DbExplorerColumn): TemporalKind {
+		if (!col) return null;
+		const t = col.type.toLowerCase();
+		if (
+			/\b(timestamp|timestamptz|datetime|datetime2|smalldatetime|datetimeoffset)\b/.test(t) ||
+			t.includes('timestamp') ||
+			t.includes('datetime')
+		) {
+			return 'datetime';
+		}
+		if (t === 'date' || /\bdate\b/.test(t)) {
+			return 'date';
+		}
+		return null;
+	}
+
+	function parseTemporalParts(raw: string): {
+		date: string;
+		time: string;
+		tz: string;
+		useT: boolean;
+	} {
+		const trimmed = raw.trim();
+		if (!trimmed) return { date: '', time: '', tz: '', useT: false };
+		const m = trimmed.match(
+			/^(\d{4}-\d{2}-\d{2})(?:([T ])(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i
+		);
+		if (m) {
+			const rawTime = m[3] || '';
+			const time = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
+			return {
+				date: m[1],
+				time,
+				tz: m[4] || '',
+				useT: m[2]?.toUpperCase() === 'T'
+			};
+		}
+		const d = new Date(trimmed);
+		if (!Number.isNaN(d.getTime())) {
+			const pad = (n: number) => String(n).padStart(2, '0');
+			return {
+				date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+				time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,
+				tz: '',
+				useT: false
+			};
+		}
+		return { date: '', time: '', tz: '', useT: false };
+	}
+
+	function composeTemporalDraft(
+		kind: 'date' | 'datetime',
+		date: string,
+		time: string,
+		tz: string,
+		useT: boolean
+	): string {
+		if (!date) return '';
+		if (kind === 'date') return date;
+		return `${date}${useT ? 'T' : ' '}${time || '00:00:00'}${tz}`;
+	}
+
+	function todayIsoDate(): string {
+		const now = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	}
+
+	function formatValueAsText(val: unknown): string {
+		if (val === null || val === undefined) return '';
+		if (typeof val === 'object') {
+			try {
+				return JSON.stringify(val, null, 2);
+			} catch {
+				return String(val);
+			}
+		}
+		const s = String(val);
+		if (inferValueFormat(s) === 'json') {
+			try {
+				return JSON.stringify(JSON.parse(s), null, 2);
+			} catch {
+				return s;
+			}
+		}
+		return s;
+	}
+
+	function codeMirrorLanguageFor(col: DbExplorerColumn, val: unknown): CodeMirrorLanguage {
+		const fmt = inferValueFormat(val);
+		if (fmt === 'json' || /\bjsonb?\b/i.test(col.type || '')) return 'json';
+		if (fmt === 'xml' || fmt === 'html' || /\bxml\b/i.test(col.type || '')) return 'xml';
+		if (fmt === 'yaml') return 'yaml';
+		if (fmt === 'sql') return 'sql';
+		return 'text';
+	}
+
+	function openFkTable(col: DbExplorerColumn, val: unknown) {
+		if (!tab || !col.foreignKeyRef || val === null || val === undefined) return;
+		const lastDot = col.foreignKeyRef.lastIndexOf('.');
+		if (lastDot <= 0 || lastDot >= col.foreignKeyRef.length - 1) return;
+		const refTable = col.foreignKeyRef.slice(0, lastDot);
+		const refColumn = col.foreignKeyRef.slice(lastDot + 1);
+		const conn = explorer.getConnection(tab.connectionId);
+		const qCol =
+			conn?.engine === 'mysql'
+				? `\`${refColumn.replace(/`/g, '``')}\``
+				: `"${refColumn.replace(/"/g, '""')}"`;
+		const whereClause = `${qCol} = ${formatSqlLiteral(val)}`;
+		void explorer.openTableTab(tab.connectionId, tab.database, refTable, { whereClause });
+	}
+
+	function stageTypedScalar(col: DbExplorerColumn, raw: string) {
+		if (!tab || !activeRow) return;
+		if (activeRow.__isNew && hasSchemaDefault(col) && raw.trim() === '') {
+			explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, undefined);
+			return;
+		}
+		let parsed: unknown = raw;
+		if (isNumericColumn(col) && raw.trim() !== '') {
+			const n = Number(raw);
+			if (!Number.isNaN(n)) parsed = n;
+		} else if (isBooleanColumn(col)) {
+			if (raw.toLowerCase() === 'true') parsed = true;
+			if (raw.toLowerCase() === 'false') parsed = false;
+		}
+		explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, parsed);
+	}
+
+	// Filtered & visually-grouped columns for Full Row mode
+	let filteredColumns = $derived.by((): DbExplorerColumn[] => {
+		const q = fieldSearch.trim().toLowerCase();
+		if (!q) return columns;
+		return columns.filter(
+			(c) => c.name.toLowerCase().includes(q) || c.type.toLowerCase().includes(q)
+		);
+	});
+
+	let groupedColumns = $derived.by(() => {
+		const scalars: DbExplorerColumn[] = [];
+		const complex: DbExplorerColumn[] = [];
+		for (const col of filteredColumns) {
+			// Classify using original row value so a field never jumps sections mid-typing
+			const baseVal = activeRow ? activeRow[col.name] : null;
+			if (isComplexColumn(col, baseVal)) {
+				complex.push(col);
+			} else {
+				scalars.push(col);
+			}
+		}
+		return { scalars, complex };
+	});
+
+	// Format selector & editor draft (Field mode)
 	let formatChoice = $state<DbExplorerValueFormat>('auto');
 	let fieldViewMode = $state<'structured' | 'editor'>('structured');
 	let draftText = $state<string>('');
 	let draftIsNull = $state<boolean>(false);
-	let jsonFilter = $state<string>('');
-	let expandSignal = $state<number>(0);
+	let draftIsDefault = $state<boolean>(false);
+	let draftDatePart = $state<string>('');
+	let draftTimePart = $state<string>('');
+	let draftTzSuffix = $state<string>('');
+	let draftUseT = $state<boolean>(false);
 	let validationError = $state<string | null>(null);
 
+	let activeTemporalKind = $derived(getTemporalKind(activeColDef));
 	let inferredFormat = $derived(inferValueFormat(rawFieldValue));
 	let effectiveFormat = $derived(formatChoice === 'auto' ? inferredFormat : formatChoice);
 
@@ -72,35 +315,22 @@
 		void _col;
 		void _open;
 		const val = rawFieldValue;
-		draftIsNull = val === null || val === undefined;
-		if (draftIsNull) {
-			draftText = '';
-		} else if (typeof val === 'object') {
-			draftText = JSON.stringify(val, null, 2);
-		} else {
-			const s = String(val);
-			if (inferValueFormat(s) === 'json') {
-				try {
-					draftText = JSON.stringify(JSON.parse(s), null, 2);
-				} catch {
-					draftText = s;
-				}
-			} else {
-				draftText = s;
-			}
+		const isDef = Boolean(activeRow && activeColDef && isCellUsingDefault(activeRow, activeColDef, val));
+		draftIsDefault = isDef;
+		draftIsNull = !isDef && (val === null || val === undefined);
+		draftText = draftIsDefault || draftIsNull ? '' : formatValueAsText(val);
+		const tKind = getTemporalKind(activeColDef);
+		const parts = tKind ? parseTemporalParts(draftText) : { date: '', time: '', tz: '', useT: false };
+		if (tKind === 'date' && parts.date) {
+			draftText = parts.date;
 		}
+		draftDatePart = parts.date;
+		draftTimePart = parts.time;
+		draftTzSuffix = parts.tz;
+		draftUseT = parts.useT;
 		formatChoice = 'auto';
 		validationError = null;
-		fieldViewMode = inferValueFormat(val) === 'json' || inferValueFormat(val) === 'jwt' ? 'structured' : 'editor';
-	});
-
-	let parsedJson = $derived.by(() => {
-		if (effectiveFormat !== 'json' || draftIsNull) return null;
-		try {
-			return JSON.parse(draftText);
-		} catch {
-			return null;
-		}
+		fieldViewMode = inferValueFormat(val) === 'jwt' ? 'structured' : 'editor';
 	});
 
 	let decodedJwt = $derived.by(() => {
@@ -127,31 +357,16 @@
 		{ value: 'text', label: 'Plain text' }
 	];
 
-	function formatPretty() {
-		if (effectiveFormat === 'json') {
-			try {
-				draftText = JSON.stringify(JSON.parse(draftText), null, 2);
-				validationError = null;
-			} catch (e) {
-				validationError = e instanceof Error ? e.message : 'Invalid JSON';
-			}
-		}
-	}
-
-	function formatMinify() {
-		if (effectiveFormat === 'json') {
-			try {
-				draftText = JSON.stringify(JSON.parse(draftText));
-				validationError = null;
-			} catch (e) {
-				validationError = e instanceof Error ? e.message : 'Invalid JSON';
-			}
-		}
-	}
-
 	function applyFieldChanges() {
 		if (!tab || !activeRow || !editable) return;
-		if (!draftIsNull && effectiveFormat === 'json') {
+		const useDefault =
+			draftIsDefault ||
+			(Boolean(activeRow.__isNew) &&
+				hasSchemaDefault(activeColDef) &&
+				!draftIsNull &&
+				draftText.trim() === '');
+
+		if (!useDefault && !draftIsNull && effectiveFormat === 'json') {
 			try {
 				JSON.parse(draftText);
 				validationError = null;
@@ -160,24 +375,65 @@
 				return;
 			}
 		}
-		explorer.stageCellEdit(tab.id, activeRow.__rowKey, activeColumnName, draftIsNull ? null : draftText);
+		const nextVal = useDefault ? undefined : draftIsNull ? null : draftText;
+		explorer.stageCellEdit(tab.id, activeRow.__rowKey, activeColumnName, nextVal);
 		explorer.showToast(`Updated ${activeColumnName}`, 'success');
+	}
+
+	function discardRowChanges() {
+		if (!tab || !activeRow) return;
+		if (activeRow.__isNew) {
+			explorer.toggleDeleteSelectedRows(tab.id, [activeRow.__rowKey]);
+			close();
+			return;
+		}
+		for (const colName of rowModifiedCols) {
+			explorer.revertCellEdit(tab.id, activeRow.__rowKey, colName);
+		}
+		explorer.showToast('Discarded row changes', 'info');
+	}
+
+	async function saveChanges() {
+		if (!tab || saving) return;
+		saving = true;
+		try {
+			await explorer.commitTabChanges(tab.id);
+		} finally {
+			saving = false;
+		}
 	}
 
 	function stepRow(delta: -1 | 1) {
 		const nextIdx = rowIndex + delta;
 		if (nextIdx >= 0 && nextIdx < allRows.length) {
 			explorer.inspector.rowKey = allRows[nextIdx].__rowKey;
+			if (recordScrollEl) recordScrollEl.scrollTop = 0;
+		}
+	}
+
+	async function copyTextValue(val: unknown, label = 'Copied to clipboard') {
+		try {
+			const text =
+				val === undefined
+					? 'DEFAULT'
+					: val === null
+						? 'NULL'
+						: typeof val === 'object'
+							? JSON.stringify(val, null, 2)
+							: String(val);
+			await navigator.clipboard?.writeText(text);
+			explorer.showToast(label, 'info');
+		} catch {
+			explorer.showToast('Clipboard unavailable', 'error');
 		}
 	}
 
 	async function copyDraft() {
-		try {
-			await navigator.clipboard?.writeText(draftIsNull ? 'NULL' : draftText);
-			explorer.showToast('Copied to clipboard', 'info');
-		} catch {
-			// ignore
-		}
+		await copyTextValue(draftIsDefault ? undefined : draftIsNull ? null : draftText);
+	}
+
+	function toggleBlock(colName: string) {
+		collapsedBlocks = { ...collapsedBlocks, [colName]: !collapsedBlocks[colName] };
 	}
 
 	function close() {
@@ -192,82 +448,140 @@
 			Select a cell or row to inspect.
 		</div>
 	{:else}
-		<!-- Header bar -->
-		<div class="flex flex-none flex-wrap items-center justify-between gap-2 px-3 py-2 shadow-inset-line">
-			<div class="flex min-w-0 items-center gap-2">
+		<!-- Sticky Header: Row Identity + Mode + Navigation + Sizing -->
+		<div class="flex flex-none flex-col gap-2 bg-sheet-hover px-3.5 py-2.5 shadow-inset-line">
+			<div class="flex items-center justify-between gap-2">
+				<div class="flex min-w-0 items-center gap-2">
+					<span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-r1 bg-sheet text-acc shadow-elev-s">
+						<PhIcon name="table" size={13} />
+					</span>
+					<div class="min-w-0">
+						<div class="flex items-center gap-1.5">
+							<span class="truncate font-mono text-xs font-semibold text-ink">
+								{tab.objectName || tab.title}
+							</span>
+							{#if activeRow.__isNew}
+								<span class="shrink-0 rounded bg-method-get/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-method-get">
+									New row
+								</span>
+							{:else if primaryKeySummary}
+								<span
+									class="truncate rounded bg-sel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink-muted"
+									title={primaryKeySummary}
+								>
+									{primaryKeySummary}
+								</span>
+							{/if}
+							{#if rowModifiedCols.length > 0}
+								<span class="shrink-0 rounded bg-method-put/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-method-put tabular-nums">
+									{rowModifiedCols.length} edited
+								</span>
+							{/if}
+						</div>
+					</div>
+				</div>
+
+				<div class="flex shrink-0 items-center gap-1">
+					{#if !insp.fullScreen}
+						<Button
+							variant="ghost"
+							size="xs"
+							iconOnly
+							aria-label={wideDrawer ? 'Narrow drawer' : 'Widen drawer'}
+							tooltip={wideDrawer ? 'Compact width' : 'Wide drawer'}
+							onclick={() => (wideDrawer = !wideDrawer)}
+						>
+							<PhIcon
+								name={wideDrawer ? 'arrows-in-line-horizontal' : 'arrows-out-line-horizontal'}
+								size={14}
+							/>
+						</Button>
+					{/if}
+					<Button
+						variant="ghost"
+						size="xs"
+						iconOnly
+						aria-label={insp.fullScreen ? 'Dock side drawer' : 'Expand full screen'}
+						tooltip={insp.fullScreen ? 'Dock side drawer' : 'Full screen'}
+						onclick={() => (explorer.inspector.fullScreen = !explorer.inspector.fullScreen)}
+					>
+						<PhIcon name="arrows-out" activeName="arrows-in" active={insp.fullScreen} size={14} />
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						iconOnly
+						aria-label="Close inspector"
+						tooltip="Close"
+						onclick={close}
+					>
+						<PhIcon name="x" size={14} />
+					</Button>
+				</div>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-between gap-2">
 				<SegmentedControl
-					size="sm"
+					size="xs"
 					ariaLabel="Inspector mode"
 					items={[
-						{ id: 'field', label: 'Field' },
-						{ id: 'record', label: 'Full Row' }
+						{ id: 'record', label: 'Full Row' },
+						{ id: 'field', label: 'Field' }
 					]}
 					value={insp.mode}
 					onChange={(id) => (explorer.inspector.mode = id as 'field' | 'record')}
 				/>
 
-				<div class="flex items-center gap-0.5">
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={rowIndex <= 0}
-						aria-label="Previous row"
-						tooltip="Previous row"
-						onclick={() => stepRow(-1)}
-					>
-						<PhIcon name="caret-left" size={13} />
-					</Button>
-					<span class="px-1 font-mono text-xs tabular-nums text-ink-muted">
-						Row {rowIndex + 1}/{allRows.length}
-					</span>
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={rowIndex >= allRows.length - 1}
-						aria-label="Next row"
-						tooltip="Next row"
-						onclick={() => stepRow(1)}
-					>
-						<PhIcon name="caret-right" size={13} />
-					</Button>
+				<div class="flex items-center gap-1">
+					{#if insp.mode === 'record' && columns.length > 6}
+						<SearchInput
+							bind:value={fieldSearch}
+							size="sm"
+							class="w-36 sm:w-44"
+							placeholder="Filter fields…"
+							ariaLabel="Filter columns"
+						/>
+					{/if}
+					<div class="flex items-center gap-0.5 rounded-r1 bg-sheet px-1 py-0.5 shadow-elev-s">
+						<Button
+							variant="ghost"
+							size="xs"
+							iconOnly
+							disabled={rowIndex <= 0}
+							aria-label="Previous row"
+							tooltip="Previous row"
+							onclick={() => stepRow(-1)}
+						>
+							<PhIcon name="caret-left" size={12} />
+						</Button>
+						<span class="px-1 font-mono text-[11px] tabular-nums text-ink-muted">
+							{rowIndex + 1} / {allRows.length}
+						</span>
+						<Button
+							variant="ghost"
+							size="xs"
+							iconOnly
+							disabled={rowIndex >= allRows.length - 1}
+							aria-label="Next row"
+							tooltip="Next row"
+							onclick={() => stepRow(1)}
+						>
+							<PhIcon name="caret-right" size={12} />
+						</Button>
+					</div>
 				</div>
-			</div>
-
-			<div class="flex items-center gap-1">
-				<Button
-					variant="ghost"
-					size="sm"
-					iconOnly
-					aria-label={insp.fullScreen ? 'Dock side drawer' : 'Expand full screen'}
-					tooltip={insp.fullScreen ? 'Exit full screen' : 'Full screen'}
-					onclick={() => (explorer.inspector.fullScreen = !explorer.inspector.fullScreen)}
-				>
-					<PhIcon name="arrows-out" activeName="arrows-in" active={insp.fullScreen} size={14} />
-				</Button>
-				<Button
-					variant="ghost"
-					size="sm"
-					iconOnly
-					aria-label="Close inspector"
-					tooltip="Close"
-					onclick={close}
-				>
-					<PhIcon name="x" size={14} />
-				</Button>
 			</div>
 		</div>
 
 		{#if insp.mode === 'field'}
 			<!-- Field selector + format selector -->
-			<div class="flex flex-none flex-wrap items-center justify-between gap-2 bg-field/50 px-3 py-2 shadow-inset-line">
+			<div class="flex flex-none flex-wrap items-center justify-between gap-2 bg-field/50 px-3.5 py-2 shadow-inset-line">
 				<div class="flex min-w-0 items-center gap-1.5">
 					<Select
 						size="sm"
 						mono
 						searchable={columns.length > 6}
-						class="w-40"
+						class="w-44"
 						aria-label="Field column"
 						options={columns.map((c) => ({ value: c.name, label: c.name, meta: c.type, mono: true }))}
 						value={activeColumnName}
@@ -281,7 +595,7 @@
 						value={formatChoice}
 						onChange={(val) => {
 							formatChoice = val as DbExplorerValueFormat;
-							if (formatChoice === 'json' || formatChoice === 'jwt') {
+							if (formatChoice === 'jwt') {
 								fieldViewMode = 'structured';
 							} else if (formatChoice !== 'auto') {
 								fieldViewMode = 'editor';
@@ -290,13 +604,13 @@
 					/>
 					{#if formatChoice === 'auto'}
 						<span class="font-mono text-method uppercase text-ink-muted">
-							inferred: {inferredFormat}
+							{inferredFormat}
 						</span>
 					{/if}
 				</div>
 
 				<div class="flex items-center gap-1">
-					{#if effectiveFormat === 'json' || effectiveFormat === 'jwt'}
+					{#if effectiveFormat === 'jwt'}
 						<SegmentedControl
 							size="xs"
 							ariaLabel="Field view"
@@ -307,28 +621,6 @@
 							value={fieldViewMode}
 							onChange={(id) => (fieldViewMode = id as 'structured' | 'editor')}
 						/>
-					{/if}
-					{#if effectiveFormat === 'json' && fieldViewMode === 'editor'}
-						<Button
-							variant="ghost"
-							size="xs"
-							iconOnly
-							aria-label="Prettify JSON"
-							tooltip="Pretty format JSON"
-							onclick={formatPretty}
-						>
-							<PhIcon name="text-indent" size={13} />
-						</Button>
-						<Button
-							variant="ghost"
-							size="xs"
-							iconOnly
-							aria-label="Minify JSON"
-							tooltip="Minify JSON"
-							onclick={formatMinify}
-						>
-							<PhIcon name="text-align-justify" size={13} />
-						</Button>
 					{/if}
 					<Button
 						variant="ghost"
@@ -344,20 +636,26 @@
 			</div>
 
 			{#if validationError}
-				<div class="px-3 pt-2">
+				<div class="flex-none px-3.5 pt-2">
 					<StatusNotice tone="error">{validationError}</StatusNotice>
 				</div>
 			{/if}
 
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-				{#if draftIsNull && fieldViewMode === 'structured'}
+				{#if draftIsDefault}
 					<div class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-ink-muted">
-						<span class="font-mono italic">NULL</span>
+						<span class="font-mono italic">&lt;default&gt;</span>
+						{#if activeColDef?.defaultValue}
+							<span class="font-mono text-[11px] opacity-80">{activeColDef.defaultValue}</span>
+						{/if}
 						{#if editable}
 							<Button
 								size="sm"
 								onclick={() => {
-									draftIsNull = false;
+									draftIsDefault = false;
+									if (effectiveFormat === 'json' && !draftText.trim()) {
+										draftText = '{}';
+									}
 									fieldViewMode = 'editor';
 								}}
 							>
@@ -365,49 +663,141 @@
 							</Button>
 						{/if}
 					</div>
-				{:else if effectiveFormat === 'json' && fieldViewMode === 'structured' && parsedJson !== null}
-					<div class="flex items-center gap-1.5 px-3 py-1.5 shadow-inset-line">
-						<SearchInput
-							bind:value={jsonFilter}
-							size="sm"
-							class="flex-1"
-							placeholder="Filter JSON keys & values…"
-							ariaLabel="Filter JSON"
-						/>
-						<Button
-							variant="ghost"
-							size="xs"
-							iconOnly
-							aria-label="Expand all"
-							tooltip="Expand all"
-							onclick={() => (expandSignal = Math.abs(expandSignal) + 1)}
-						>
-							<PhIcon name="caret-double-down" size={13} />
-						</Button>
-						<Button
-							variant="ghost"
-							size="xs"
-							iconOnly
-							aria-label="Collapse all"
-							tooltip="Collapse all"
-							onclick={() => (expandSignal = -(Math.abs(expandSignal) + 1))}
-						>
-							<PhIcon name="caret-double-up" size={13} />
-						</Button>
+				{:else if draftIsNull && (effectiveFormat === 'json' || activeTemporalKind !== null || fieldViewMode === 'structured')}
+					<div class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-ink-muted">
+						<span class="font-mono italic">NULL</span>
+						{#if editable}
+							<Button
+								size="sm"
+								onclick={() => {
+									draftIsNull = false;
+									if (effectiveFormat === 'json' && !draftText.trim()) {
+										draftText = '{}';
+									}
+									fieldViewMode = 'editor';
+								}}
+							>
+								Enter value
+							</Button>
+						{/if}
 					</div>
-					<div class="jt min-h-0 flex-1 overflow-auto px-3 py-2">
-						<JsonTreeNode
-							value={parsedJson}
-							query={jsonFilter}
-							{expandSignal}
-							onCopyNode={async (ev) => {
-								await navigator.clipboard?.writeText(ev.text);
-								explorer.showToast(`Copied ${ev.kind}`, 'info');
-							}}
-						/>
+				{:else if activeTemporalKind === 'date' && formatChoice === 'auto'}
+					<div class="flex flex-1 flex-col gap-3 p-4">
+						<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
+							<span class="font-medium text-ink">Date</span>
+							<Input
+								type="date"
+								size="md"
+								mono
+								disabled={!editable}
+								value={draftDatePart}
+								aria-label={`Edit ${activeColumnName} date`}
+								oninput={(e: Event) => {
+									const v = (e.currentTarget as HTMLInputElement).value;
+									draftDatePart = v;
+									draftText = v;
+									draftIsNull = false;
+									draftIsDefault = false;
+								}}
+							/>
+						</label>
 					</div>
+				{:else if activeTemporalKind === 'datetime' && formatChoice === 'auto'}
+					<div class="flex flex-1 flex-col gap-3 p-4">
+						<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+							<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
+								<span class="font-medium text-ink">Date</span>
+								<Input
+									type="date"
+									size="md"
+									mono
+									disabled={!editable}
+									value={draftDatePart}
+									aria-label={`Edit ${activeColumnName} date`}
+									oninput={(e: Event) => {
+										const nextDate = (e.currentTarget as HTMLInputElement).value;
+										draftDatePart = nextDate;
+										draftIsNull = false;
+										draftIsDefault = false;
+										draftText = composeTemporalDraft(
+											'datetime',
+											nextDate,
+											draftTimePart,
+											draftTzSuffix,
+											draftUseT
+										);
+									}}
+								/>
+							</label>
+							<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
+								<span class="font-medium text-ink">Time</span>
+								<Input
+									type="time"
+									step="1"
+									size="md"
+									mono
+									disabled={!editable}
+									value={draftTimePart}
+									aria-label={`Edit ${activeColumnName} time`}
+									oninput={(e: Event) => {
+										const nextTime = (e.currentTarget as HTMLInputElement).value;
+										draftTimePart = nextTime;
+										draftIsNull = false;
+										draftIsDefault = false;
+										if (!draftDatePart) draftDatePart = todayIsoDate();
+										draftText = composeTemporalDraft(
+											'datetime',
+											draftDatePart,
+											nextTime,
+											draftTzSuffix,
+											draftUseT
+										);
+									}}
+								/>
+							</label>
+						</div>
+						<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
+							<span class="font-medium text-ink">Raw timestamp</span>
+							<Input
+								type="text"
+								size="md"
+								mono
+								disabled={!editable}
+								placeholder="YYYY-MM-DD HH:MM:SS"
+								value={draftText}
+								aria-label={`Edit ${activeColumnName} timestamp`}
+								oninput={(e: Event) => {
+									const v = (e.currentTarget as HTMLInputElement).value;
+									draftText = v;
+									draftIsNull = false;
+									draftIsDefault = false;
+									const parts = parseTemporalParts(v);
+									draftDatePart = parts.date;
+									draftTimePart = parts.time;
+									draftTzSuffix = parts.tz;
+									draftUseT = parts.useT;
+								}}
+							/>
+						</label>
+					</div>
+				{:else if effectiveFormat === 'json'}
+					{#key `${insp.rowKey}:${activeColumnName}`}
+						<div class="flex min-h-0 flex-1 flex-col p-2.5">
+							<JsonEditor
+								value={draftText}
+								readOnly={!editable}
+								ariaLabel={`Edit ${activeColumnName}`}
+								onChange={(nextText, hasErrors) => {
+									draftText = nextText;
+									draftIsNull = false;
+									draftIsDefault = false;
+									validationError = hasErrors ? 'Invalid JSON syntax' : null;
+								}}
+							/>
+						</div>
+					{/key}
 				{:else if effectiveFormat === 'jwt' && fieldViewMode === 'structured' && decodedJwt}
-					<div class="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+					<div class="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain p-3.5">
 						<div>
 							<div class="mb-1 text-xs font-semibold text-ink-muted">Header</div>
 							<div class="jt rounded-r1 bg-field p-2">
@@ -439,119 +829,610 @@
 						onChange={(val) => {
 							draftText = val;
 							draftIsNull = false;
+							draftIsDefault = false;
 							validationError = null;
 						}}
 					/>
 				{/if}
 			</div>
 
-			{#if editable}
-				<div class="flex flex-none items-center justify-between gap-2 px-3 py-2 shadow-inset-top">
-					<div class="flex items-center gap-1.5">
-						{#if activeColDef?.nullable}
-							<Button
-								size="sm"
-								variant="ghost"
-								onclick={() => {
-									draftIsNull = true;
+			<!-- Sticky Footer (Field mode) -->
+			<div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3.5 py-2.5 shadow-inset-top">
+				<div class="flex items-center gap-1.5">
+					{#if editable && activeColDef?.nullable}
+						<Button
+							size="sm"
+							variant="ghost"
+							onclick={() => {
+								draftIsNull = true;
+								draftIsDefault = false;
+								draftText = '';
+								draftDatePart = '';
+								draftTimePart = '';
+								applyFieldChanges();
+							}}
+						>
+							Set NULL
+						</Button>
+					{/if}
+					{#if editable && hasSchemaDefault(activeColDef)}
+						<Button
+							size="sm"
+							variant="ghost"
+							tooltip={activeRow.__isNew
+								? `Reset to <default>${activeColDef?.defaultValue ? ` (${activeColDef.defaultValue})` : ''}`
+								: 'Clear value'}
+							onclick={() => {
+								if (activeRow.__isNew) {
+									draftIsDefault = true;
+									draftIsNull = false;
 									draftText = '';
+									draftDatePart = '';
+									draftTimePart = '';
 									applyFieldChanges();
-								}}
-							>
-								Set NULL
-							</Button>
-						{/if}
-					</div>
-					<div class="flex items-center gap-1.5">
-						<Button size="sm" onclick={close}>Close</Button>
+								} else {
+									draftText = '';
+									draftIsNull = false;
+									draftIsDefault = false;
+									draftDatePart = '';
+									draftTimePart = '';
+								}
+							}}
+						>
+							Clear
+						</Button>
+					{/if}
+				</div>
+				<div class="flex items-center gap-1.5">
+					<Button size="sm" onclick={close}>Close</Button>
+					{#if editable}
 						<Button size="sm" variant="primary" onclick={applyFieldChanges}>
 							<PhIcon name="check" size={14} />
 							<span>Apply to cell</span>
 						</Button>
-					</div>
+					{/if}
 				</div>
-			{/if}
+			</div>
 		{:else}
-			<!-- Full Record Detail Editor -->
-			<div class="min-h-0 flex-1 divide-y divide-line overflow-auto px-3 py-1">
-				{#each columns as col (col.name)}
-					{@const val = getCellValue(col.name)}
-					{@const isNull = val === null || val === undefined}
-					{@const isBig = isLongOrStructuredValue(val)}
-					{@const fmt = inferValueFormat(val)}
-					<div class="grid grid-cols-1 gap-1.5 py-2.5 sm:grid-cols-[150px_1fr] sm:items-start">
-						<div class="min-w-0 pt-1">
-							<div class="flex items-center gap-1 font-mono text-xs font-medium text-ink">
-								{#if col.primaryKey}
-									<PhIcon name="key" size={11} class="shrink-0 text-method-put" />
-								{/if}
-								<span class="truncate">{col.name}</span>
-							</div>
-							<div class="font-mono text-method text-ink-muted">
-								{col.type}{col.length ? `(${col.length})` : ''}{col.nullable ? ' · null' : ''}
-							</div>
-						</div>
-
-						<div class="flex min-w-0 items-center gap-1.5">
-							{#if isBig}
-								<div
-									class="min-w-0 flex-1 truncate rounded-r1 bg-field px-2.5 py-1.5 font-mono text-xs text-ink"
-								>
-									{String(val).replace(/\s+/g, ' ').slice(0, 120)}
-								</div>
-								<Button
-									size="sm"
-									variant="default"
-									onclick={() => {
-										explorer.inspector.column = col.name;
-										explorer.inspector.mode = 'field';
-									}}
-								>
-									<PhIcon name="arrows-out-simple" size={13} />
-									<span class="uppercase">{fmt === 'text' ? 'View' : fmt}</span>
-								</Button>
-							{:else}
-								<Input
-									size="sm"
-									mono
-									class="flex-1"
-									disabled={!editable}
-									placeholder={isNull ? 'NULL' : ''}
-									value={isNull ? '' : String(val)}
-									oninput={(e: Event) => {
-										const next = (e.currentTarget as HTMLInputElement).value;
-										explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, next);
-									}}
-								/>
-								{#if editable && col.nullable && !isNull}
-									<Button
-										size="xs"
-										variant="ghost"
-										tooltip="Set NULL"
-										aria-label={`Set ${col.name} to NULL`}
-										onclick={() =>
-											explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, null)}
-									>
-										NULL
-									</Button>
-								{/if}
-								<Button
-									size="xs"
-									variant="ghost"
-									iconOnly
-									aria-label={`Open ${col.name} in field editor`}
-									tooltip="Open field viewer"
-									onclick={() => {
-										explorer.inspector.column = col.name;
-										explorer.inspector.mode = 'field';
-									}}
-								>
-									<PhIcon name="arrows-out-simple" size={12} />
-								</Button>
-							{/if}
-						</div>
+			<!-- Scrollable Full-Row Adaptive Detail Body -->
+			<div bind:this={recordScrollEl} class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
+				{#if filteredColumns.length === 0}
+					<div class="flex flex-col items-center justify-center gap-1.5 py-12 text-xs text-ink-muted">
+						<span>No columns match "{fieldSearch}".</span>
+						<Button size="xs" variant="ghost" onclick={() => (fieldSearch = '')}>
+							Clear filter
+						</Button>
 					</div>
-				{/each}
+				{:else}
+					<div class="flex flex-col gap-5">
+						<!-- Section 1: Compact Scalar Fields -->
+						{#if groupedColumns.scalars.length > 0}
+							<section aria-label="Scalar fields" class="flex flex-col gap-2.5">
+								<div class="flex items-center justify-between">
+									<h3 class="text-[11px] font-semibold text-ink-muted">
+										Fields
+										<span class="ml-1 font-mono font-normal tabular-nums opacity-75">
+											{groupedColumns.scalars.length}
+										</span>
+									</h3>
+								</div>
+
+								<div
+									class="grid grid-cols-1 gap-2.5 {insp.fullScreen
+										? 'sm:grid-cols-2 lg:grid-cols-3'
+										: wideDrawer
+											? 'sm:grid-cols-2'
+											: 'sm:grid-cols-2'}"
+								>
+									{#each groupedColumns.scalars as col (col.name)}
+										{@const val = getCellValue(col.name)}
+										{@const isDefault = isCellUsingDefault(activeRow, col, val)}
+										{@const isNull = !isDefault && (val === null || val === undefined)}
+										{@const modified = isColumnModified(col.name)}
+										{@const colHasDefault = hasSchemaDefault(col)}
+										{@const temporalKind = getTemporalKind(col)}
+										{@const isBool = isBooleanColumn(col)}
+										{@const tParts =
+											temporalKind && !isNull && !isDefault
+												? parseTemporalParts(String(val))
+												: { date: '', time: '', tz: '', useT: false }}
+
+										<div
+											class="group/field flex min-w-0 flex-col gap-1.5 rounded-r2 p-2.5 transition-colors duration-150 ease-ui {temporalKind ===
+											'datetime'
+												? 'sm:col-span-2'
+												: ''} {modified
+												? 'bg-acc-soft/35 shadow-[inset_0_0_0_1px_var(--acc)]'
+												: 'bg-field/65 shadow-[inset_0_0_0_1px_var(--line)]'}"
+										>
+											<!-- Field label + metadata badges + quick actions -->
+											<div class="flex items-start justify-between gap-1.5">
+												<div class="min-w-0">
+													<div class="flex flex-wrap items-center gap-1">
+														{#if col.primaryKey}
+															<PhIcon name="key" size={11} class="shrink-0 text-method-put" />
+														{:else if col.isForeignKey}
+															<PhIcon name="link-simple" size={11} class="shrink-0 text-acc" />
+														{/if}
+														<span class="truncate font-mono text-xs font-medium text-ink">
+															{col.name}
+														</span>
+														{#if modified}
+															<span
+																class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
+																title="Modified"
+															></span>
+														{/if}
+													</div>
+													<div class="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-ink-muted">
+														<span class="rounded bg-sel px-1 py-px">
+															{col.type}{col.length ? `(${col.length})` : ''}
+														</span>
+														{#if col.nullable}
+															<span class="opacity-75">null</span>
+														{/if}
+														{#if colHasDefault}
+															<span
+																class="truncate max-w-[120px] opacity-75"
+																title={col.defaultValue ? `Default: ${col.defaultValue}` : 'Auto default'}
+															>
+																def{col.defaultValue ? `: ${col.defaultValue}` : ''}
+															</span>
+														{/if}
+														{#if col.isForeignKey && col.foreignKeyRef}
+															<button
+																type="button"
+																disabled={isNull || isDefault}
+																class="inline-flex items-center gap-0.5 rounded bg-acc-soft px-1 py-px text-acc transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-45"
+																data-tip={`Open ${col.foreignKeyRef}`}
+																onclick={() => openFkTable(col, val)}
+															>
+																<span>→ {col.foreignKeyRef.split('.')[0]}</span>
+																<PhIcon name="arrow-square-out" size={9} />
+															</button>
+														{/if}
+													</div>
+												</div>
+
+												<!-- Quiet hover/focus quick actions -->
+												<div class="flex shrink-0 items-center gap-0.5">
+													{#if editable && col.nullable && !isNull}
+														<Button
+															size="xs"
+															variant="ghost"
+															tooltip="Set NULL"
+															aria-label={`Set ${col.name} to NULL`}
+															onclick={() =>
+																explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, null)}
+														>
+															NULL
+														</Button>
+													{/if}
+													{#if editable && colHasDefault && !(activeRow.__isNew && isDefault)}
+														<Button
+															size="xs"
+															variant="ghost"
+															tooltip={activeRow.__isNew
+																? `Reset to <default>${col.defaultValue ? ` (${col.defaultValue})` : ''}`
+																: 'Clear value'}
+															aria-label={`Clear ${col.name}`}
+															onclick={() =>
+																explorer.stageCellEdit(
+																	tab.id,
+																	activeRow.__rowKey,
+																	col.name,
+																	activeRow.__isNew ? undefined : ''
+																)}
+														>
+															Clear
+														</Button>
+													{/if}
+													<Button
+														size="xs"
+														variant="ghost"
+														iconOnly
+														aria-label={`Open ${col.name} in field editor`}
+														tooltip="Focus field"
+														onclick={() => {
+															explorer.inspector.column = col.name;
+															explorer.inspector.mode = 'field';
+														}}
+													>
+														<PhIcon name="arrows-out-simple" size={11} />
+													</Button>
+												</div>
+											</div>
+
+											<!-- Control -->
+											{#if isBool}
+												<div class="flex items-center justify-between gap-2 pt-0.5">
+													<SegmentedControl
+														size="xs"
+														ariaLabel={`${col.name} boolean value`}
+														items={[
+															{ id: 'true', label: 'true', disabled: !editable },
+															{ id: 'false', label: 'false', disabled: !editable }
+														]}
+														value={isNull || isDefault
+															? ''
+															: val === true || String(val).toLowerCase() === 'true'
+																? 'true'
+																: 'false'}
+														onChange={(next) => {
+															if (!editable) return;
+															explorer.stageCellEdit(
+																tab.id,
+																activeRow.__rowKey,
+																col.name,
+																next === 'true'
+															);
+														}}
+													/>
+													{#if isDefault}
+														<span class="font-mono text-[11px] italic text-ink-muted">&lt;default&gt;</span>
+													{:else if isNull}
+														<span class="font-mono text-[11px] italic text-ink-muted">NULL</span>
+													{/if}
+												</div>
+											{:else if temporalKind === 'date'}
+												<Input
+													type="date"
+													size="sm"
+													mono
+													class="w-full"
+													disabled={!editable}
+													value={isNull || isDefault ? '' : tParts.date}
+													aria-label={`Edit ${col.name} date`}
+													oninput={(e: Event) => {
+														const next = (e.currentTarget as HTMLInputElement).value;
+														const staged =
+															activeRow.__isNew && colHasDefault && next.trim() === ''
+																? undefined
+																: next;
+														explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, staged);
+													}}
+												/>
+											{:else if temporalKind === 'datetime'}
+												<div class="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_132px]">
+													<Input
+														type="date"
+														size="sm"
+														mono
+														class="w-full"
+														disabled={!editable}
+														value={isNull || isDefault ? '' : tParts.date}
+														aria-label={`Edit ${col.name} date`}
+														oninput={(e: Event) => {
+															const nextDate = (e.currentTarget as HTMLInputElement).value;
+															const next = composeTemporalDraft(
+																'datetime',
+																nextDate,
+																tParts.time,
+																tParts.tz,
+																tParts.useT
+															);
+															const staged =
+																activeRow.__isNew && colHasDefault && next.trim() === ''
+																	? undefined
+																	: next;
+															explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, staged);
+														}}
+													/>
+													<Input
+														type="time"
+														step="1"
+														size="sm"
+														mono
+														class="w-full"
+														disabled={!editable}
+														value={isNull || isDefault ? '' : tParts.time}
+														aria-label={`Edit ${col.name} time`}
+														oninput={(e: Event) => {
+															const nextTime = (e.currentTarget as HTMLInputElement).value;
+															const baseDate = tParts.date || todayIsoDate();
+															const next = composeTemporalDraft(
+																'datetime',
+																baseDate,
+																nextTime,
+																tParts.tz,
+																tParts.useT
+															);
+															explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, next);
+														}}
+													/>
+												</div>
+											{:else}
+												<Input
+													size="sm"
+													mono
+													class="w-full"
+													disabled={!editable}
+													placeholder={isDefault ? '<default>' : isNull ? 'NULL' : ''}
+													value={isDefault || isNull ? '' : String(val)}
+													oninput={(e: Event) =>
+														stageTypedScalar(col, (e.currentTarget as HTMLInputElement).value)}
+												/>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							</section>
+						{/if}
+
+						<!-- Section 2: Complex / Wide Types (JSON, TEXT, Arrays, Long Strings) -->
+						{#if groupedColumns.complex.length > 0}
+							<section aria-label="Rich content fields" class="flex flex-col gap-2.5">
+								<div class="flex items-center justify-between">
+									<h3 class="text-[11px] font-semibold text-ink-muted">
+										Rich &amp; structured content
+										<span class="ml-1 font-mono font-normal tabular-nums opacity-75">
+											{groupedColumns.complex.length}
+										</span>
+									</h3>
+								</div>
+
+								<div class="flex flex-col gap-3">
+									{#each groupedColumns.complex as col (col.name)}
+										{@const val = getCellValue(col.name)}
+										{@const isDefault = isCellUsingDefault(activeRow, col, val)}
+										{@const isNull = !isDefault && (val === null || val === undefined)}
+										{@const modified = isColumnModified(col.name)}
+										{@const colHasDefault = hasSchemaDefault(col)}
+										{@const isJson = isJsonColumn(col, val)}
+										{@const fmt = inferValueFormat(val)}
+										{@const isCollapsed = Boolean(collapsedBlocks[col.name])}
+										{@const textVal = isDefault || isNull ? '' : formatValueAsText(val)}
+
+										<div
+											class="flex flex-col overflow-hidden rounded-r2 bg-sheet transition-shadow duration-150 ease-ui {modified
+												? 'shadow-[0_0_0_1px_var(--acc)]'
+												: 'shadow-elev-s'}"
+										>
+											<!-- Block Header -->
+											<div class="flex items-center justify-between gap-2 bg-sheet-hover px-3 py-2 shadow-inset-line">
+												<button
+													type="button"
+													class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+													aria-expanded={!isCollapsed}
+													onclick={() => toggleBlock(col.name)}
+												>
+													<PhIcon
+														name="caret-down"
+														size={12}
+														class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {isCollapsed
+															? '-rotate-90'
+															: ''}"
+													/>
+													<span class="truncate font-mono text-xs font-semibold text-ink">
+														{col.name}
+													</span>
+													{#if modified}
+														<span
+															class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
+															title="Modified"
+														></span>
+													{/if}
+													<span class="shrink-0 rounded bg-sel px-1.5 py-px font-mono text-[10px] text-ink-muted">
+														{col.type}
+													</span>
+													{#if isJson}
+														<span class="shrink-0 rounded bg-acc-soft px-1.5 py-px font-mono text-[10px] font-medium text-acc">
+															JSON
+														</span>
+													{:else if fmt !== 'text'}
+														<span class="shrink-0 rounded bg-acc-soft px-1.5 py-px font-mono text-[10px] font-medium uppercase text-acc">
+															{fmt}
+														</span>
+													{/if}
+													{#if col.nullable}
+														<span class="shrink-0 font-mono text-[10px] text-ink-muted opacity-70">
+															null
+														</span>
+													{/if}
+												</button>
+
+												<div class="flex shrink-0 items-center gap-0.5">
+													<Button
+														size="xs"
+														variant="ghost"
+														iconOnly
+														aria-label={`Copy ${col.name}`}
+														tooltip="Copy value"
+														onclick={() => void copyTextValue(val, `Copied ${col.name}`)}
+													>
+														<PhIcon name="copy" size={12} />
+													</Button>
+													{#if editable && col.nullable && !isNull}
+														<Button
+															size="xs"
+															variant="ghost"
+															tooltip="Set NULL"
+															aria-label={`Set ${col.name} to NULL`}
+															onclick={() =>
+																explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, null)}
+														>
+															NULL
+														</Button>
+													{/if}
+													{#if editable && colHasDefault && !(activeRow.__isNew && isDefault)}
+														<Button
+															size="xs"
+															variant="ghost"
+															tooltip={activeRow.__isNew
+																? `Reset to <default>${col.defaultValue ? ` (${col.defaultValue})` : ''}`
+																: 'Clear value'}
+															aria-label={`Clear ${col.name}`}
+															onclick={() =>
+																explorer.stageCellEdit(
+																	tab.id,
+																	activeRow.__rowKey,
+																	col.name,
+																	activeRow.__isNew ? undefined : ''
+																)}
+														>
+															Clear
+														</Button>
+													{/if}
+													<Button
+														size="xs"
+														variant="ghost"
+														iconOnly
+														aria-label={`Expand ${col.name} to full editor`}
+														tooltip="Open full field editor"
+														onclick={() => {
+															explorer.inspector.column = col.name;
+															explorer.inspector.mode = 'field';
+														}}
+													>
+														<PhIcon name="arrows-out-simple" size={12} />
+													</Button>
+												</div>
+											</div>
+
+											<!-- Block Body -->
+											{#if !isCollapsed}
+												{#if isDefault}
+													<div class="flex items-center justify-between gap-2 px-3 py-4 text-xs text-ink-muted">
+														<span class="font-mono italic">
+															&lt;default&gt;{col.defaultValue ? ` · ${col.defaultValue}` : ''}
+														</span>
+														{#if editable}
+															<Button
+																size="xs"
+																onclick={() =>
+																	explorer.stageCellEdit(
+																		tab.id,
+																		activeRow.__rowKey,
+																		col.name,
+																		isJson ? '{}' : ''
+																	)}
+															>
+																Enter value
+															</Button>
+														{/if}
+													</div>
+												{:else if isNull}
+													<div class="flex items-center justify-between gap-2 px-3 py-4 text-xs text-ink-muted">
+														<span class="font-mono italic">NULL</span>
+														{#if editable}
+															<Button
+																size="xs"
+																onclick={() =>
+																	explorer.stageCellEdit(
+																		tab.id,
+																		activeRow.__rowKey,
+																		col.name,
+																		isJson ? '{}' : ''
+																	)}
+															>
+																Enter value
+															</Button>
+														{/if}
+													</div>
+												{:else if isJson}
+													{#key `${activeRow.__rowKey}:${col.name}`}
+														<div class="flex h-[300px] flex-col">
+															<JsonEditor
+																value={textVal}
+																readOnly={!editable}
+																ariaLabel={`Edit ${col.name} JSON`}
+																border={false}
+																onChange={(nextText, hasErrors) => {
+																	if (!editable || hasErrors) return;
+																	explorer.stageCellEdit(
+																		tab.id,
+																		activeRow.__rowKey,
+																		col.name,
+																		nextText
+																	);
+																}}
+															/>
+														</div>
+													{/key}
+												{:else if fmt === 'jwt'}
+													{@const decoded = decodeJwtParts(textVal)}
+													{#if decoded}
+														<div class="space-y-2.5 p-3">
+															<div>
+																<div class="mb-1 text-[11px] font-medium text-ink-muted">Header</div>
+																<div class="jt rounded-r1 bg-field p-2">
+																	<JsonTreeNode value={decoded.header} interactive={false} />
+																</div>
+															</div>
+															<div>
+																<div class="mb-1 text-[11px] font-medium text-ink-muted">Payload</div>
+																<div class="jt rounded-r1 bg-field p-2">
+																	<JsonTreeNode value={decoded.payload} interactive={false} />
+																</div>
+															</div>
+														</div>
+													{/if}
+												{:else}
+													<div class="flex h-[200px] flex-col">
+														<CodeMirror
+															value={textVal}
+															language={codeMirrorLanguageFor(col, val)}
+															surface="transparent"
+															readonly={!editable}
+															lineWrapping
+															class="min-h-0 flex-1"
+															ariaLabel={`Edit ${col.name}`}
+															onChange={(nextVal) => {
+																if (!editable) return;
+																const staged =
+																	activeRow.__isNew && colHasDefault && nextVal.trim() === ''
+																		? undefined
+																		: nextVal;
+																explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, staged);
+															}}
+														/>
+													</div>
+												{/if}
+											{/if}
+										</div>
+									{/each}
+								</div>
+							</section>
+						{/if}
+					</div>
+				{/if}
+			</div>
+
+			<!-- Sticky Footer (Full Row mode) -->
+			<div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3.5 py-2.5 shadow-inset-top">
+				<div class="flex min-w-0 items-center gap-2">
+					{#if activeRow.__isNew}
+						<span class="truncate text-xs text-method-get">New row ready to insert</span>
+					{:else if rowModifiedCols.length > 0}
+						<span class="truncate text-xs tabular-nums text-method-put">
+							{rowModifiedCols.length} unsaved {rowModifiedCols.length === 1 ? 'change' : 'changes'}
+						</span>
+					{:else if !editable}
+						<span class="truncate text-xs text-ink-muted">Read-only view</span>
+					{:else}
+						<span class="truncate text-xs text-ink-muted">No pending row changes</span>
+					{/if}
+				</div>
+
+				<div class="flex shrink-0 items-center gap-1.5">
+					{#if editable && (rowModifiedCols.length > 0 || activeRow.__isNew)}
+						<Button size="sm" variant="ghost" onclick={discardRowChanges}>
+							Discard
+						</Button>
+					{/if}
+					<Button size="sm" onclick={close}>Close</Button>
+					{#if editable}
+						<Button
+							size="sm"
+							variant="primary"
+							disabled={tabPendingCount === 0 || saving}
+							onclick={() => void saveChanges()}
+						>
+							<PhIcon name="floppy-disk" size={14} />
+							<span>{saving ? 'Saving…' : 'Save'}</span>
+						</Button>
+					{/if}
+				</div>
 			</div>
 		{/if}
 	{/if}
@@ -575,7 +1456,9 @@
 		<aside
 			in:subtleShift={PANEL_IN}
 			out:subtleShift={PANEL_OUT}
-			class="flex min-h-0 w-full flex-none flex-col overflow-hidden bg-sheet shadow-inset-top lg:w-[440px] lg:shadow-[inset_1px_0_var(--line)]"
+			class="flex min-h-0 w-full flex-none flex-col overflow-hidden bg-sheet shadow-inset-top transition-[width] duration-200 ease-ui motion-reduce:transition-none lg:shadow-[inset_1px_0_var(--line)] {wideDrawer
+				? 'lg:w-[740px] xl:w-[840px] lg:max-w-[76%]'
+				: 'lg:w-[540px] xl:w-[580px] lg:max-w-[60%]'}"
 		>
 			{@render inspectorBody()}
 		</aside>

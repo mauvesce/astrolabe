@@ -15,6 +15,7 @@ export { default as ConfirmModal } from './ConfirmModal.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export { default as Field } from './Field.svelte';
 export { default as Input } from './Input.svelte';
+export { default as JsonEditor } from './JsonEditor.svelte';
 export { default as Modal } from './Modal.svelte';
 export { default as NavRail, type NavRailItem } from './NavRail.svelte';
 export { default as PopoverMenu } from './PopoverMenu.svelte';

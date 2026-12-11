@@ -42,7 +42,8 @@
     "mysql2": "^3.26.1",
     "pg": "^8.23.1",
     "soap": "^1.14.2",
-    "ssh2": "^1.17.0"
+    "ssh2": "^1.17.0",
+    "svelte-jsoneditor": "^3.13.1"
   },
   "devDependencies": {
     "@sveltejs/kit": "^3.5.0",

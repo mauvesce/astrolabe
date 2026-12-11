@@ -46,7 +46,7 @@ export function inferValueFormat(val: unknown): Exclude<DbExplorerValueFormat, '
 			JSON.parse(raw);
 			return 'json';
 		} catch {
-			// fall through
+			return 'json';
 		}
 	}
 
