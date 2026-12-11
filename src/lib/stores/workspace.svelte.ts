@@ -790,26 +790,13 @@ export class WorkspaceStore {
 		} else if (segments[0] === 'export') {
 			this.mode = 'export';
 			const seg1 = segments[1];
-			const seg2 = segments[2];
 			if (seg1 === 'explorer' || seg1 === 'migration' || seg1 === 'importer') {
 				this.dbTab = seg1;
 			} else {
-				this.dbTab = 'exporter';
+				this.dbTab = 'explorer';
 				if (seg1 && this.data.exportWorkspaces.some((w) => w.id === seg1)) {
 					this.exportWorkspaceSel = seg1;
-					if (seg2 && this.workspaceExportQueries.some((q) => q.id === seg2)) {
-						this.exportSel = seg2;
-					} else {
-						this.exportSel = this.workspaceExportQueries[0]?.id || '';
-					}
-				} else if (seg1 && this.data.exportQueries.some((q) => q.id === seg1)) {
-					const matchedQ = this.data.exportQueries.find((q) => q.id === seg1);
-					if (matchedQ?.workspaceId && this.data.exportWorkspaces.some((w) => w.id === matchedQ.workspaceId)) {
-						this.exportWorkspaceSel = matchedQ.workspaceId;
-					}
-					this.exportSel = seg1;
 				}
-				this.exportPreview = this.activeExportQuery?.cachedPreview ?? null;
 			}
 		} else if (segments[0] === 'api') {
 			this.mode = 'api';
@@ -2019,36 +2006,6 @@ export class WorkspaceStore {
 		this.exportPreview = this.scratchExportQuery.cachedPreview ?? null;
 	}
 
-	openQueryInExporter(opts: {
-		connectionId: string;
-		sql: string;
-		name?: string;
-		defaultFilename?: string;
-	}): void {
-		const connId = opts.connectionId || this.activeExportQuery?.connectionId || this.dbConnections[0]?.id || '';
-		this.scratchExportQuery = {
-			id: 'scratch_query',
-			workspaceId: this.activeExportWorkspace?.id || '',
-			name: opts.name?.trim() || 'Quick Query',
-			connectionId: connId,
-			sql: opts.sql.trim(),
-			params: [],
-			columnWidths: [],
-			sheetField: 'sheet',
-			sheetName: 'Sheet1',
-			format: this.scratchExportQuery.format || 'xlsx',
-			timeoutMs: 30000,
-			limit: 10000,
-			defaultFilename: opts.defaultFilename?.trim() || 'query_export'
-		};
-		delete this.exportParamValues['scratch_query'];
-		this.exportUsingScratch = true;
-		this.exportPreviewPage = 1;
-		this.exportPreview = null;
-		this.mode = 'export';
-		this.dbTab = 'exporter';
-	}
-
 	async saveScratchExportQuery(rawName: string): Promise<ExportQueryDefinition | null> {
 		const source = this.activeExportQuery;
 		if (!source) return null;
@@ -2201,7 +2158,7 @@ export class WorkspaceStore {
 		return this.exportBundle.some((b) => b.queryId === queryId);
 	}
 
-	toggleExportBundleItem(q: ExportQueryDefinition): void {
+	toggleExportBundleItem(q: { id: string; name: string; sheetName?: string }): void {
 		const idx = this.exportBundle.findIndex((b) => b.queryId === q.id);
 		if (idx >= 0) {
 			this.exportBundle.splice(idx, 1);
@@ -2371,38 +2328,16 @@ export class WorkspaceStore {
 		a.remove();
 	}
 
-	async runSqlExport(formatOverride?: ExportFormat): Promise<void> {
-		const q = this.activeExportQuery;
-		if (!q) return;
-
-		const isMultiBundle = this.exportBundle.length > 1;
-		const effectiveFormat: ExportFormat = isMultiBundle
-			? 'xlsx'
-			: formatOverride ?? q.format ?? 'xlsx';
-
-		const bundle: ExportBundleSelection[] =
-			this.exportBundle.length > 0
-				? this.exportBundle
-				: [{ queryId: q.id, sheetName: q.sheetName || q.name || 'Sheet1' }];
-
-		const paramValuesByQuery: Record<string, Record<string, string>> = {};
-		const cleanQueries: ExportQueryDefinition[] = [];
-		const { cachedPreview: _scratchOmit, ...cleanScratch } = this.scratchExportQuery;
-		cleanQueries.push(cleanScratch);
-		for (const existingQ of this.data.exportQueries) {
-			const { cachedPreview: _omit, ...cleanQ } = existingQ;
-			cleanQueries.push(cleanQ);
-		}
-		for (const item of bundle) {
-			const targetQ =
-				item.queryId === this.scratchExportQuery.id
-					? this.scratchExportQuery
-					: this.data.exportQueries.find((x) => x.id === item.queryId);
-			if (targetQ) {
-				paramValuesByQuery[targetQ.id] = this.collectParamMapForQuery(targetQ);
-			}
-		}
-
+	private async streamExportPayload(payload: {
+		queries: ExportQueryDefinition[];
+		bundle: ExportBundleSelection[];
+		paramValuesByQuery: Record<string, Record<string, string>>;
+		connectionId?: string;
+		format: ExportFormat;
+		timeoutMs: number;
+		limit: number;
+		filename: string;
+	}): Promise<void> {
 		this.exportRunning = true;
 		this.exportProgressModalOpen = true;
 		this.exportProgressPercent = 5;
@@ -2461,20 +2396,13 @@ export class WorkspaceStore {
 				body: JSON.stringify({
 					action: 'export',
 					stream: true,
-					queries: cleanQueries,
-					bundle,
-					paramValuesByQuery,
-					connectionId: q.connectionId,
-					format: effectiveFormat,
-					timeoutMs: q.timeoutMs,
-					limit: q.limit,
-					filename: q.defaultFilename || q.name
+					...payload
 				})
 			});
 
 			if (!res.ok) {
-				const payload = (await res.json().catch(() => ({}))) as { error?: string };
-				this.exportProgressError = payload.error || 'Export request failed.';
+				const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+				this.exportProgressError = errPayload.error || 'Export request failed.';
 				return;
 			}
 
@@ -2515,6 +2443,128 @@ export class WorkspaceStore {
 			this.exportRunning = false;
 			void this.refreshActiveConnections();
 		}
+	}
+
+	async runExplorerTabExport(
+		tabId: string,
+		formatOverride?: ExportFormat,
+		sqlOverride?: string
+	): Promise<void> {
+		const built = this.dbExplorer.buildExportQueryForTab(tabId, sqlOverride);
+		if (!built) return;
+		const { query, paramValues } = built;
+		const effectiveFormat: ExportFormat = formatOverride ?? query.format ?? 'xlsx';
+		await this.streamExportPayload({
+			queries: [query],
+			bundle: [{ queryId: query.id, sheetName: query.sheetName || query.name || 'Sheet1' }],
+			paramValuesByQuery: { [query.id]: paramValues },
+			connectionId: query.connectionId,
+			format: effectiveFormat,
+			timeoutMs: query.timeoutMs || 30000,
+			limit: query.limit ?? 10000,
+			filename: query.defaultFilename || query.name || 'query_export'
+		});
+	}
+
+	async runExplorerBundleExport(): Promise<void> {
+		if (this.exportBundle.length === 0) return;
+		const queries: ExportQueryDefinition[] = [];
+		const paramValuesByQuery: Record<string, Record<string, string>> = {};
+
+		for (const item of this.exportBundle) {
+			const sq = this.dbExplorer.savedQueries.find((q) => q.id === item.queryId);
+			if (!sq) continue;
+			const openTab = this.dbExplorer.tabs.find(
+				(t) => t.kind === 'console' && t.consoleSavedQueryId === sq.id
+			);
+			const params = openTab?.consoleParams ?? sq.params ?? [];
+			const paramMap: Record<string, string> = {};
+			for (const p of params) {
+				paramMap[p.name] = openTab?.consoleParamValues?.[p.name] ?? p.defaultValue ?? '';
+			}
+			const cfg = openTab?.exportConfig;
+			queries.push({
+				id: sq.id,
+				workspaceId: sq.workspaceId,
+				name: sq.name,
+				connectionId: openTab?.connectionId || sq.connectionId,
+				database: openTab?.database || sq.database || undefined,
+				sql: openTab?.sql ?? sq.sql,
+				params,
+				columnWidths: cfg?.columnWidths ?? sq.columnWidths ?? [],
+				sheetField: cfg?.sheetField ?? sq.sheetField ?? 'sheet',
+				sheetName: item.sheetName || cfg?.sheetName || sq.sheetName || sq.name,
+				format: 'xlsx',
+				timeoutMs: cfg?.timeoutMs ?? sq.timeoutMs ?? 30000,
+				limit: cfg?.limit ?? sq.limit ?? 10000,
+				defaultFilename: cfg?.defaultFilename ?? sq.defaultFilename ?? sq.name,
+				...(cfg?.zipConfig ?? sq.zipConfig ? { zipConfig: cfg?.zipConfig ?? sq.zipConfig } : {})
+			});
+			paramValuesByQuery[sq.id] = paramMap;
+		}
+
+		if (queries.length === 0) return;
+		const wsName = this.activeExportWorkspace?.name || 'workbook';
+		const filename =
+			wsName
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, '_')
+				.replace(/^_+|_+$/g, '') || 'workbook';
+
+		await this.streamExportPayload({
+			queries,
+			bundle: this.exportBundle,
+			paramValuesByQuery,
+			connectionId: queries[0].connectionId,
+			format: 'xlsx',
+			timeoutMs: Math.max(...queries.map((q) => q.timeoutMs || 30000)),
+			limit: queries[0].limit ?? 10000,
+			filename
+		});
+	}
+
+	async runSqlExport(formatOverride?: ExportFormat): Promise<void> {
+		const q = this.activeExportQuery;
+		if (!q) return;
+
+		const isMultiBundle = this.exportBundle.length > 1;
+		const effectiveFormat: ExportFormat = isMultiBundle
+			? 'xlsx'
+			: formatOverride ?? q.format ?? 'xlsx';
+
+		const bundle: ExportBundleSelection[] =
+			this.exportBundle.length > 0
+				? this.exportBundle
+				: [{ queryId: q.id, sheetName: q.sheetName || q.name || 'Sheet1' }];
+
+		const paramValuesByQuery: Record<string, Record<string, string>> = {};
+		const cleanQueries: ExportQueryDefinition[] = [];
+		const { cachedPreview: _scratchOmit, ...cleanScratch } = this.scratchExportQuery;
+		cleanQueries.push(cleanScratch);
+		for (const existingQ of this.data.exportQueries) {
+			const { cachedPreview: _omit, ...cleanQ } = existingQ;
+			cleanQueries.push(cleanQ);
+		}
+		for (const item of bundle) {
+			const targetQ =
+				item.queryId === this.scratchExportQuery.id
+					? this.scratchExportQuery
+					: this.data.exportQueries.find((x) => x.id === item.queryId);
+			if (targetQ) {
+				paramValuesByQuery[targetQ.id] = this.collectParamMapForQuery(targetQ);
+			}
+		}
+
+		await this.streamExportPayload({
+			queries: cleanQueries,
+			bundle,
+			paramValuesByQuery,
+			connectionId: q.connectionId,
+			format: effectiveFormat,
+			timeoutMs: q.timeoutMs,
+			limit: q.limit,
+			filename: q.defaultFilename || q.name
+		});
 	}
 
 	openApiImport(kind: 'openapi' | 'wsdl' = 'openapi'): void {

@@ -52,7 +52,6 @@
 
   const dbTabs: Array<{ id: DbTab; label: string }> = [
     { id: "explorer", label: "Explorer" },
-    { id: "exporter", label: "Exporter" },
     { id: "migration", label: "Migration" },
     { id: "importer", label: "Importer" },
   ];
@@ -253,13 +252,6 @@
       role="tablist"
       onChange={(id) => (store.dbTab = id as DbTab)}
     />
-
-    {#if store.dbTab === "exporter" && store.exportBundle.length > 1}
-      <span class="hidden items-center gap-1.5 whitespace-nowrap text-xs text-ink-muted tabular-nums sm:inline-flex">
-        <span aria-hidden="true">·</span>
-        <span class="font-medium text-ink">{store.exportBundle.length} queries in XLSX bundle</span>
-      </span>
-    {/if}
   {/if}
 </header>
 

@@ -16,6 +16,7 @@ import {
 	deleteCopyScript,
 	deleteCustomFrom,
 	deleteSavedQuery,
+	duplicateSavedQuery,
 	saveCopyScript,
 	saveCustomFrom,
 	saveVisibleDatabases,
@@ -226,15 +227,34 @@ export const POST: RequestHandler = async ({ request }) => {
 			const saved = await upsertSavedQuery(
 				{
 					id: item.id?.trim() || `sq_${Date.now()}`,
+					...(item.workspaceId ? { workspaceId: item.workspaceId.trim() } : {}),
 					name: item.name.trim(),
 					connectionId: item.connectionId.trim(),
 					database: String(item.database || '').trim(),
 					sql: String(item.sql || ''),
+					...(Array.isArray(item.params) ? { params: item.params } : {}),
+					...(Array.isArray(item.columnWidths) ? { columnWidths: item.columnWidths } : {}),
+					...(item.sheetField !== undefined ? { sheetField: item.sheetField } : {}),
+					...(item.sheetName !== undefined ? { sheetName: item.sheetName } : {}),
+					...(item.format ? { format: item.format } : {}),
+					...(typeof item.timeoutMs === 'number' ? { timeoutMs: item.timeoutMs } : {}),
+					...(typeof item.limit === 'number' ? { limit: item.limit } : {}),
+					...(item.defaultFilename !== undefined ? { defaultFilename: item.defaultFilename } : {}),
+					...(item.zipConfig ? { zipConfig: item.zipConfig } : {}),
 					updatedAt: new Date().toISOString()
 				},
 				dataDir
 			);
 			return json({ ok: true, item: saved });
+		}
+
+		if (action === 'duplicate_query') {
+			const id = String(body.id || '').trim();
+			if (!id) {
+				return json({ ok: false, error: 'Saved query id is required.' }, { status: 400 });
+			}
+			const copy = await duplicateSavedQuery(id, dataDir);
+			return json({ ok: true, item: copy });
 		}
 
 		if (action === 'delete_query') {

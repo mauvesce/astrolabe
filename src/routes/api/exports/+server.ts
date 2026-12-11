@@ -12,6 +12,7 @@ import {
 	runLiveExport,
 	runLiveExportPreview
 } from '$lib/server/export/export-runner';
+import { listSavedQueries, savedQueryToExportDefinition } from '$lib/server/db/explorer-store';
 import {
 	deleteExportQueryFile,
 	duplicateExportQueryFile,
@@ -118,7 +119,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const queries =
 			Array.isArray(body.queries) && body.queries.length > 0
 				? body.queries
-				: workspace.exportQueries;
+				: (await listSavedQueries(workspace.settings.dataDir)).map(savedQueryToExportDefinition);
 		const bundle = body.bundle ?? [];
 		const exportPayload = {
 			queries,

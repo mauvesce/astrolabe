@@ -13,7 +13,6 @@
 	import ScenariosView from '$lib/components/ScenariosView.svelte';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
 	import SqlExportProgressModal from '$lib/components/SqlExportProgressModal.svelte';
-	import SqlExportView from '$lib/components/SqlExportView.svelte';
 	import SyncProgressModal from '$lib/components/SyncProgressModal.svelte';
 	import SyncView from '$lib/components/SyncView.svelte';
 	import TooltipLayer from '$lib/components/TooltipLayer.svelte';
@@ -221,14 +220,12 @@
 				{:else if store.mode === 'sync'}
 					<SyncView {store} />
 				{:else if store.mode === 'export'}
-					{#if store.dbTab === 'explorer'}
-						<DbExplorerView {store} />
-					{:else if store.dbTab === 'migration'}
+					{#if store.dbTab === 'migration'}
 						<DbMigrationView {store} />
 					{:else if store.dbTab === 'importer'}
 						<DbImporterView {store} />
 					{:else}
-						<SqlExportView {store} />
+						<DbExplorerView {store} />
 					{/if}
 				{:else if store.tab === 'explorer'}
 					<ExplorerView {store} />

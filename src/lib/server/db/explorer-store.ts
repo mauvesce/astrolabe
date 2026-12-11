@@ -5,11 +5,13 @@ import type {
 	DbExplorerCustomFrom,
 	DbExplorerSavedQuery
 } from '$lib/types/db-explorer';
+import type { ExportQueryDefinition } from '$lib/types/workspace';
 import { formatCopyScriptName } from '$lib/utils/db-explorer-copy';
 import { resolveWorkspaceRoot } from '../workspace/config';
 
 export interface ExplorerPreferences {
 	visibleDatabases: Record<string, string[]>;
+	migratedLegacyExports?: boolean;
 }
 
 const writeLocks = new Map<string, Promise<unknown>>();
@@ -175,11 +177,108 @@ export async function deleteCustomFrom(id: string, dataDir?: string): Promise<vo
 
 // ---------- Saved SQL Queries ----------
 
+async function readLegacyExportQueries(dataDir?: string): Promise<ExportQueryDefinition[]> {
+	const root = resolveWorkspaceRoot(dataDir);
+	const exportsDir = resolveConfined(root, 'exports');
+	try {
+		const entries = await fs.readdir(exportsDir, { withFileTypes: true });
+		const out: ExportQueryDefinition[] = [];
+		for (const entry of entries) {
+			if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+			const fp = resolveConfined(exportsDir, path.basename(entry.name));
+			try {
+				const raw = await fs.readFile(fp, 'utf-8');
+				const parsed = JSON.parse(raw) as ExportQueryDefinition;
+				if (parsed?.id && parsed?.name) {
+					out.push(parsed);
+				}
+			} catch {
+				// skip malformed legacy file
+			}
+		}
+		return out;
+	} catch {
+		return [];
+	}
+}
+
+export function savedQueryToExportDefinition(sq: DbExplorerSavedQuery): ExportQueryDefinition {
+	return {
+		id: sq.id,
+		workspaceId: sq.workspaceId,
+		name: sq.name,
+		connectionId: sq.connectionId,
+		database: sq.database || undefined,
+		sql: sq.sql,
+		params: Array.isArray(sq.params) ? sq.params : [],
+		columnWidths: Array.isArray(sq.columnWidths) ? sq.columnWidths : [],
+		sheetField: sq.sheetField ?? 'sheet',
+		sheetName: sq.sheetName || sq.name || 'Sheet1',
+		format: sq.format ?? 'xlsx',
+		timeoutMs: sq.timeoutMs && sq.timeoutMs > 0 ? sq.timeoutMs : 30000,
+		limit: sq.limit !== undefined && sq.limit >= 0 ? sq.limit : 10000,
+		defaultFilename:
+			sq.defaultFilename?.trim() ||
+			sq.name
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, '_')
+				.replace(/^_+|_+$/g, '') ||
+			'query_export',
+		...(sq.zipConfig ? { zipConfig: sq.zipConfig } : {})
+	};
+}
+
 export async function listSavedQueries(dataDir?: string): Promise<DbExplorerSavedQuery[]> {
 	const base = getExplorerRoot(dataDir);
 	const filePath = resolveConfined(base, 'saved-queries.json');
 	const items = await readJsonFile<DbExplorerSavedQuery[]>(filePath, []);
-	return Array.isArray(items) ? items : [];
+	const list = Array.isArray(items) ? items : [];
+
+	const prefs = await loadExplorerPreferences(dataDir);
+	if (!prefs.migratedLegacyExports) {
+		const legacy = await readLegacyExportQueries(dataDir);
+		let merged = list;
+		if (legacy.length > 0) {
+			const existingIds = new Set(list.map((q) => q.id));
+			const migrated: DbExplorerSavedQuery[] = [];
+			for (const eq of legacy) {
+				if (existingIds.has(eq.id)) continue;
+				migrated.push({
+					id: eq.id,
+					workspaceId: eq.workspaceId,
+					name: eq.name,
+					connectionId: eq.connectionId,
+					database: eq.database || '',
+					sql: eq.sql || '',
+					params: Array.isArray(eq.params) ? eq.params : [],
+					columnWidths: Array.isArray(eq.columnWidths) ? eq.columnWidths : [],
+					sheetField: eq.sheetField,
+					sheetName: eq.sheetName,
+					format: eq.format,
+					timeoutMs: eq.timeoutMs,
+					limit: eq.limit,
+					defaultFilename: eq.defaultFilename,
+					...(eq.zipConfig ? { zipConfig: eq.zipConfig } : {}),
+					updatedAt: new Date().toISOString()
+				});
+			}
+			if (migrated.length > 0) {
+				merged = [...list, ...migrated];
+				await withLock(`sq:${base}`, async () => {
+					await writeJsonFile(filePath, merged);
+				});
+			}
+		}
+		await withLock(`prefs:${base}`, async () => {
+			const prefsPath = resolveConfined(base, 'preferences.json');
+			const current = await loadExplorerPreferences(dataDir);
+			current.migratedLegacyExports = true;
+			await writeJsonFile(prefsPath, current);
+		});
+		return merged;
+	}
+
+	return list;
 }
 
 export async function upsertSavedQuery(
@@ -210,6 +309,25 @@ export async function upsertSavedQuery(
 	return normalized;
 }
 
+export async function duplicateSavedQuery(
+	id: string,
+	dataDir?: string
+): Promise<DbExplorerSavedQuery> {
+	const safeId = sanitizeId(id);
+	const list = await listSavedQueries(dataDir);
+	const source = list.find((q) => q.id === safeId);
+	if (!source) {
+		throw new Error(`Saved query "${id}" not found.`);
+	}
+	const copy: DbExplorerSavedQuery = {
+		...structuredClone(source),
+		id: `sq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+		name: `${source.name} copy`,
+		updatedAt: new Date().toISOString()
+	};
+	return upsertSavedQuery(copy, dataDir);
+}
+
 export async function deleteSavedQuery(id: string, dataDir?: string): Promise<void> {
 	const safeId = sanitizeId(id);
 	const base = getExplorerRoot(dataDir);
@@ -230,7 +348,8 @@ export async function loadExplorerPreferences(dataDir?: string): Promise<Explore
 	const raw = await readJsonFile<Partial<ExplorerPreferences>>(filePath, {});
 	return {
 		visibleDatabases:
-			raw.visibleDatabases && typeof raw.visibleDatabases === 'object' ? raw.visibleDatabases : {}
+			raw.visibleDatabases && typeof raw.visibleDatabases === 'object' ? raw.visibleDatabases : {},
+		migratedLegacyExports: Boolean(raw.migratedLegacyExports)
 	};
 }
 

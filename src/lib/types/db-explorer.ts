@@ -1,5 +1,11 @@
 import type { SqlDialectName, SqlTableMeta } from '$lib/codemirror/sql/types';
-import type { SqlEngine } from './workspace';
+import type {
+	ExportColumnWidth,
+	ExportFormat,
+	ExportQueryParam,
+	ExportZipConfig,
+	SqlEngine
+} from './workspace';
 
 export type DbExplorerObjectKind = 'table' | 'view' | 'custom_from' | 'function' | 'procedure' | 'trigger' | 'sequence';
 
@@ -151,11 +157,32 @@ export interface DbExplorerCustomFrom {
 
 export interface DbExplorerSavedQuery {
 	id: string;
+	workspaceId?: string;
 	name: string;
 	connectionId: string;
 	database: string;
 	sql: string;
+	params?: ExportQueryParam[];
+	columnWidths?: ExportColumnWidth[];
+	sheetField?: string;
+	sheetName?: string;
+	format?: ExportFormat;
+	timeoutMs?: number;
+	limit?: number;
+	defaultFilename?: string;
+	zipConfig?: ExportZipConfig;
 	updatedAt: string;
+}
+
+export interface DbExplorerTabExportConfig {
+	format: ExportFormat;
+	sheetField: string;
+	sheetName: string;
+	columnWidths: ExportColumnWidth[];
+	timeoutMs: number;
+	limit: number;
+	defaultFilename: string;
+	zipConfig?: ExportZipConfig;
 }
 
 export interface DbExplorerWorkspace {
@@ -272,6 +299,9 @@ export interface DbExplorerTab {
 	consoleAutoPaginated?: boolean;
 	consoleHasMore?: boolean;
 	consoleSavedQueryId?: string;
+	consoleParams?: ExportQueryParam[];
+	consoleParamValues?: Record<string, string>;
+	exportConfig?: DbExplorerTabExportConfig;
 	consoleResultTab: 'results' | 'sql' | 'messages';
 	consoleMessages: Array<{ level: 'info' | 'warn' | 'error'; text: string; time: string }>;
 	consoleAffectedRows: number | null;

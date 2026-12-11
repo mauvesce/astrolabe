@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
+	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		DbExplorerConnection,
 		DbExplorerCustomFrom,
@@ -8,16 +9,23 @@
 		DbExplorerViewDef
 	} from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
-	import { Button, PopoverMenu, Sidebar } from '../ui';
+	import { Button, Input, PopoverMenu, Sidebar } from '../ui';
 
 	interface Props {
+		store: WorkspaceStore;
 		explorer: DbExplorerStore;
 		collapsed?: boolean;
 		onToggleCollapse?: () => void;
 		onConfigureWorkspace?: () => void;
 	}
 
-	let { explorer, collapsed = false, onToggleCollapse, onConfigureWorkspace }: Props = $props();
+	let {
+		store,
+		explorer,
+		collapsed = false,
+		onToggleCollapse,
+		onConfigureWorkspace
+	}: Props = $props();
 
 	let search = $state<string>('');
 	let menuOpenKey = $state<string | null>(null);
@@ -956,18 +964,12 @@
 			{#if isExpanded('section:saved_queries')}
 				<div class="space-y-0.5">
 					{#each filteredSavedQueries as sq (sq.id)}
+						{@const isQueued = store.isExportQueued(sq.id)}
 						<div class="row-reveal flex items-center gap-1 rounded-r1 px-1.5 py-1 hover:bg-hover">
 							<button
 								type="button"
 								class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-								onclick={() =>
-									explorer.openConsoleTab({
-										connectionId: sq.connectionId,
-										database: sq.database,
-										sql: sq.sql,
-										title: sq.name,
-										savedQueryId: sq.id
-									})}
+								onclick={() => explorer.openConsoleTab({ savedQuery: sq })}
 							>
 								<PhIcon name="file-sql" size={13} class="shrink-0 text-ink-muted" />
 								<span class="min-w-0 flex-1 truncate text-ink">{sq.name}</span>
@@ -976,11 +978,41 @@
 								variant="ghost"
 								size="xs"
 								iconOnly
+								class="shrink-0 {isQueued ? 'text-acc opacity-100' : 'row-action text-ink-muted'}"
+								aria-label={isQueued
+									? `Remove ${sq.name} from XLSX workbook`
+									: `Add ${sq.name} to XLSX workbook`}
+								aria-pressed={isQueued}
+								tooltip={isQueued ? 'Remove from XLSX workbook' : 'Add to XLSX workbook'}
+								onclick={() => store.toggleExportBundleItem(sq)}
+							>
+								<PhIcon name="file-xls" activeName="check-square" active={isQueued} size={13} />
+							</Button>
+							<Button
+								variant="ghost"
+								size="xs"
+								iconOnly
+								class="row-action shrink-0 text-ink-muted"
+								aria-label="Duplicate {sq.name}"
+								tooltip="Duplicate query"
+								onclick={() => void explorer.duplicateSavedQuery(sq.id)}
+							>
+								<PhIcon name="copy" size={12} />
+							</Button>
+							<Button
+								variant="ghost"
+								size="xs"
+								iconOnly
 								danger
 								class="row-action shrink-0"
 								aria-label="Delete saved query"
 								tooltip="Delete saved query"
-								onclick={() => explorer.deleteSavedQuery(sq.id)}
+								onclick={() => {
+									if (store.isExportQueued(sq.id)) {
+										store.toggleExportBundleItem(sq);
+									}
+									void explorer.deleteSavedQuery(sq.id);
+								}}
 							>
 								<PhIcon name="x" size={12} />
 							</Button>
@@ -990,4 +1022,66 @@
 			{/if}
 		</div>
 	</div>
+
+	{#snippet footer()}
+		{#if store.exportBundle.length > 0}
+			<div class="flex max-h-56 shrink-0 flex-col overflow-hidden shadow-inset-top">
+				<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+					<span class="font-semibold text-ink-muted tabular-nums">
+						XLSX Workbook ({store.exportBundle.length})
+					</span>
+					<div class="flex items-center gap-1">
+						<Button
+							variant="ghost"
+							size="xs"
+							class="!px-1.5 text-ink-muted"
+							onclick={() => store.clearExportBundle()}
+						>
+							Clear
+						</Button>
+						<Button
+							variant="primary"
+							size="xs"
+							disabled={store.exportRunning}
+							onclick={() => void store.runExplorerBundleExport()}
+						>
+							<PhIcon name="file-xls" size={12} />
+							<span>{store.exportRunning ? 'Exporting…' : 'Export'}</span>
+						</Button>
+					</div>
+				</div>
+				<div class="min-h-0 flex-1 space-y-1.5 overflow-auto px-2 pb-2">
+					{#each store.exportBundle as item (item.queryId)}
+						{@const qItem = explorer.savedQueries.find((x) => x.id === item.queryId)}
+						{#if qItem}
+							<div class="rounded-r1 bg-sheet p-1.5 shadow-elev-s">
+								<div class="mb-1 flex items-center justify-between gap-1 text-xs">
+									<span class="truncate font-medium text-ink">{qItem.name}</span>
+									<button
+										type="button"
+										class="relative grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.95] after:absolute after:-inset-1.5"
+										aria-label="Remove {qItem.name}"
+										onclick={() => store.toggleExportBundleItem(qItem)}
+									>
+										<PhIcon name="x" size={12} />
+									</button>
+								</div>
+								<Input
+									size="sm"
+									aria-label="Sheet name for {qItem.name}"
+									placeholder="Sheet name"
+									value={item.sheetName}
+									oninput={(e: Event) =>
+										store.updateExportBundleSheetName(
+											item.queryId,
+											(e.currentTarget as HTMLInputElement).value
+										)}
+								/>
+							</div>
+						{/if}
+					{/each}
+				</div>
+			</div>
+		{/if}
+	{/snippet}
 </Sidebar>

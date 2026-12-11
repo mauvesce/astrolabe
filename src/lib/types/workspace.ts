@@ -3,7 +3,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'SOAP';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type AppMode = 'api' | 'command' | 'sync' | 'export';
 export type ApiTab = 'explorer' | 'scenarios' | 'credentials';
-export type DbTab = 'explorer' | 'exporter' | 'migration' | 'importer';
+export type DbTab = 'explorer' | 'migration' | 'importer';
 export type SettingsSection = 'connections' | 'mcp' | 'general';
 
 export interface ApiField {
@@ -377,6 +377,7 @@ export interface ExportQueryDefinition {
 	workspaceId?: string;
 	name: string;
 	connectionId: string;
+	database?: string;
 	sql: string;
 	params: ExportQueryParam[];
 	columnWidths: ExportColumnWidth[];

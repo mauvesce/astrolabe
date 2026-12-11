@@ -652,7 +652,7 @@ export async function runLiveExportPreview(
 	let session: DbSession | null = null;
 
 	try {
-		session = await openDbSession(workspace, connection.id);
+		session = await openDbSession(workspace, connection.id, query.database || undefined);
 		let visibleRawRows: Array<Record<string, unknown>> = [];
 		let totalMatchingRows = 0;
 		let effectivePage = requestedPage;
@@ -813,11 +813,12 @@ export async function runLiveExport(
 	const isMultiQuery = activeItems.length > 1 && input.format === 'xlsx';
 	const sessions = new Map<string, DbSession>();
 
-	const getSession = async (connectionId: string): Promise<DbSession> => {
-		const existing = sessions.get(connectionId);
+	const getSession = async (connectionId: string, database?: string): Promise<DbSession> => {
+		const key = `${connectionId}::${database || ''}`;
+		const existing = sessions.get(key);
 		if (existing) return existing;
-		const opened = await openDbSession(workspace, connectionId);
-		sessions.set(connectionId, opened);
+		const opened = await openDbSession(workspace, connectionId, database || undefined);
+		sessions.set(key, opened);
 		return opened;
 	};
 
@@ -874,7 +875,7 @@ export async function runLiveExport(
 				percent: basePct
 			});
 
-			const session = await getSession(connId);
+			const session = await getSession(connId, query.database);
 			const paramValues = input.paramValuesByQuery[query.id] ?? {};
 			const bindings = buildSqlParamBindings(query, paramValues);
 			const rawSql = (query.sql || '').trim().replace(/;+\s*$/, '');

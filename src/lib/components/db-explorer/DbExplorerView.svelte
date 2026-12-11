@@ -2,8 +2,9 @@
 	import { onMount } from 'svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { DbExplorerTab } from '$lib/types/db-explorer';
-	import type { DbConnection } from '$lib/types/workspace';
+	import type { DbConnection, ExportFormat, ExportQueryDefinition } from '$lib/types/workspace';
 	import PhIcon from '../PhIcon.svelte';
+	import SqlExportSettingsModal from '../SqlExportSettingsModal.svelte';
 	import { NOTICE_IN, NOTICE_OUT, subtleShift } from '../ui/transitions';
 	import {
 		Button,
@@ -20,6 +21,7 @@
 	} from '../ui';
 	import DbExplorerCopyControls from './DbExplorerCopyControls.svelte';
 	import DbExplorerDataGrid from './DbExplorerDataGrid.svelte';
+	import DbExplorerExportControls from './DbExplorerExportControls.svelte';
 	import DbExplorerInspectorDrawer from './DbExplorerInspectorDrawer.svelte';
 	import DbExplorerModals from './DbExplorerModals.svelte';
 	import DbExplorerPaginationControls from './DbExplorerPaginationControls.svelte';
@@ -242,13 +244,92 @@
 		void explorer.runTabQuery(tab.id, true);
 	}
 
-	function openTabInExporter(tabId: string) {
-		const payload = explorer.buildExportQueryForTab(tabId);
-		if (!payload) {
+	let exportModalState = $state<{
+		tabId: string;
+		query: ExportQueryDefinition;
+		initialView: 'confirm' | 'settings';
+		promptZipExport: boolean;
+		sqlOverride?: string;
+		sourceContext: string;
+		scopeLabel: string;
+		isSavedQuery: boolean;
+		previewColumns: string[];
+		sampleRow: Record<string, unknown>;
+	} | null>(null);
+
+	function buildTabScopeLabel(tab: DbExplorerTab, override?: string): string {
+		if (override) return override;
+		if (tab.kind === 'console') return 'Full query';
+		const kindLabel =
+			tab.kind === 'view' ? 'View' : tab.kind === 'custom_from' ? 'Custom From' : 'Table';
+		const modifiers: string[] = [];
+		if (tab.whereClause.trim()) modifiers.push('filtered');
+		if (tab.orderByClause.trim()) modifiers.push('sorted');
+		const suffix = modifiers.length > 0 ? ` (${modifiers.join(', ')})` : '';
+		return `${kindLabel} ${tab.objectName}${suffix}`;
+	}
+
+	function openTabExportModal(
+		tabId: string,
+		opts?: {
+			initialView?: 'confirm' | 'settings';
+			promptZipExport?: boolean;
+			format?: ExportFormat;
+			sqlOverride?: string;
+			scopeLabel?: string;
+		}
+	) {
+		const tab = explorer.tabs.find((t) => t.id === tabId);
+		const built = explorer.buildExportQueryForTab(tabId, opts?.sqlOverride);
+		if (!tab || !built) {
 			explorer.showToast('No SQL query available to export', 'error');
 			return;
 		}
-		store.openQueryInExporter(payload);
+		if (opts?.format) {
+			built.query.format = opts.format;
+		}
+		const previewColumns = (tab.result?.columns ?? []).map((c) => c.name);
+		const rawFirst = tab.result?.rows?.[0];
+		const sampleRow: Record<string, unknown> = {};
+		if (rawFirst) {
+			for (const [k, v] of Object.entries(rawFirst)) {
+				if (k !== '__rowKey') sampleRow[k] = v;
+			}
+		}
+		const connName = explorer.getConnection(tab.connectionId)?.name ?? tab.connectionId;
+		const sourceParts = [connName, tab.database, tab.kind === 'console' ? tab.title : tab.objectName].filter(Boolean);
+
+		exportModalState = {
+			tabId,
+			query: built.query,
+			initialView: opts?.initialView ?? 'confirm',
+			promptZipExport: Boolean(opts?.promptZipExport),
+			sqlOverride: opts?.sqlOverride,
+			sourceContext: sourceParts.join(' · '),
+			scopeLabel: buildTabScopeLabel(tab, opts?.scopeLabel),
+			isSavedQuery: Boolean(tab.consoleSavedQueryId),
+			previewColumns,
+			sampleRow
+		};
+	}
+
+	function syncExportSettingsToTab() {
+		const state = exportModalState;
+		if (!state) return;
+		const tab = explorer.tabs.find((t) => t.id === state.tabId);
+		if (!tab) return;
+		const cfg = explorer.ensureTabExportConfig(tab);
+		cfg.format = state.query.format;
+		cfg.sheetField = state.query.sheetField ?? 'sheet';
+		cfg.sheetName = state.query.sheetName ?? tab.title;
+		cfg.columnWidths = state.query.columnWidths ?? [];
+		cfg.timeoutMs = state.query.timeoutMs;
+		cfg.limit = state.query.limit;
+		cfg.defaultFilename = state.query.defaultFilename;
+		cfg.zipConfig = state.query.zipConfig;
+		if (tab.consoleSavedQueryId) {
+			store.debouncePersist(() => explorer.persistSavedQueryFromTab(tab.id));
+		}
 	}
 
 	function tabIcon(kind: DbExplorerTab['kind']): string {
@@ -297,6 +378,7 @@
 >
 	<!-- Left Sidebar: Saved Connections, Databases, Tables, Views, Routines, Custom Froms -->
 	<DbExplorerSidebar
+		{store}
 		{explorer}
 		collapsed={store.sidebarCollapsed.dbExplorer}
 		onToggleCollapse={() => store.toggleSidebar('dbExplorer')}
@@ -586,16 +668,18 @@
 						</Button>
 					{/if}
 
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-label="Export"
-						tooltip="Open current query in Exporter"
-						onclick={() => openTabInExporter(tab.id)}
-					>
-						<PhIcon name="export" size={14} />
-						<span>Export</span>
-					</Button>
+					<DbExplorerExportControls
+						{store}
+						{explorer}
+						{tab}
+						onRequestExport={(opts) =>
+							openTabExportModal(tab.id, { initialView: 'confirm', format: opts?.format })}
+						onOpenSettings={(opts) =>
+							openTabExportModal(tab.id, {
+								initialView: 'settings',
+								promptZipExport: opts?.promptZipExport
+							})}
+					/>
 
 					<Button
 						variant="ghost"
@@ -690,9 +774,21 @@
 		{:else if activeTab.kind === 'console'}
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
 				<DbExplorerSqlConsole
+					{store}
 					{explorer}
 					tab={activeTab}
-					onOpenInExporter={() => openTabInExporter(activeTab.id)}
+					onRequestExport={(opts) =>
+						openTabExportModal(activeTab.id, {
+							initialView: 'confirm',
+							format: opts.format,
+							sqlOverride: opts.sqlOverride,
+							scopeLabel: opts.scopeLabel
+						})}
+					onOpenExportSettings={(opts) =>
+						openTabExportModal(activeTab.id, {
+							initialView: 'settings',
+							promptZipExport: opts?.promptZipExport
+						})}
 				/>
 				<DbExplorerInspectorDrawer {explorer} />
 			</div>
@@ -855,3 +951,40 @@
 
 <!-- Modals & Confirmation Dialogs -->
 <DbExplorerModals {explorer} />
+
+{#if exportModalState}
+	<SqlExportSettingsModal
+		{store}
+		query={exportModalState.query}
+		initialView={exportModalState.initialView}
+		promptZipExport={exportModalState.promptZipExport}
+		sourceContext={exportModalState.sourceContext}
+		scopeLabel={exportModalState.scopeLabel}
+		isSavedQuery={exportModalState.isSavedQuery}
+		previewColumns={exportModalState.previewColumns}
+		sampleRow={exportModalState.sampleRow}
+		onPersist={syncExportSettingsToTab}
+		onClose={() => {
+			syncExportSettingsToTab();
+			exportModalState = null;
+		}}
+		onConfirmExport={(fmt) => {
+			syncExportSettingsToTab();
+			const tabId = exportModalState?.tabId;
+			const sqlOverride = exportModalState?.sqlOverride;
+			exportModalState = null;
+			if (tabId) {
+				void store.runExplorerTabExport(tabId, fmt, sqlOverride);
+			}
+		}}
+		onExportZip={() => {
+			syncExportSettingsToTab();
+			const tabId = exportModalState?.tabId;
+			const sqlOverride = exportModalState?.sqlOverride;
+			exportModalState = null;
+			if (tabId) {
+				void store.runExplorerTabExport(tabId, 'zip', sqlOverride);
+			}
+		}}
+	/>
+{/if}

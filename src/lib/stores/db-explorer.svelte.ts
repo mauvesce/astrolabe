@@ -15,12 +15,17 @@ import type {
 	DbExplorerSavedQuery,
 	DbExplorerSchemaModalState,
 	DbExplorerTab,
+	DbExplorerTabExportConfig,
 	DbExplorerTabKind,
 	DbExplorerTable,
 	DbExplorerViewDef,
 	PersistedDbExplorerTabsState
 } from '$lib/types/db-explorer';
-import type { DbConnection } from '$lib/types/workspace';
+import type {
+	DbConnection,
+	ExportQueryDefinition,
+	ExportQueryParam
+} from '$lib/types/workspace';
 import { toCustomCopyFormatId } from '$lib/utils/db-explorer-copy';
 import {
 	formatSqlLiteral,
@@ -1241,11 +1246,30 @@ export class DbExplorerStore {
 		sql?: string;
 		title?: string;
 		savedQueryId?: string;
+		savedQuery?: DbExplorerSavedQuery;
 	}) {
+		const sq =
+			opts?.savedQuery ??
+			(opts?.savedQueryId
+				? this.savedQueries.find((q) => q.id === opts.savedQueryId)
+				: undefined);
+
+		if (sq) {
+			const existing = this.tabs.find(
+				(t) => t.kind === 'console' && t.consoleSavedQueryId === sq.id
+			);
+			if (existing) {
+				this.activeTabId = existing.id;
+				return;
+			}
+		}
+
 		const fallbackConn = this.workspaceConnections[0] ?? this.connections[0];
-		const connId = opts?.connectionId || this.activeTab?.connectionId || fallbackConn?.id || '';
+		const connId =
+			sq?.connectionId || opts?.connectionId || this.activeTab?.connectionId || fallbackConn?.id || '';
 		const conn = this.getConnection(connId);
 		const dbName =
+			sq?.database ||
 			opts?.database ||
 			(this.activeTab?.connectionId === connId ? this.activeTab.database : '') ||
 			conn?.databases[0]?.name ||
@@ -1254,20 +1278,47 @@ export class DbExplorerStore {
 		const consoleNum = this.tabs.filter((t) => t.kind === 'console').length + 1;
 		const firstTable = conn?.databases.find((d) => d.name === dbName)?.tables[0]?.name;
 		const defaultSql =
+			sq?.sql ??
 			opts?.sql ??
 			(firstTable
 				? `-- ${conn?.name || 'Connection'} · ${dbName}\nSELECT *\nFROM ${firstTable}\nLIMIT 25;`
 				: `-- ${conn?.name || 'Connection'}${dbName ? ` · ${dbName}` : ''}\nSELECT 1;`);
 
+		const title = sq?.name || opts?.title || `Console ${consoleNum}`;
+		const params: ExportQueryParam[] = sq?.params ? clonePlain(sq.params) : [];
+		const paramValues: Record<string, string> = {};
+		for (const p of params) {
+			paramValues[p.name] = p.defaultValue ?? '';
+		}
+		const exportConfig: DbExplorerTabExportConfig = {
+			format: sq?.format ?? 'xlsx',
+			sheetField: sq?.sheetField ?? 'sheet',
+			sheetName: sq?.sheetName || title,
+			columnWidths: sq?.columnWidths ? clonePlain(sq.columnWidths) : [],
+			timeoutMs: sq?.timeoutMs && sq.timeoutMs > 0 ? sq.timeoutMs : 30000,
+			limit: sq?.limit !== undefined && sq.limit >= 0 ? sq.limit : 10000,
+			defaultFilename:
+				sq?.defaultFilename ||
+				title
+					.toLowerCase()
+					.replace(/[^a-z0-9]+/g, '_')
+					.replace(/^_+|_+$/g, '') ||
+				'query_export',
+			...(sq?.zipConfig ? { zipConfig: clonePlain(sq.zipConfig) } : {})
+		};
+
 		const tab = this.createBaseTab({
 			id: makeId('tab'),
 			kind: 'console',
-			title: opts?.title || `Console ${consoleNum}`,
+			title,
 			connectionId: connId,
 			database: dbName,
-			objectName: opts?.title || `Console ${consoleNum}`,
+			objectName: title,
 			sql: defaultSql,
-			consoleSavedQueryId: opts?.savedQueryId
+			consoleSavedQueryId: sq?.id || opts?.savedQueryId,
+			consoleParams: params,
+			consoleParamValues: paramValues,
+			exportConfig
 		});
 		this.tabs.push(tab);
 		this.activeTabId = tab.id;
@@ -2085,12 +2136,31 @@ export class DbExplorerStore {
 		const conn = this.getConnection(tab.connectionId);
 		const startedAt = Date.now();
 
+		let typedParams: Record<string, unknown> | undefined;
+		if (tab.consoleParams && tab.consoleParams.length > 0) {
+			const out: Record<string, unknown> = {};
+			for (const p of tab.consoleParams) {
+				const raw = tab.consoleParamValues?.[p.name] ?? p.defaultValue ?? '';
+				if (p.type === 'number') {
+					const trimmed = String(raw).trim();
+					out[p.name] = trimmed !== '' && !Number.isNaN(Number(trimmed)) ? Number(trimmed) : null;
+				} else if (p.type === 'date') {
+					const trimmed = String(raw).trim();
+					out[p.name] = trimmed !== '' ? trimmed : null;
+				} else {
+					out[p.name] = String(raw ?? '');
+				}
+			}
+			typedParams = out;
+		}
+
 		try {
 			const res = await this.postQuery<GeneralQueryApiResponse>({
 				action: 'execute',
 				connectionId: tab.connectionId,
 				database: tab.database || undefined,
 				sql: sqlToRun,
+				...(typedParams ? { params: typedParams } : {}),
 				txSessionId: tab.txSessionId || null,
 				autoBeginTx: !tab.autoCommit,
 				queryId
@@ -2281,15 +2351,38 @@ export class DbExplorerStore {
 		return sections.join('\n\n') || '-- No SQL generated yet.';
 	}
 
-	buildExportQueryForTab(tabId: string): {
-		connectionId: string;
-		sql: string;
-		name: string;
-		defaultFilename: string;
+	ensureTabExportConfig(tab: DbExplorerTab): DbExplorerTabExportConfig {
+		if (!tab.exportConfig) {
+			const baseName = tab.objectName || tab.title || 'query_export';
+			const slug =
+				baseName
+					.toLowerCase()
+					.replace(/[^a-z0-9]+/g, '_')
+					.replace(/^_+|_+$/g, '') || 'query_export';
+			tab.exportConfig = {
+				format: 'xlsx',
+				sheetField: 'sheet',
+				sheetName: baseName,
+				columnWidths: [],
+				timeoutMs: 30000,
+				limit: 10000,
+				defaultFilename: slug
+			};
+		}
+		return tab.exportConfig;
+	}
+
+	buildExportQueryForTab(
+		tabId: string,
+		sqlOverride?: string
+	): {
+		query: ExportQueryDefinition;
+		paramValues: Record<string, string>;
 	} | null {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab) return null;
 
+		const cfg = this.ensureTabExportConfig(tab);
 		const slugify = (raw: string) =>
 			raw
 				.toLowerCase()
@@ -2297,13 +2390,35 @@ export class DbExplorerStore {
 				.replace(/^_+|_+$/g, '') || 'query_export';
 
 		if (tab.kind === 'console') {
-			const sql = tab.sql.trim() || tab.lastExecutedSql?.trim() || '';
+			const sql = (sqlOverride ?? (tab.sql.trim() || tab.lastExecutedSql?.trim() || '')).trim();
 			if (!sql) return null;
+			const params = tab.consoleParams ? clonePlain(tab.consoleParams) : [];
+			const paramValues: Record<string, string> = {};
+			for (const p of params) {
+				paramValues[p.name] = tab.consoleParamValues?.[p.name] ?? p.defaultValue ?? '';
+			}
 			return {
-				connectionId: tab.connectionId,
-				sql,
-				name: tab.title || 'Console Query',
-				defaultFilename: slugify(tab.title || 'console_query')
+				query: {
+					id: tab.consoleSavedQueryId || `tab_${tab.id}`,
+					workspaceId:
+						this.activeWorkspaceId && this.activeWorkspaceId !== '__default__'
+							? this.activeWorkspaceId
+							: undefined,
+					name: tab.title || 'Console Query',
+					connectionId: tab.connectionId,
+					database: tab.database || undefined,
+					sql,
+					params,
+					columnWidths: clonePlain(cfg.columnWidths),
+					sheetField: cfg.sheetField,
+					sheetName: cfg.sheetName || tab.title || 'Sheet1',
+					format: cfg.format,
+					timeoutMs: cfg.timeoutMs,
+					limit: cfg.limit,
+					defaultFilename: cfg.defaultFilename || slugify(tab.title || 'console_query'),
+					...(cfg.zipConfig ? { zipConfig: clonePlain(cfg.zipConfig) } : {})
+				},
+				paramValues
 			};
 		}
 
@@ -2325,11 +2440,29 @@ export class DbExplorerStore {
 		}
 
 		if (!sql) return null;
+		const name = tab.objectName || tab.title;
 		return {
-			connectionId: tab.connectionId,
-			sql,
-			name: tab.objectName || tab.title,
-			defaultFilename: slugify(tab.objectName || tab.title)
+			query: {
+				id: `tab_${tab.id}`,
+				workspaceId:
+					this.activeWorkspaceId && this.activeWorkspaceId !== '__default__'
+						? this.activeWorkspaceId
+						: undefined,
+				name,
+				connectionId: tab.connectionId,
+				database: tab.database || undefined,
+				sql,
+				params: [],
+				columnWidths: clonePlain(cfg.columnWidths),
+				sheetField: cfg.sheetField,
+				sheetName: cfg.sheetName || name,
+				format: cfg.format,
+				timeoutMs: cfg.timeoutMs,
+				limit: cfg.limit,
+				defaultFilename: cfg.defaultFilename || slugify(name),
+				...(cfg.zipConfig ? { zipConfig: clonePlain(cfg.zipConfig) } : {})
+			},
+			paramValues: {}
 		};
 	}
 
@@ -3073,12 +3206,26 @@ export class DbExplorerStore {
 		const tab = this.tabs.find((t) => t.id === m.tabId);
 		if (!tab) return;
 
+		const cfg = this.ensureTabExportConfig(tab);
 		const itemPayload: Partial<DbExplorerSavedQuery> = {
 			id: tab.consoleSavedQueryId || makeId('sq'),
+			workspaceId:
+				this.activeWorkspaceId && this.activeWorkspaceId !== '__default__'
+					? this.activeWorkspaceId
+					: undefined,
 			name: m.name.trim(),
 			connectionId: tab.connectionId,
 			database: tab.database,
-			sql: tab.sql
+			sql: tab.sql,
+			params: tab.consoleParams ? clonePlain(tab.consoleParams) : [],
+			columnWidths: clonePlain(cfg.columnWidths),
+			sheetField: cfg.sheetField,
+			sheetName: cfg.sheetName || m.name.trim(),
+			format: cfg.format,
+			timeoutMs: cfg.timeoutMs,
+			limit: cfg.limit,
+			defaultFilename: cfg.defaultFilename,
+			...(cfg.zipConfig ? { zipConfig: clonePlain(cfg.zipConfig) } : {})
 		};
 
 		try {
@@ -3099,6 +3246,63 @@ export class DbExplorerStore {
 			this.showToast(`Saved query "${saved.name}"`, 'success');
 		} catch (err) {
 			this.showToast(err instanceof Error ? err.message : 'Failed to save query', 'error');
+		}
+	}
+
+	async persistSavedQueryFromTab(tabId: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.consoleSavedQueryId) return;
+		const existing = this.savedQueries.find((q) => q.id === tab.consoleSavedQueryId);
+		if (!existing) return;
+
+		const cfg = this.ensureTabExportConfig(tab);
+		const itemPayload: Partial<DbExplorerSavedQuery> = {
+			id: existing.id,
+			workspaceId:
+				existing.workspaceId ||
+				(this.activeWorkspaceId && this.activeWorkspaceId !== '__default__'
+					? this.activeWorkspaceId
+					: undefined),
+			name: existing.name,
+			connectionId: tab.connectionId,
+			database: tab.database,
+			sql: tab.sql,
+			params: tab.consoleParams ? clonePlain(tab.consoleParams) : [],
+			columnWidths: clonePlain(cfg.columnWidths),
+			sheetField: cfg.sheetField,
+			sheetName: cfg.sheetName || existing.name,
+			format: cfg.format,
+			timeoutMs: cfg.timeoutMs,
+			limit: cfg.limit,
+			defaultFilename: cfg.defaultFilename,
+			...(cfg.zipConfig ? { zipConfig: clonePlain(cfg.zipConfig) } : {})
+		};
+
+		try {
+			const res = await this.postExplorer<{ ok: boolean; item: DbExplorerSavedQuery }>({
+				action: 'save_query',
+				item: itemPayload
+			});
+			const saved = res.item;
+			const idx = this.savedQueries.findIndex((q) => q.id === saved.id);
+			if (idx >= 0) {
+				this.savedQueries[idx] = saved;
+			}
+		} catch {
+			// silent background sync
+		}
+	}
+
+	async duplicateSavedQuery(id: string) {
+		try {
+			const res = await this.postExplorer<{ ok: boolean; item: DbExplorerSavedQuery }>({
+				action: 'duplicate_query',
+				id
+			});
+			this.savedQueries = [res.item, ...this.savedQueries];
+			this.showToast(`Duplicated "${res.item.name}"`, 'success');
+		} catch (err) {
+			this.showToast(err instanceof Error ? err.message : 'Failed to duplicate query', 'error');
 		}
 	}
 

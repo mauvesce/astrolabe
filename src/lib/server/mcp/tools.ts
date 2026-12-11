@@ -23,7 +23,12 @@ import {
 	listExplorerDatabaseObjects,
 	listExplorerDatabases
 } from '../db/explorer-engine';
-import { saveCustomFrom, upsertSavedQuery } from '../db/explorer-store';
+import {
+	listSavedQueries,
+	saveCustomFrom,
+	savedQueryToExportDefinition,
+	upsertSavedQuery
+} from '../db/explorer-store';
 import { executeDataImport } from '../db/importer-engine';
 import { compareMigrationSchemas } from '../db/migration-engine';
 import { executeGeneralQuery, isDdlSql, splitSqlStatements } from '../db/query-runner';
@@ -33,7 +38,6 @@ import { getExportDownload, runLiveExport } from '../export/export-runner';
 import { sftpSyncDriver } from '../sync/sftp-driver';
 import {
 	loadWorkspace,
-	saveExportQuery,
 	saveImporterPreset,
 	saveScenario
 } from '../workspace/fs-store';
@@ -170,18 +174,18 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 				}
 			},
 			{
-				name: 'db_list_exporters',
-				description: 'List saved SQL export queries.',
+				name: 'db_list_saved_queries',
+				description: 'List saved SQL queries (with optional export configuration and :param definitions).',
 				inputSchema: { type: 'object', properties: {} }
 			},
 			{
 				name: 'db_run_exporter',
-				description: 'Run a saved SQL exporter and return the generated file.',
+				description: 'Export the results of a saved SQL query to a file (xlsx, csv, json, or zip).',
 				inputSchema: {
 					type: 'object',
-					required: ['exportId'],
+					required: ['queryId'],
 					properties: {
-						exportId: { type: 'string' },
+						queryId: { type: 'string', description: 'Saved query ID from db_list_saved_queries.' },
 						params: { type: 'object', additionalProperties: { type: 'string' } },
 						format: { type: 'string', enum: ['xlsx', 'csv', 'json', 'zip'] },
 						filename: { type: 'string' },
@@ -202,6 +206,7 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 					required: ['connectionId', 'sql'],
 					properties: {
 						connectionId: { type: 'string' },
+						database: { type: 'string', description: 'Target database name (optional; defaults to connection database).' },
 						sql: { type: 'string', description: 'SQL query (supports :param placeholders).' },
 						params: {
 							type: 'object',
@@ -262,19 +267,24 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 		if (!ro) {
 			tools.push(
 				{
-					name: 'db_create_exporter',
-					description: 'Save a new SQL export query.',
+					name: 'db_save_query',
+					description: 'Create or update a saved SQL query (with optional export settings and :param definitions).',
 					inputSchema: {
 						type: 'object',
-						required: ['workspaceId', 'name', 'connectionId', 'sql'],
+						required: ['name', 'connectionId', 'sql'],
 						properties: {
+							id: { type: 'string', description: 'Existing saved query ID to update (omit to create new).' },
 							workspaceId: { type: 'string' },
 							name: { type: 'string' },
 							connectionId: { type: 'string' },
+							database: { type: 'string' },
 							sql: { type: 'string' },
 							format: { type: 'string', enum: ['xlsx', 'csv', 'json', 'zip'] },
 							sheetName: { type: 'string' },
-							defaultFilename: { type: 'string' }
+							sheetField: { type: 'string' },
+							defaultFilename: { type: 'string' },
+							limit: { type: 'number' },
+							timeoutMs: { type: 'number' }
 						}
 					}
 				},
@@ -290,20 +300,6 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 							database: { type: 'string' },
 							sql: { type: 'string' },
 							description: { type: 'string' }
-						}
-					}
-				},
-				{
-					name: 'db_create_saved_query',
-					description: 'Save a SQL query.',
-					inputSchema: {
-						type: 'object',
-						required: ['name', 'connectionId', 'database', 'sql'],
-						properties: {
-							name: { type: 'string' },
-							connectionId: { type: 'string' },
-							database: { type: 'string' },
-							sql: { type: 'string' }
 						}
 					}
 				},
@@ -658,35 +654,47 @@ export async function callToolForEntrypoint(
 				return okJson(res);
 			}
 
-			case 'db_list_exporters': {
+			case 'db_list_saved_queries': {
 				const allowedWsIds = new Set(getService(ep, 'database')?.workspaceIds ?? []);
-				const list = workspace.exportQueries
-					.filter((q) => Boolean(q.workspaceId && allowedWsIds.has(q.workspaceId)) && allowedDbIds.has(q.connectionId))
+				const allSaved = await listSavedQueries(workspace.settings.dataDir);
+				const list = allSaved
+					.filter(
+						(q) =>
+							allowedDbIds.has(q.connectionId) &&
+							(!q.workspaceId || allowedWsIds.has(q.workspaceId))
+					)
 					.map((q) => ({
 						id: q.id,
 						workspaceId: q.workspaceId,
 						name: q.name,
 						connectionId: q.connectionId,
-						format: q.format,
-						params: q.params,
-						defaultFilename: q.defaultFilename
+						database: q.database,
+						format: q.format ?? 'xlsx',
+						params: q.params ?? [],
+						sheetName: q.sheetName,
+						sheetField: q.sheetField,
+						defaultFilename: q.defaultFilename,
+						updatedAt: q.updatedAt
 					}));
-				return okJson({ exporters: list });
+				return okJson({ savedQueries: list });
 			}
 
 			case 'db_run_exporter': {
-				const exportId = String(args.exportId ?? '');
+				const queryId = String(args.queryId ?? '');
 				const allowedWsIds = new Set(getService(ep, 'database')?.workspaceIds ?? []);
-				const q = workspace.exportQueries.find(
-					(x) => x.id === exportId && Boolean(x.workspaceId && allowedWsIds.has(x.workspaceId))
+				const allSaved = await listSavedQueries(workspace.settings.dataDir);
+				const sq = allSaved.find(
+					(x) => x.id === queryId && (!x.workspaceId || allowedWsIds.has(x.workspaceId))
 				);
-				if (!q) throw new Error(`Exporter "${exportId}" not found or not allowed on this entrypoint.`);
-				requireAllowedDb(q.connectionId);
+				if (!sq) throw new Error(`Saved query "${queryId}" not found or not allowed on this entrypoint.`);
+				requireAllowedDb(sq.connectionId);
 
+				const q = savedQueryToExportDefinition(sq);
 				const format = (typeof args.format === 'string' ? args.format : q.format) as ExportFormat;
-				const filename = typeof args.filename === 'string' && args.filename.trim()
-					? args.filename.trim()
-					: q.defaultFilename || q.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
+				const filename =
+					typeof args.filename === 'string' && args.filename.trim()
+						? args.filename.trim()
+						: q.defaultFilename || q.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
 				const paramMap = (args.params as Record<string, string>) ?? {};
 
 				const result = await runLiveExport(workspace, {
@@ -745,6 +753,7 @@ export async function callToolForEntrypoint(
 					id: anonId,
 					name: filename,
 					connectionId,
+					database: typeof args.database === 'string' && args.database.trim() ? args.database.trim() : undefined,
 					sql,
 					params: Object.keys(paramMap).map((name) => ({
 						name,
@@ -776,31 +785,38 @@ export async function callToolForEntrypoint(
 				return deliverExportResult(result, filename, format, config, outputDir);
 			}
 
-			case 'db_create_exporter': {
+			case 'db_save_query': {
 				const allowedWsIds = new Set(getService(ep, 'database')?.workspaceIds ?? []);
-				const workspaceId = String(args.workspaceId ?? '');
-				if (!allowedWsIds.has(workspaceId)) {
+				const workspaceId =
+					typeof args.workspaceId === 'string' && args.workspaceId.trim()
+						? args.workspaceId.trim()
+						: undefined;
+				if (workspaceId && !allowedWsIds.has(workspaceId)) {
 					throw new Error(`Database workspace "${workspaceId}" is not allowed on this entrypoint.`);
 				}
 				const connectionId = String(args.connectionId ?? '');
 				requireAllowedDb(connectionId);
-				const next: ExportQueryDefinition = {
-					id: uid('exp'),
-					workspaceId,
-					name: String(args.name ?? 'New Export'),
-					connectionId,
-					sql: String(args.sql ?? ''),
-					params: [],
-					columnWidths: [],
-					sheetField: '',
-					sheetName: String(args.sheetName ?? args.name ?? 'Sheet1'),
-					format: (typeof args.format === 'string' ? args.format : 'xlsx') as ExportFormat,
-					timeoutMs: 30000,
-					limit: 10000,
-					defaultFilename: String(args.defaultFilename ?? '')
-				};
-				await saveExportQuery(next, workspace.settings.dataDir);
-				return okJson({ ok: true, exporter: next });
+				const saved = await upsertSavedQuery(
+					{
+						id: typeof args.id === 'string' && args.id.trim() ? args.id.trim() : uid('sq'),
+						...(workspaceId ? { workspaceId } : {}),
+						name: String(args.name ?? 'Saved query'),
+						connectionId,
+						database: String(args.database ?? ''),
+						sql: String(args.sql ?? ''),
+						...(typeof args.format === 'string' ? { format: args.format as ExportFormat } : {}),
+						...(typeof args.sheetName === 'string' ? { sheetName: args.sheetName } : {}),
+						...(typeof args.sheetField === 'string' ? { sheetField: args.sheetField } : {}),
+						...(typeof args.defaultFilename === 'string'
+							? { defaultFilename: args.defaultFilename }
+							: {}),
+						...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+						...(typeof args.timeoutMs === 'number' ? { timeoutMs: args.timeoutMs } : {}),
+						updatedAt: new Date().toISOString()
+					},
+					workspace.settings.dataDir
+				);
+				return okJson({ ok: true, savedQuery: saved });
 			}
 
 			case 'db_create_custom_from': {
@@ -821,23 +837,6 @@ export async function callToolForEntrypoint(
 					workspace.settings.dataDir
 				);
 				return okJson({ ok: true, customFrom: saved });
-			}
-
-			case 'db_create_saved_query': {
-				const connectionId = String(args.connectionId ?? '');
-				requireAllowedDb(connectionId);
-				const saved = await upsertSavedQuery(
-					{
-						id: uid('sq'),
-						name: String(args.name ?? 'Saved query'),
-						connectionId,
-						database: String(args.database ?? ''),
-						sql: String(args.sql ?? ''),
-						updatedAt: new Date().toISOString()
-					},
-					workspace.settings.dataDir
-				);
-				return okJson({ ok: true, savedQuery: saved });
 			}
 
 			case 'db_migration_diff': {
