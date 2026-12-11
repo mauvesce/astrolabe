@@ -1,4 +1,12 @@
 <script lang="ts">
+	import type { EditorView } from 'codemirror';
+	import {
+		buildSqlSchemaCatalog,
+		createSqlIntelligenceExtension,
+		engineToSqlDialect,
+		setSqlSchemaEffect,
+		type SqlTableMeta
+	} from '$lib/codemirror/sql';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		DbConnection,
@@ -47,6 +55,41 @@
 	let sourceConn = $derived(store.dbConnections.find((c) => c.id === store.migSourceConnId));
 	let targetConn = $derived(store.dbConnections.find((c) => c.id === store.migTargetConnId));
 	let isMysqlUpsert = $derived(targetConn?.engine === 'mysql' && store.migDataMode === 'upsert');
+
+	let whereEditorView = $state<EditorView | null>(null);
+	let migSqlDialect = $derived(engineToSqlDialect(sourceConn?.engine));
+	let migSqlExtensions = $derived(
+		createSqlIntelligenceExtension({ dialect: migSqlDialect, databases: {} })
+	);
+	let migSqlCatalog = $derived.by(() => {
+		const extraTables: Record<string, SqlTableMeta> = {};
+		const srcCols = store.migComparison?.sourceTable?.columns;
+		if (store.migSourceTable && srcCols && srcCols.length > 0) {
+			extraTables[store.migSourceTable] = {
+				columns: srcCols.map((c) => ({
+					name: c.name,
+					type: c.dataType || '',
+					nullable: c.nullable,
+					isPrimaryKey: c.isPrimaryKey,
+					hasDefault: Boolean(c.defaultValue !== null && c.defaultValue !== undefined)
+				}))
+			};
+		}
+		return buildSqlSchemaCatalog({
+			explorer: store.dbExplorer,
+			connectionId: store.migSourceConnId,
+			defaultDatabase: store.migSourceDb,
+			fallbackConnection: sourceConn,
+			extraTables
+		});
+	});
+
+	$effect(() => {
+		const view = whereEditorView;
+		const catalog = migSqlCatalog;
+		if (!view) return;
+		view.dispatch({ effects: setSqlSchemaEffect.of(catalog) });
+	});
 
 	let filteredDiffs = $derived.by(() => {
 		const diffs = store.migComparison?.diffs ?? [];
@@ -707,7 +750,9 @@
 							<Field label="Filter (WHERE)" for="mig-where-input">
 								<CodeMirror
 									id="mig-where-input"
-									language="sql"
+									bind:view={whereEditorView}
+									language="text"
+									extensions={migSqlExtensions}
 									surface="field"
 									compact
 									lineNumbers={false}

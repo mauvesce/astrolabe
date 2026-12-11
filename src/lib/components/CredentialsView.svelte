@@ -1,4 +1,11 @@
 <script lang="ts">
+	import type { EditorView } from 'codemirror';
+	import {
+		buildSqlSchemaCatalog,
+		createSqlIntelligenceExtension,
+		engineToSqlDialect,
+		setSqlSchemaEffect
+	} from '$lib/codemirror/sql';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ApiField, AuthInjection, CredentialDefinition } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
@@ -58,6 +65,28 @@
 	let editingQuery = $derived(
 		store.data.queries.find((q) => q.id === store.querySel) || store.data.queries[0]
 	);
+	let queryEditorView = $state<EditorView | null>(null);
+	let editingQueryConn = $derived(
+		store.dbConnections.find((db) => db.id === editingQuery?.connectionId)
+	);
+	let querySqlDialect = $derived(engineToSqlDialect(editingQueryConn?.engine));
+	let querySqlExtensions = $derived(
+		createSqlIntelligenceExtension({ dialect: querySqlDialect, databases: {} })
+	);
+	let querySqlCatalog = $derived(
+		buildSqlSchemaCatalog({
+			explorer: store.dbExplorer,
+			connectionId: editingQuery?.connectionId,
+			fallbackConnection: editingQueryConn
+		})
+	);
+
+	$effect(() => {
+		const view = queryEditorView;
+		const catalog = querySqlCatalog;
+		if (!view) return;
+		view.dispatch({ effects: setSqlSchemaEffect.of(catalog) });
+	});
 	let sshList = $derived(store.sshConnections);
 	let refreshError = $state<string>('');
 	let refreshing = $state<boolean>(false);
@@ -731,7 +760,9 @@
 
 						<Field label="SQL" hint="use :name for parameters" class="mb-3">
 							<CodeMirror
-								language="sql"
+								bind:view={queryEditorView}
+								language="text"
+								extensions={querySqlExtensions}
 								surface="field"
 								class="min-h-40 max-h-64"
 								ariaLabel="SQL query"

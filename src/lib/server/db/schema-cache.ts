@@ -5,6 +5,7 @@ import util from 'node:util';
 import zlib from 'node:zlib';
 import type {
 	DbExplorerCachedCatalogEntry,
+	DbExplorerCachedSqlCatalog,
 	DbExplorerCachedTableItem,
 	DbExplorerCachedViewItem,
 	DbExplorerTable,
@@ -251,6 +252,77 @@ export async function setCachedExplorerTableDetail<T>(
 	dataDir?: string
 ): Promise<void> {
 	await writeCompressedCache('exp-tbl', `${connectionId}::${database}::${table}`, data, dataDir);
+}
+
+export async function getCachedSqlCatalog(
+	connectionId: string,
+	database: string,
+	dataDir?: string
+): Promise<DbExplorerCachedSqlCatalog | null> {
+	return readCompressedCache<DbExplorerCachedSqlCatalog>(
+		'sql-cat',
+		`${connectionId}::${database}`,
+		dataDir
+	);
+}
+
+export async function setCachedSqlCatalog(
+	catalog: DbExplorerCachedSqlCatalog,
+	dataDir?: string
+): Promise<void> {
+	await writeCompressedCache(
+		'sql-cat',
+		`${catalog.connectionId}::${catalog.database}`,
+		catalog,
+		dataDir
+	);
+}
+
+/**
+ * Lists all full-DB SQL autocomplete catalogs cached on disk / in memory
+ * without opening any live database connections.
+ */
+export async function listCachedSqlCatalogs(
+	connectionIds?: string[],
+	dataDir?: string
+): Promise<DbExplorerCachedSqlCatalog[]> {
+	const allowed = connectionIds ? new Set(connectionIds) : null;
+	const byKey = new Map<string, DbExplorerCachedSqlCatalog>();
+
+	const accept = (entry: DbExplorerCachedSqlCatalog | null | undefined) => {
+		if (!entry?.connectionId || !entry?.database || !entry.tables) return;
+		if (allowed && !allowed.has(entry.connectionId)) return;
+		byKey.set(`${entry.connectionId}::${entry.database}`, entry);
+	};
+
+	try {
+		const dir = getCacheDir(dataDir);
+		const files = await fs.readdir(dir).catch(() => [] as string[]);
+		const catFiles = files.filter((f) => f.startsWith('sql-cat-') && f.endsWith('.json.gz'));
+		for (const file of catFiles) {
+			try {
+				const fullPath = path.resolve(dir, path.basename(file));
+				const gz = await fs.readFile(fullPath);
+				const buf = await gunzipAsync(gz);
+				const parsed = JSON.parse(buf.toString('utf-8')) as CacheEnvelope<DbExplorerCachedSqlCatalog>;
+				if (parsed?.version === CACHE_VERSION && parsed.data) {
+					accept(parsed.data);
+				}
+			} catch {
+				// skip unreadable/corrupt file
+			}
+		}
+	} catch {
+		// ignore missing cache dir
+	}
+
+	const memPrefix = `${resolveWorkspaceRoot(dataDir)}::sql-cat::`;
+	for (const [memKey, env] of memoryCache.entries()) {
+		if (!memKey.startsWith(memPrefix) || env?.version !== CACHE_VERSION) continue;
+		accept(env.data as DbExplorerCachedSqlCatalog);
+	}
+
+	return Array.from(byKey.values());
 }
 
 /**

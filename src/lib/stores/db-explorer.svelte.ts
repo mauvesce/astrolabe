@@ -1,6 +1,8 @@
+import { sliceAllStatements, tokenizeSql } from '$lib/codemirror/sql';
 import type {
 	DbExplorerBootstrapPayload,
 	DbExplorerCachedCatalogEntry,
+	DbExplorerCachedSqlCatalog,
 	DbExplorerColumn,
 	DbExplorerConnection,
 	DbExplorerCopyScript,
@@ -26,6 +28,57 @@ import {
 	generateDatabaseDdl,
 	generateTableDdl
 } from '$lib/utils/db-explorer-engine';
+
+function applyConsoleAutoLimit(
+	rawSql: string,
+	page: number,
+	pageSize: number
+): { sql: string; autoLimited: boolean } {
+	const trimmed = rawSql.trim();
+	if (!trimmed) return { sql: trimmed, autoLimited: false };
+
+	const statements = sliceAllStatements(trimmed);
+	if (statements.length !== 1) {
+		return { sql: trimmed, autoLimited: false };
+	}
+
+	const stmtText = statements[0].text.replace(/;\s*$/, '').trim();
+	const { tokens } = tokenizeSql(stmtText);
+	if (tokens.length === 0) return { sql: trimmed, autoLimited: false };
+
+	const firstWord = tokens[0].type === 'word' ? tokens[0].value.toUpperCase() : '';
+	if (firstWord !== 'SELECT' && firstWord !== 'WITH') {
+		return { sql: trimmed, autoLimited: false };
+	}
+
+	let depth = 0;
+	for (const tok of tokens) {
+		if (tok.type === 'lparen') {
+			depth++;
+			continue;
+		}
+		if (tok.type === 'rparen') {
+			depth = Math.max(0, depth - 1);
+			continue;
+		}
+		if (depth === 0 && tok.type === 'word') {
+			const upper = tok.value.toUpperCase();
+			if (upper === 'LIMIT' || upper === 'FETCH' || upper === 'TOP' || upper === 'INTO') {
+				return { sql: trimmed, autoLimited: false };
+			}
+		}
+	}
+
+	const safePage = Math.max(1, Math.floor(page));
+	const safeSize = Math.max(1, Math.floor(pageSize));
+	const offset = (safePage - 1) * safeSize;
+	const limitClause =
+		offset > 0 ? `LIMIT ${safeSize + 1} OFFSET ${offset}` : `LIMIT ${safeSize + 1}`;
+	return {
+		sql: `${stmtText}\n${limitClause}`,
+		autoLimited: true
+	};
+}
 
 function makeId(prefix: string): string {
 	return `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
@@ -95,6 +148,9 @@ export class DbExplorerStore {
 	activeWorkspaceConnectionIds = $state<string[] | undefined>(undefined);
 	connections = $state<DbExplorerConnection[]>([]);
 	cachedCatalog = $state<DbExplorerCachedCatalogEntry[]>([]);
+	sqlCatalogs = $state<DbExplorerCachedSqlCatalog[]>([]);
+	introspectingCatalogs = $state<Record<string, boolean>>({});
+	introspectingConnections = $state<Record<string, boolean>>({});
 	customFroms = $state<DbExplorerCustomFrom[]>([]);
 	savedQueries = $state<DbExplorerSavedQuery[]>([]);
 	copyScripts = $state<DbExplorerCopyScript[]>([]);
@@ -263,6 +319,7 @@ export class DbExplorerStore {
 				}>({ action: 'bootstrap' });
 				this.connections = payload.data.connections;
 				this.cachedCatalog = payload.data.cachedCatalog ?? [];
+				this.sqlCatalogs = payload.data.sqlCatalogs ?? [];
 				this.customFroms = payload.data.customFroms;
 				this.savedQueries = payload.data.savedQueries;
 				this.copyScripts = payload.data.copyScripts ?? [];
@@ -287,6 +344,134 @@ export class DbExplorerStore {
 			}
 		})();
 		await this.initPromise;
+	}
+
+	getSqlCatalogEntry(
+		connectionId: string,
+		database: string
+	): DbExplorerCachedSqlCatalog | undefined {
+		if (!connectionId || !database) return undefined;
+		return this.sqlCatalogs.find(
+			(entry) => entry.connectionId === connectionId && entry.database === database
+		);
+	}
+
+	isIntrospectingCatalog(connectionId: string, database: string): boolean {
+		if (!connectionId || !database) return false;
+		return Boolean(this.introspectingCatalogs[`${connectionId}::${database}`]);
+	}
+
+	isIntrospectingConnection(connectionId: string): boolean {
+		if (!connectionId) return false;
+		if (this.introspectingConnections[connectionId]) return true;
+		const prefix = `${connectionId}::`;
+		return Object.keys(this.introspectingCatalogs).some(
+			(k) => k.startsWith(prefix) && this.introspectingCatalogs[k]
+		);
+	}
+
+	async introspectDatabaseCatalog(
+		connectionId: string,
+		database: string,
+		refresh = true,
+		opts?: { silent?: boolean }
+	): Promise<DbExplorerCachedSqlCatalog | null> {
+		const targetDb = database.trim();
+		if (!connectionId || !targetDb) {
+			if (!opts?.silent) this.showToast('Select a connection and database first', 'info');
+			return null;
+		}
+		const key = `${connectionId}::${targetDb}`;
+		if (this.introspectingCatalogs[key]) return null;
+		this.introspectingCatalogs = { ...this.introspectingCatalogs, [key]: true };
+		try {
+			const res = await this.postExplorer<{
+				ok: boolean;
+				catalog: DbExplorerCachedSqlCatalog;
+			}>({
+				action: 'introspect_catalog',
+				connectionId,
+				database: targetDb,
+				refresh
+			});
+			const idx = this.sqlCatalogs.findIndex(
+				(e) => e.connectionId === connectionId && e.database === targetDb
+			);
+			if (idx >= 0) {
+				this.sqlCatalogs[idx] = res.catalog;
+			} else {
+				this.sqlCatalogs = [...this.sqlCatalogs, res.catalog];
+			}
+			if (!opts?.silent) {
+				const tblCount = Object.keys(res.catalog.tables).length;
+				this.showToast(
+					`Cached schema for ${targetDb} (${tblCount} ${tblCount === 1 ? 'table' : 'tables'})`,
+					'success'
+				);
+			}
+			return res.catalog;
+		} catch (err) {
+			if (!opts?.silent) {
+				this.showToast(
+					err instanceof Error ? err.message : `Failed to introspect ${targetDb}`,
+					'error'
+				);
+			}
+			return null;
+		} finally {
+			const next = { ...this.introspectingCatalogs };
+			delete next[key];
+			this.introspectingCatalogs = next;
+		}
+	}
+
+	async introspectVisibleDatabases(connectionId: string, refresh = true): Promise<void> {
+		const conn = this.getConnection(connectionId);
+		if (!conn) return;
+		if (this.introspectingConnections[connectionId]) return;
+
+		this.introspectingConnections = { ...this.introspectingConnections, [connectionId]: true };
+		try {
+			if (!conn.databasesLoaded) {
+				await this.loadDatabases(connectionId);
+			}
+			const vis = new Set(conn.visibleDatabases);
+			const targets = conn.databases.filter((d) => vis.size === 0 || vis.has(d.name));
+			if (targets.length === 0) {
+				this.showToast(`No visible databases to introspect on ${conn.name}`, 'info');
+				return;
+			}
+
+			let okCount = 0;
+			let totalTables = 0;
+			for (const db of targets) {
+				const cat = await this.introspectDatabaseCatalog(connectionId, db.name, refresh, {
+					silent: true
+				});
+				if (cat) {
+					okCount += 1;
+					totalTables += Object.keys(cat.tables).length;
+				}
+			}
+
+			if (okCount === 0) {
+				this.showToast(`Failed to introspect databases on ${conn.name}`, 'error');
+			} else if (okCount < targets.length) {
+				this.showToast(
+					`Cached ${okCount}/${targets.length} databases on ${conn.name} (${totalTables} tables)`,
+					'info'
+				);
+			} else {
+				this.showToast(
+					`Cached ${okCount} ${okCount === 1 ? 'database' : 'databases'} on ${conn.name} (${totalTables} tables)`,
+					'success'
+				);
+			}
+		} finally {
+			const next = { ...this.introspectingConnections };
+			delete next[connectionId];
+			this.introspectingConnections = next;
+		}
 	}
 
 	async refreshCachedCatalog(): Promise<void> {
@@ -1859,13 +2044,35 @@ export class DbExplorerStore {
 
 	// ---------- Real SQL Console Execution via /api/db/query ----------
 
-	async executeConsoleSql(tabId: string) {
+	async reloadConsolePage(tabId: string, resetPage = false) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || tab.kind !== 'console') return;
+		const sql = (tab.consoleLastRawSql || tab.sql).trim();
+		if (!sql) return;
+		await this.executeConsoleSql(tabId, sql, { resetPage });
+	}
+
+	async executeConsoleSql(
+		tabId: string,
+		sqlOverride?: string,
+		opts?: { resetPage?: boolean }
+	) {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || tab.kind !== 'console') return;
 		if (!tab.connectionId) {
 			this.showToast('Select a database connection before running SQL', 'error');
 			return;
 		}
+
+		const rawSql = (sqlOverride ?? tab.sql).trim();
+		if (!rawSql) return;
+
+		if (opts?.resetPage !== false) {
+			tab.page = 1;
+		}
+		tab.consoleLastRawSql = rawSql;
+
+		const { sql: sqlToRun, autoLimited } = applyConsoleAutoLimit(rawSql, tab.page, tab.pageSize);
 
 		const token = (this.queryTokens.get(tabId) ?? 0) + 1;
 		this.queryTokens.set(tabId, token);
@@ -1876,7 +2083,6 @@ export class DbExplorerStore {
 		tab.error = null;
 
 		const conn = this.getConnection(tab.connectionId);
-		const sqlToRun = tab.sql.trim();
 		const startedAt = Date.now();
 
 		try {
@@ -1922,13 +2128,21 @@ export class DbExplorerStore {
 			].slice(0, 60);
 
 			if (res.hasResultSet) {
+				const hasMore = autoLimited && res.rows.length > tab.pageSize;
+				const displayRows = hasMore ? res.rows.slice(0, tab.pageSize) : res.rows;
+				const pageOffset = autoLimited ? (tab.page - 1) * tab.pageSize : 0;
+				const totalRows = autoLimited ? pageOffset + displayRows.length : displayRows.length;
+				const totalPages = autoLimited ? (hasMore ? tab.page + 1 : tab.page) : 1;
+
+				tab.consoleAutoPaginated = autoLimited;
+				tab.consoleHasMore = autoLimited ? hasMore : undefined;
 				tab.result = {
 					columns: res.columns,
-					rows: res.rows,
-					totalRows: res.rows.length,
-					page: 1,
-					pageSize: Math.max(25, res.rows.length),
-					totalPages: 1,
+					rows: displayRows,
+					totalRows,
+					page: autoLimited ? tab.page : 1,
+					pageSize: autoLimited ? tab.pageSize : Math.max(25, displayRows.length),
+					totalPages,
 					durationMs: res.durationMs,
 					generatedSql: normalizedSql,
 					editable: false,
@@ -1939,6 +2153,8 @@ export class DbExplorerStore {
 				tab.consoleResultTab = 'results';
 				tab.columnOrder = res.columns.map((c) => c.name);
 			} else {
+				tab.consoleAutoPaginated = false;
+				tab.consoleHasMore = undefined;
 				tab.result = null;
 				tab.consoleResultTab = 'messages';
 			}

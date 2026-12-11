@@ -1,5 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import type { EditorView } from 'codemirror';
+	import {
+		buildSqlSchemaCatalog,
+		createSqlIntelligenceExtension,
+		engineToSqlDialect,
+		setSqlSchemaEffect
+	} from '$lib/codemirror/sql';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ExportFormat, ExportQueryParam } from '$lib/types/workspace';
 	import { isZipConfigReady } from '$lib/utils/zip-export';
@@ -64,6 +71,36 @@
 	let workspaceQueries = $derived(store.workspaceExportQueries);
 	let activeQuery = $derived(store.activeExportQuery);
 	let isScratch = $derived(store.isScratchExportQuery(activeQuery));
+
+	let sqlEditorView = $state<EditorView | null>(null);
+	let activeExportConn = $derived(
+		store.dbConnections.find((db) => db.id === activeQuery?.connectionId)
+	);
+	let sqlDialect = $derived(engineToSqlDialect(activeExportConn?.engine));
+	let sqlExtensions = $derived(
+		createSqlIntelligenceExtension({ dialect: sqlDialect, databases: {} })
+	);
+	let sqlCatalog = $derived(
+		buildSqlSchemaCatalog({
+			explorer: store.dbExplorer,
+			connectionId: activeQuery?.connectionId,
+			fallbackConnection: activeExportConn
+		})
+	);
+	let exportTargetDb = $derived(activeExportConn?.database?.trim() || '');
+	let exportCachedEntry = $derived(
+		store.dbExplorer.getSqlCatalogEntry(activeQuery?.connectionId || '', exportTargetDb)
+	);
+	let exportIntrospecting = $derived(
+		store.dbExplorer.isIntrospectingCatalog(activeQuery?.connectionId || '', exportTargetDb)
+	);
+
+	$effect(() => {
+		const view = sqlEditorView;
+		const catalog = sqlCatalog;
+		if (!view) return;
+		view.dispatch({ effects: setSqlSchemaEffect.of(catalog) });
+	});
 
 	let filteredQueries = $derived.by(() => {
 		const q = queryFilter.trim().toLowerCase();
@@ -402,6 +439,35 @@
 							}}
 						/>
 
+						{#if activeQuery.connectionId && exportTargetDb}
+							<Button
+								size="sm"
+								variant="ghost"
+								iconOnly
+								disabled={exportIntrospecting}
+								aria-label="Introspect schema for SQL autocomplete"
+								tooltip={exportCachedEntry
+									? `Schema cached (${Object.keys(exportCachedEntry.tables).length} tables). Click to refresh autocomplete.`
+									: `Introspect ${exportTargetDb} for SQL autocomplete`}
+								onclick={() =>
+									void store.dbExplorer.introspectDatabaseCatalog(
+										activeQuery.connectionId,
+										exportTargetDb,
+										true
+									)}
+							>
+								<PhIcon
+									name="arrows-clockwise"
+									size={14}
+									class={exportIntrospecting
+										? 'animate-spin text-acc'
+										: exportCachedEntry
+											? 'text-method-get'
+											: 'text-ink-muted'}
+								/>
+							</Button>
+						{/if}
+
 						<Button
 							iconOnly
 							aria-label="Run preview"
@@ -489,7 +555,9 @@
 				<div class="flex min-h-0 flex-col md:h-56 md:flex-row">
 					<div class="flex min-h-0 min-w-0 flex-1 flex-col">
 						<CodeMirror
-							language="sql"
+							bind:view={sqlEditorView}
+							language="text"
+							extensions={sqlExtensions}
 							surface="transparent"
 							class="min-h-32 flex-1"
 							ariaLabel="Export SQL query"

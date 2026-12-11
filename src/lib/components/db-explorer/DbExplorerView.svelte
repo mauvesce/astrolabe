@@ -22,6 +22,7 @@
 	import DbExplorerDataGrid from './DbExplorerDataGrid.svelte';
 	import DbExplorerInspectorDrawer from './DbExplorerInspectorDrawer.svelte';
 	import DbExplorerModals from './DbExplorerModals.svelte';
+	import DbExplorerPaginationControls from './DbExplorerPaginationControls.svelte';
 	import DbExplorerSidebar from './DbExplorerSidebar.svelte';
 	import DbExplorerSqlConsole from './DbExplorerSqlConsole.svelte';
 	import DbExplorerTxControls from './DbExplorerTxControls.svelte';
@@ -34,6 +35,29 @@
 
 	let explorer = $derived(store.dbExplorer);
 	let activeTab = $derived(explorer.activeTab);
+	let tabListEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		const activeId = activeTab?.id;
+		const _len = explorer.tabs.length;
+		void _len;
+		if (!activeId || !tabListEl) return;
+		const rafId = requestAnimationFrame(() => {
+			const el = tabListEl?.querySelector<HTMLElement>(
+				`[data-tab-id="${CSS.escape(activeId)}"]`
+			);
+			if (!el) return;
+			const reduceMotion =
+				typeof window !== 'undefined' &&
+				window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			el.scrollIntoView({
+				behavior: reduceMotion ? 'instant' : 'smooth',
+				block: 'nearest',
+				inline: 'nearest'
+			});
+		});
+		return () => cancelAnimationFrame(rafId);
+	});
 
 	onMount(() => {
 		const workspaceDbConns = store.data.connections.filter((c): c is DbConnection => c.type === 'db');
@@ -283,12 +307,18 @@
 	<Sheet minHeight={false} class="relative">
 		<!-- ROW 1: Tabs -->
 		<div class="flex flex-none items-center gap-1 overflow-x-auto bg-sheet px-2 pt-1.5 shadow-inset-line">
-			<div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label="Open database tabs">
+			<div
+				bind:this={tabListEl}
+				class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+				role="tablist"
+				aria-label="Open database tabs"
+			>
 				{#each explorer.tabs as tab (tab.id)}
 					{@const isActive = activeTab?.id === tab.id}
 					{@const dirty = explorer.hasUnsavedChanges(tab)}
 					<div
-						class="group flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-t-r1 px-2.5 text-xs transition-colors duration-100 ease-ui {isActive
+						data-tab-id={tab.id}
+						class="group relative flex h-8 max-w-52 shrink-0 items-stretch rounded-t-r1 text-xs transition-[background-color,color] duration-150 ease-ui {isActive
 							? 'bg-field font-medium text-ink shadow-inset-tab'
 							: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 						data-tip={tabContextTooltip(tab)}
@@ -297,8 +327,14 @@
 							type="button"
 							role="tab"
 							aria-selected={isActive}
-							class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+							class="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-t-r1 pl-2.5 pr-7 text-left transition-transform duration-100 ease-ui active:scale-[0.985]"
 							onclick={() => explorer.selectTab(tab.id)}
+							onauxclick={(e) => {
+								if (e.button === 1) {
+									e.preventDefault();
+									explorer.closeTab(tab.id);
+								}
+							}}
 						>
 							<PhIcon
 								name={tabIcon(tab.kind)}
@@ -306,7 +342,7 @@
 								size={13}
 								class="shrink-0 {isActive ? 'text-acc' : 'text-ink-muted'}"
 							/>
-							<span class="truncate font-mono">{tab.title}</span>
+							<span class="truncate">{tab.title}</span>
 							{#if dirty}
 								<span
 									class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
@@ -316,7 +352,7 @@
 						</button>
 						<button
 							type="button"
-							class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.98] after:absolute after:-inset-1.5"
+							class="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-ink-muted opacity-65 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.95]"
 							aria-label={`Close ${tab.title}`}
 							onclick={(e) => {
 								e.stopPropagation();
@@ -382,92 +418,27 @@
 			{@const res = tab.result}
 			{@const editable = Boolean(res?.editable)}
 
-			{@const rangeLabel = res
-				? res.totalRows === 0
-					? '0 rows'
-					: `${(res.page - 1) * res.pageSize + 1}–${Math.min(res.page * res.pageSize, res.totalRows)} of ${res.totalRows}`
-				: '—'}
-
 			<!-- ROW 2: Pagination controls (merged range + page size), query controls, transaction mode, SQL preview & DDL -->
 			<div class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line">
 				<div class="flex flex-wrap items-center gap-1">
 					<!-- Pagination controls -->
-					<div class="flex items-center gap-0.5">
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							disabled={!res || tab.page <= 1 || tab.loading}
-							aria-label="First page"
-							tooltip="First page"
-							onclick={() => {
-								tab.page = 1;
-								void explorer.runTabQuery(tab.id);
-							}}
-						>
-							<PhIcon name="caret-double-left" size={13} />
-						</Button>
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							disabled={!res || tab.page <= 1 || tab.loading}
-							aria-label="Previous page"
-							tooltip="Previous page"
-							onclick={() => {
-								tab.page = Math.max(1, tab.page - 1);
-								void explorer.runTabQuery(tab.id);
-							}}
-						>
-							<PhIcon name="caret-left" size={13} />
-						</Button>
-						<Select
-							variant="ghost"
-							size="sm"
-							mono
-							class="w-auto min-w-20"
-							aria-label="Rows per page"
-							triggerLabel={rangeLabel}
-							options={pageSizeOptions}
-							value={tab.pageSize}
-							onChange={(val) => {
-								tab.pageSize = Number(val);
-								void explorer.runTabQuery(tab.id, true);
-							}}
-						/>
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							disabled={!res || tab.page >= res.totalPages || tab.loading}
-							aria-label="Next page"
-							tooltip="Next page"
-							onclick={() => {
-								if (res) {
-									tab.page = Math.min(res.totalPages, tab.page + 1);
-									void explorer.runTabQuery(tab.id);
-								}
-							}}
-						>
-							<PhIcon name="caret-right" size={13} />
-						</Button>
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							disabled={!res || tab.page >= res.totalPages || tab.loading}
-							aria-label="Last page"
-							tooltip="Last page"
-							onclick={() => {
-								if (res) {
-									tab.page = res.totalPages;
-									void explorer.runTabQuery(tab.id);
-								}
-							}}
-						>
-							<PhIcon name="caret-double-right" size={13} />
-						</Button>
-					</div>
+					<DbExplorerPaginationControls
+						page={tab.page}
+						pageSize={tab.pageSize}
+						totalRows={res?.totalRows ?? 0}
+						totalPages={res?.totalPages ?? 1}
+						hasResult={Boolean(res)}
+						loading={tab.loading}
+						{pageSizeOptions}
+						onPageChange={(nextPage) => {
+							tab.page = nextPage;
+							void explorer.runTabQuery(tab.id);
+						}}
+						onPageSizeChange={(nextSize) => {
+							tab.pageSize = nextSize;
+							void explorer.runTabQuery(tab.id, true);
+						}}
+					/>
 
 					<span class="mx-1 h-4 w-px bg-line"></span>
 
@@ -744,6 +715,7 @@
 			{/snippet}
 
 			{#snippet headerActions()}
+				{@const lastDurationMs = activeTab?.result?.durationMs ?? explorer.history[0]?.durationMs}
 				{#if explorer.historyOpen}
 					<SearchInput
 						bind:value={explorer.historyFilter}
@@ -765,6 +737,14 @@
 					>
 						<PhIcon name="trash" size={13} />
 					</Button>
+				{/if}
+				{#if lastDurationMs !== undefined}
+					<span
+						class="px-1.5 font-mono text-xs tabular-nums text-ink-muted"
+						title="Last query execution time"
+					>
+						{lastDurationMs} ms
+					</span>
 				{/if}
 			{/snippet}
 

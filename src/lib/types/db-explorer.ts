@@ -1,3 +1,4 @@
+import type { SqlDialectName, SqlTableMeta } from '$lib/codemirror/sql/types';
 import type { SqlEngine } from './workspace';
 
 export type DbExplorerObjectKind = 'table' | 'view' | 'custom_from' | 'function' | 'procedure' | 'trigger' | 'sequence';
@@ -267,6 +268,9 @@ export interface DbExplorerTab {
 	// SQL Console state
 	sql: string;
 	lastExecutedSql?: string;
+	consoleLastRawSql?: string;
+	consoleAutoPaginated?: boolean;
+	consoleHasMore?: boolean;
 	consoleSavedQueryId?: string;
 	consoleResultTab: 'results' | 'sql' | 'messages';
 	consoleMessages: Array<{ level: 'info' | 'warn' | 'error'; text: string; time: string }>;
@@ -317,6 +321,14 @@ export interface PersistedDbExplorerTabsStorage {
 	byWorkspace: Record<string, PersistedDbExplorerTabsState>;
 }
 
+export interface DbExplorerCachedSqlCatalog {
+	connectionId: string;
+	database: string;
+	dialect: SqlDialectName;
+	cachedAt: string;
+	tables: Record<string, SqlTableMeta>;
+}
+
 export interface DbExplorerBootstrapPayload {
 	workspaces: DbExplorerWorkspace[];
 	connections: DbExplorerConnection[];
@@ -324,6 +336,7 @@ export interface DbExplorerBootstrapPayload {
 	savedQueries: DbExplorerSavedQuery[];
 	copyScripts?: DbExplorerCopyScript[];
 	cachedCatalog?: DbExplorerCachedCatalogEntry[];
+	sqlCatalogs?: DbExplorerCachedSqlCatalog[];
 	persistedTabs?: PersistedDbExplorerTabsStorage;
 	history: DbExplorerQueryHistoryEntry[];
 }

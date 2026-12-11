@@ -1,19 +1,27 @@
 <script lang="ts">
+	import { StateEffect, StateField } from '@codemirror/state';
+	import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
+	import {
+		buildSqlSchemaCatalog,
+		createSqlIntelligenceExtension,
+		engineToSqlDialect,
+		setSqlSchemaEffect,
+		sliceAllStatements
+	} from '$lib/codemirror/sql';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type { DbExplorerTab } from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
 	import {
 		Button,
 		CodeMirror,
-		EmptyState,
+		PopoverMenu,
 		Select,
-		Tabs,
 		Toolbar,
-		type SelectOption,
-		type TabItem
+		type SelectOption
 	} from '../ui';
 	import DbExplorerCopyControls from './DbExplorerCopyControls.svelte';
 	import DbExplorerDataGrid from './DbExplorerDataGrid.svelte';
+	import DbExplorerPaginationControls from './DbExplorerPaginationControls.svelte';
 	import DbExplorerTxControls from './DbExplorerTxControls.svelte';
 
 	interface Props {
@@ -37,7 +45,103 @@
 		}));
 	});
 
+	const setStmtHighlightEffect = StateEffect.define<{ from: number; to: number } | null>();
+
+	const stmtHighlightField = StateField.define<DecorationSet>({
+		create: () => Decoration.none,
+		update(decos, tr) {
+			let next = decos.map(tr.changes);
+			for (const effect of tr.effects) {
+				if (effect.is(setStmtHighlightEffect)) {
+					const range = effect.value;
+					if (!range || range.from >= range.to) {
+						next = Decoration.none;
+					} else {
+						const maxLen = tr.state.doc.length;
+						const from = Math.max(0, Math.min(range.from, maxLen));
+						const to = Math.max(from, Math.min(range.to, maxLen));
+						next =
+							from < to
+								? Decoration.set([
+										Decoration.mark({ class: 'cm-sql-run-preview' }).range(from, to)
+									])
+								: Decoration.none;
+					}
+				}
+			}
+			return next;
+		},
+		provide: (f) => EditorView.decorations.from(f)
+	});
+
+	const stmtHighlightTheme = EditorView.baseTheme({
+		'.cm-sql-run-preview': {
+			backgroundColor: 'var(--acc-soft)',
+			borderRadius: '3px'
+		}
+	});
+
+	interface StatementChooserOption {
+		id: string;
+		label: string;
+		preview: string;
+		sql: string;
+		isCurrent?: boolean;
+		isAll?: boolean;
+		range: { from: number; to: number } | null;
+	}
+
 	let activeConn = $derived(explorer.getConnection(tab.connectionId));
+	let editorView = $state<EditorView | null>(null);
+	let hasSelection = $state<boolean>(false);
+	let stmtChooser = $state<{
+		open: boolean;
+		top: number;
+		left: number;
+		activeIdx: number;
+		options: StatementChooserOption[];
+	} | null>(null);
+
+	const selectionTrackerExt = EditorView.updateListener.of((update) => {
+		if (update.selectionSet || update.docChanged) {
+			const sel = update.state.selection.main;
+			hasSelection =
+				sel.from !== sel.to && update.state.doc.sliceString(sel.from, sel.to).trim().length > 0;
+		}
+	});
+
+	let sqlDialect = $derived(engineToSqlDialect(activeConn?.engine));
+	let sqlExtensions = $derived([
+		createSqlIntelligenceExtension({ dialect: sqlDialect, databases: {} }),
+		stmtHighlightField,
+		stmtHighlightTheme,
+		selectionTrackerExt
+	]);
+	let sqlCatalog = $derived(
+		buildSqlSchemaCatalog({
+			explorer,
+			connectionId: tab.connectionId,
+			defaultDatabase: tab.database
+		})
+	);
+	let cachedSqlEntry = $derived(
+		explorer.getSqlCatalogEntry(tab.connectionId, tab.database)
+	);
+	let cachedSqlTableCount = $derived(
+		cachedSqlEntry ? Object.keys(cachedSqlEntry.tables).length : 0
+	);
+	let introspecting = $derived(
+		explorer.isIntrospectingCatalog(tab.connectionId, tab.database)
+	);
+
+	$effect(() => {
+		const view = editorView;
+		const catalog = sqlCatalog;
+		if (!view) return;
+
+		console.log(catalog);
+		view.dispatch({ effects: setSqlSchemaEffect.of(catalog) });
+	});
 	let dbOptions = $derived.by((): SelectOption[] => {
 		const list = (activeConn?.databases ?? []).map((d) => ({
 			value: d.name,
@@ -54,40 +158,157 @@
 		return list;
 	});
 
-	let resultTabs = $derived<TabItem[]>([
-		{
-			id: 'results',
-			label: 'Results',
-			count: tab.result?.rows.length
-		},
-		{
-			id: 'sql',
-			label: 'SQL Preview'
-		},
-		{
-			id: 'messages',
-			label: 'Messages',
-			count: tab.consoleMessages.length
-		}
-	]);
+	function formatStatementPreview(sql: string): string {
+		const singleLine = sql.replace(/\s+/g, ' ').trim();
+		return singleLine.length > 72 ? `${singleLine.slice(0, 72)}…` : singleLine;
+	}
 
-	let previewSqlText = $derived.by(() => {
-		const currentSql = tab.sql.trim();
-		const sections: string[] = [];
-		if (tab.lastExecutedSql) {
-			sections.push(`-- Last executed SQL\n${tab.lastExecutedSql}`);
+	function setEditorHighlight(range: { from: number; to: number } | null) {
+		if (!editorView) return;
+		editorView.dispatch({
+			effects: setStmtHighlightEffect.of(range)
+		});
+	}
+
+	function closeStatementChooser(refocusEditor = false) {
+		stmtChooser = null;
+		setEditorHighlight(null);
+		if (refocusEditor) {
+			requestAnimationFrame(() => editorView?.focus());
 		}
-		if (currentSql && `${currentSql.replace(/;+$/, '')};` !== tab.lastExecutedSql?.replace(/^--.*\n/, '')) {
-			const normalized = currentSql.endsWith(';') ? currentSql : `${currentSql};`;
-			const nextSql =
-				!tab.autoCommit && !tab.inTransaction
-					? `-- Next execution (will begin manual transaction)\nBEGIN;\n${normalized}`
-					: tab.inTransaction
-						? `-- Next execution (inside active transaction)\n${normalized}`
-						: `-- Next execution (auto-commit)\n${normalized}`;
-			sections.push(nextSql);
+	}
+
+	function runChooserOption(opt: StatementChooserOption) {
+		closeStatementChooser(false);
+		void explorer.executeConsoleSql(tab.id, opt.sql);
+	}
+
+	function requestRunSql(anchorEl?: HTMLElement | null) {
+		if (tab.loading || !tab.sql.trim()) return;
+
+		// 1. If text is selected, immediately execute ONLY the selected query block
+		if (editorView) {
+			const sel = editorView.state.selection.main;
+			if (sel.from !== sel.to) {
+				const selectedSql = editorView.state.doc.sliceString(sel.from, sel.to).trim();
+				if (selectedSql) {
+					closeStatementChooser(false);
+					void explorer.executeConsoleSql(tab.id, selectedSql);
+					return;
+				}
+			}
 		}
-		return sections.join('\n\n') || '-- Write SQL in the editor above to preview execution.';
+
+		// 2. Slice statements; if 0 or 1 statement, run immediately
+		const doc = editorView ? editorView.state.doc.toString() : tab.sql;
+		const statements = sliceAllStatements(doc);
+		if (statements.length <= 1) {
+			closeStatementChooser(false);
+			void explorer.executeConsoleSql(tab.id, statements[0]?.text ?? tab.sql);
+			return;
+		}
+
+		// 3. Multiple statements: find statement at cursor and open DataGrip-style chooser
+		const cursorPos = editorView ? editorView.state.selection.main.head : 0;
+		let currentIdx = statements.findIndex(
+			(s) => cursorPos >= s.rawFrom && cursorPos <= s.rawTo
+		);
+		if (currentIdx < 0) {
+			// Cursor in trailing whitespace after last semicolon -> pick nearest preceding statement
+			for (let i = statements.length - 1; i >= 0; i--) {
+				if (cursorPos >= statements[i].from) {
+					currentIdx = i;
+					break;
+				}
+			}
+			if (currentIdx < 0) currentIdx = 0;
+		}
+
+		const currentStmt = statements[currentIdx];
+		const options: StatementChooserOption[] = [
+			{
+				id: `stmt-${currentStmt.index}`,
+				label: `Statement ${currentStmt.index + 1}`,
+				preview: formatStatementPreview(currentStmt.text),
+				sql: currentStmt.text,
+				isCurrent: true,
+				range: { from: currentStmt.from, to: currentStmt.to }
+			},
+			...statements
+				.filter((_, idx) => idx !== currentIdx)
+				.map((s) => ({
+					id: `stmt-${s.index}`,
+					label: `Statement ${s.index + 1}`,
+					preview: formatStatementPreview(s.text),
+					sql: s.text,
+					range: { from: s.from, to: s.to }
+				})),
+			{
+				id: 'all',
+				label: `All ${statements.length} statements`,
+				preview: 'Run entire script sequentially',
+				sql: doc,
+				isAll: true,
+				range: { from: statements[0].from, to: statements[statements.length - 1].to }
+			}
+		];
+
+		// Position near cursor in editor, or fall back to Run button
+		const coords = editorView ? editorView.coordsAtPos(cursorPos) : null;
+		const fallbackRect = anchorEl?.getBoundingClientRect();
+		const rawTop = coords ? coords.bottom + 6 : fallbackRect ? fallbackRect.bottom + 6 : 120;
+		const rawLeft = coords ? coords.left : fallbackRect ? fallbackRect.left : 120;
+		const estHeight = Math.min(240, options.length * 30 + 16);
+
+		stmtChooser = {
+			open: true,
+			top: Math.max(12, Math.min(rawTop, window.innerHeight - estHeight - 12)),
+			left: Math.max(12, Math.min(rawLeft, window.innerWidth - 336)),
+			activeIdx: 0,
+			options
+		};
+		setEditorHighlight(options[0].range);
+	}
+
+	function handleChooserKeydown(e: KeyboardEvent) {
+		if (!stmtChooser?.open) return;
+		if (e.key === 'ArrowDown') {
+			e.preventDefault();
+			e.stopPropagation();
+			const next = (stmtChooser.activeIdx + 1) % stmtChooser.options.length;
+			stmtChooser.activeIdx = next;
+			setEditorHighlight(stmtChooser.options[next]?.range ?? null);
+		} else if (e.key === 'ArrowUp') {
+			e.preventDefault();
+			e.stopPropagation();
+			const next =
+				(stmtChooser.activeIdx - 1 + stmtChooser.options.length) % stmtChooser.options.length;
+			stmtChooser.activeIdx = next;
+			setEditorHighlight(stmtChooser.options[next]?.range ?? null);
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			e.stopPropagation();
+			const picked = stmtChooser.options[stmtChooser.activeIdx];
+			if (picked) runChooserOption(picked);
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			closeStatementChooser(true);
+		}
+	}
+
+	$effect(() => {
+		if (!stmtChooser?.open) {
+			if (stmtChooser) {
+				stmtChooser = null;
+				setEditorHighlight(null);
+			}
+			return;
+		}
+		window.addEventListener('keydown', handleChooserKeydown, true);
+		return () => {
+			window.removeEventListener('keydown', handleChooserKeydown, true);
+		};
 	});
 
 	function formatSqlBasic() {
@@ -108,13 +329,16 @@
 			<Button
 				variant="primary"
 				size="sm"
-				iconOnly
+				iconOnly={!hasSelection}
 				disabled={tab.loading || !tab.sql.trim()}
-				aria-label="Execute SQL (Cmd+Enter)"
-				tooltip="Execute SQL (⌘↵)"
-				onclick={() => explorer.executeConsoleSql(tab.id)}
+				aria-label={hasSelection ? 'Execute selected SQL (Cmd+Enter)' : 'Execute SQL (Cmd+Enter)'}
+				tooltip={hasSelection ? 'Execute selected SQL (⌘↵)' : 'Execute SQL (⌘↵)'}
+				onclick={(e) => requestRunSql(e.currentTarget as HTMLElement)}
 			>
 				<PhIcon name="play" size={14} class="translate-x-[1px]" />
+				{#if hasSelection}
+					<span>Run selection</span>
+				{/if}
 			</Button>
 
 			<Button
@@ -216,6 +440,30 @@
 				value={tab.database}
 				onChange={(val) => (tab.database = val)}
 			/>
+			<Button
+				size="sm"
+				variant="ghost"
+				disabled={!tab.connectionId || !tab.database || introspecting}
+				tooltip={cachedSqlEntry
+					? `Schema cached (${cachedSqlTableCount} tables · ${new Date(cachedSqlEntry.cachedAt).toLocaleString()}). Click to re-introspect for SQL autocomplete.`
+					: 'Introspect full database schema and cache for SQL autocomplete'}
+				onclick={() => void explorer.introspectDatabaseCatalog(tab.connectionId, tab.database, true)}
+			>
+				<PhIcon
+					name="arrows-clockwise"
+					size={13}
+					class={introspecting ? 'animate-spin text-acc' : cachedSqlEntry ? 'text-method-get' : 'text-ink-muted'}
+				/>
+				<span class="font-mono text-xs tabular-nums">
+					{#if introspecting}
+						Introspecting…
+					{:else if cachedSqlEntry}
+						{cachedSqlTableCount} tbls
+					{:else}
+						Introspect
+					{/if}
+				</span>
+			</Button>
 		</div>
 	</Toolbar>
 
@@ -223,100 +471,135 @@
 	<div class="flex h-48 min-h-32 flex-none flex-col overflow-hidden shadow-inset-line lg:h-56">
 		<CodeMirror
 			bind:value={tab.sql}
-			language="sql"
+			bind:view={editorView}
+			language="text"
+			extensions={sqlExtensions}
 			surface="transparent"
 			lineWrapping
 			placeholder="Write SQL query… Press Cmd/Ctrl + Enter to run"
 			ariaLabel="SQL console editor"
 			class="min-h-0 flex-1"
 			onModEnter={() => {
-				if (!tab.loading && tab.sql.trim()) {
-					void explorer.executeConsoleSql(tab.id);
-				}
+				requestRunSql();
 			}}
 		/>
 	</div>
 
-	<!-- Results / SQL Preview / Messages -->
-	<Tabs
-		size="sm"
-		class="px-3"
-		items={resultTabs}
-		value={tab.consoleResultTab}
-		onChange={(id) => (tab.consoleResultTab = id as typeof tab.consoleResultTab)}
-	>
-		{#snippet right()}
-			<div class="flex items-center gap-2 pb-1 font-mono text-xs tabular-nums text-ink-muted">
-				{#if tab.consoleResultTab === 'results' && tab.result && tab.result.rows.length > 0}
-					<DbExplorerCopyControls {explorer} {tab} class="!h-7 !px-0" />
-					<span aria-hidden="true">·</span>
-				{/if}
-				{#if tab.result}
-					<span>{tab.result.durationMs} ms</span>
-					<span aria-hidden="true">·</span>
-					<span>{tab.result.rows.length} of {tab.result.totalRows} rows</span>
-				{:else if tab.consoleAffectedRows !== null}
-					<span>{tab.consoleAffectedRows} affected</span>
-				{/if}
-				{#if tab.inTransaction}
-					<span aria-hidden="true">·</span>
-					<span class="text-method-put">TX active</span>
-				{/if}
+	<!-- Multi-Statement Execution Chooser -->
+	{#if stmtChooser && stmtChooser.open}
+		<PopoverMenu
+			bind:open={stmtChooser.open}
+			position={{ top: stmtChooser.top, left: stmtChooser.left }}
+			widthClass="w-80"
+			role="listbox"
+			ariaLabel="Choose SQL statement to run"
+		>
+			<div class="max-h-56 overflow-y-auto">
+				{#each stmtChooser.options as opt, idx (opt.id)}
+					{#if opt.isAll}
+						<div class="my-1 h-px bg-line"></div>
+					{/if}
+					<button
+						type="button"
+						role="option"
+						aria-selected={idx === stmtChooser.activeIdx}
+						class="flex w-full items-center justify-between gap-3 rounded-r1 px-2.5 py-1.5 text-left text-xs transition-colors duration-100 ease-ui {idx ===
+						stmtChooser.activeIdx
+							? 'bg-sel text-ink'
+							: 'text-ink hover:bg-hover'}"
+						onmouseenter={() => {
+							if (!stmtChooser) return;
+							stmtChooser.activeIdx = idx;
+							setEditorHighlight(opt.range);
+						}}
+						onclick={() => runChooserOption(opt)}
+					>
+						{#if opt.isAll}
+							<span class="font-medium text-ink">{opt.label}</span>
+						{:else}
+							<span class="min-w-0 flex-1 truncate font-mono text-ink">
+								{opt.preview}
+							</span>
+							{#if opt.isCurrent}
+								<span class="shrink-0 font-mono text-[11px] text-ink-muted">↵</span>
+							{/if}
+						{/if}
+					</button>
+				{/each}
 			</div>
-		{/snippet}
-	</Tabs>
+		</PopoverMenu>
+	{/if}
 
 	<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-		{#if tab.consoleResultTab === 'results'}
-			<DbExplorerDataGrid {explorer} {tab} readOnlyOverride={true} />
-		{:else if tab.consoleResultTab === 'sql'}
-			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-				<div class="flex flex-none items-center justify-between px-3 py-1.5 text-xs text-ink-muted shadow-inset-line">
-					<span>Executed & pending SQL preview</span>
-					<Button
-						variant="ghost"
-						size="xs"
-						iconOnly
-						aria-label="Copy SQL preview"
-						tooltip="Copy SQL preview"
-						onclick={async () => {
-							await navigator.clipboard?.writeText(previewSqlText);
-							explorer.showToast('Copied SQL preview', 'info');
-						}}
-					>
-						<PhIcon name="copy" size={13} />
-					</Button>
-				</div>
-				<CodeMirror
-					value={previewSqlText}
-					language="sql"
-					readonly
-					surface="transparent"
-					lineWrapping
-					class="min-h-0 flex-1"
+		<!-- Results Toolbar matching DbExplorerView -->
+		<div class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line">
+			<div class="flex flex-wrap items-center gap-1">
+				<DbExplorerPaginationControls
+					page={tab.page}
+					pageSize={tab.pageSize}
+					totalRows={tab.result?.totalRows ?? 0}
+					totalPages={tab.result?.totalPages ?? 1}
+					hasMore={tab.consoleAutoPaginated ? Boolean(tab.consoleHasMore) : undefined}
+					hasResult={Boolean(tab.result)}
+					loading={tab.loading}
+					disabled={Boolean(tab.result) && !tab.consoleAutoPaginated}
+					onPageChange={(nextPage) => {
+						tab.page = nextPage;
+						void explorer.reloadConsolePage(tab.id, false);
+					}}
+					onPageSizeChange={(nextSize) => {
+						tab.pageSize = nextSize;
+						void explorer.reloadConsolePage(tab.id, true);
+					}}
 				/>
+
+				<span class="mx-1 h-4 w-px bg-line"></span>
+
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					disabled={tab.loading || !(tab.consoleLastRawSql || tab.sql.trim())}
+					aria-label="Reload data"
+					tooltip="Reload current page"
+					onclick={() => void explorer.reloadConsolePage(tab.id, false)}
+				>
+					<PhIcon name="arrows-clockwise" size={14} />
+				</Button>
 			</div>
-		{:else}
-			<div class="min-h-0 flex-1 divide-y divide-line overflow-auto px-3 py-1 font-mono text-xs">
-				{#if tab.consoleMessages.length === 0}
-					<EmptyState compact description="No execution messages yet." />
-				{:else}
-					{#each tab.consoleMessages as msg, idx (idx)}
-						<div class="flex items-start gap-2.5 py-2">
-							<span class="shrink-0 tabular-nums text-ink-muted">{msg.time}</span>
-							<span
-								class="min-w-0 flex-1 break-words {msg.level === 'error'
-									? 'text-danger'
-									: msg.level === 'warn'
-										? 'text-method-put'
-										: 'text-ink'}"
-							>
-								{msg.text}
-							</span>
-						</div>
-					{/each}
+
+			<div class="flex items-center gap-1">
+				{#if tab.result && tab.result.rows.length > 0}
+					<DbExplorerCopyControls {explorer} {tab} class="!h-7 !px-0" />
 				{/if}
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					active={explorer.inspector.open && explorer.inspector.tabId === tab.id}
+					disabled={!tab.result || tab.result.rows.length === 0}
+					aria-label="Toggle record inspector drawer"
+					tooltip="Inspect selected cell / row"
+					onclick={() => {
+						if (explorer.inspector.open && explorer.inspector.tabId === tab.id) {
+							explorer.inspector.open = false;
+						} else if (tab.result && tab.result.rows.length > 0) {
+							const rk = tab.selectedCell?.rowKey || tab.result.rows[0].__rowKey;
+							const col = tab.selectedCell?.column || tab.result.columns[0]?.name;
+							explorer.openInspector({
+								tabId: tab.id,
+								rowKey: rk,
+								column: col,
+								mode: tab.selectedCell ? 'field' : 'record'
+							});
+						}
+					}}
+				>
+					<PhIcon name="sidebar-simple" size={14} class="rotate-180" />
+				</Button>
 			</div>
-		{/if}
+		</div>
+
+		<DbExplorerDataGrid {explorer} {tab} readOnlyOverride={true} />
 	</div>
 </div>

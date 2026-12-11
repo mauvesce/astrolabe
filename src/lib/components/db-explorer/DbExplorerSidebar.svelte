@@ -155,6 +155,7 @@
 			{@const connKey = `conn:${conn.id}`}
 			{@const connOpen = isExpanded(connKey)}
 			{@const dbs = visibleDatabases(conn)}
+			{@const isIntrospectingConn = explorer.isIntrospectingConnection(conn.id)}
 			<div>
 				<div
 					class="row-reveal flex items-center gap-1 rounded-r1 px-1.5 py-1 transition-colors hover:bg-hover"
@@ -180,6 +181,28 @@
 							{conn.engine === 'postgres' ? 'PG' : conn.engine === 'mysql' ? 'MY' : 'MS'}
 						</span>
 					</button>
+
+					<Button
+						variant="ghost"
+						size="xs"
+						iconOnly
+						disabled={isIntrospectingConn}
+						class="{isIntrospectingConn ? '' : 'row-action'} shrink-0"
+						aria-label={`Introspect visible databases on ${conn.name}`}
+						tooltip={isIntrospectingConn
+							? `Introspecting visible databases on ${conn.name}…`
+							: 'Introspect all visible databases for SQL autocomplete'}
+						onclick={(e) => {
+							e.stopPropagation();
+							void explorer.introspectVisibleDatabases(conn.id, true);
+						}}
+					>
+						<PhIcon
+							name="arrows-clockwise"
+							size={13}
+							class={isIntrospectingConn ? 'animate-spin text-acc' : ''}
+						/>
+					</Button>
 
 					<Button
 						variant="ghost"
@@ -240,6 +263,17 @@
 						>
 							<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
 							<span>Refresh databases</span>
+						</button>
+						<button
+							type="button"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+							onclick={() => {
+								closeMenu();
+								void explorer.introspectVisibleDatabases(conn.id, true);
+							}}
+						>
+							<PhIcon name="lightning" size={14} class="text-ink-muted" />
+							<span>Introspect visible DBs</span>
 						</button>
 						<button
 							type="button"
@@ -342,6 +376,17 @@
 											>
 												<PhIcon name="git-merge" size={14} class="text-ink-muted" />
 												<span>New custom from…</span>
+											</button>
+											<button
+												type="button"
+												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+												onclick={() => {
+													closeMenu();
+													void explorer.introspectDatabaseCatalog(conn.id, db.name, true);
+												}}
+											>
+												<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
+												<span>Introspect schema cache</span>
 											</button>
 											<button
 												type="button"

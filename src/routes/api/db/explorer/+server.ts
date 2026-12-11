@@ -5,6 +5,7 @@ import { updateDbExplorerWorkspaceTabs } from '$lib/server/workspace/state-store
 import {
 	bootstrapExplorer,
 	fetchExplorerTableDetail,
+	introspectExplorerSqlCatalog,
 	listExplorerDatabaseObjects,
 	listExplorerDatabases,
 	mutateExplorerRows,
@@ -98,6 +99,24 @@ export const POST: RequestHandler = async ({ request }) => {
 				Boolean(body.refresh)
 			);
 			return json({ ok: true, table });
+		}
+
+		if (action === 'introspect_catalog') {
+			const connectionId = String(body.connectionId || '').trim();
+			const database = String(body.database || '').trim();
+			if (!connectionId || !database) {
+				return json(
+					{ ok: false, error: 'connectionId and database are required.' },
+					{ status: 400 }
+				);
+			}
+			const catalog = await introspectExplorerSqlCatalog(
+				workspace,
+				connectionId,
+				database,
+				Boolean(body.refresh)
+			);
+			return json({ ok: true, catalog });
 		}
 
 		if (action === 'query_data') {

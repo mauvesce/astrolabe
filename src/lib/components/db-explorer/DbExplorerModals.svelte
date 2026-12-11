@@ -1,4 +1,11 @@
 <script lang="ts">
+	import type { EditorView } from 'codemirror';
+	import {
+		buildSqlSchemaCatalog,
+		createSqlIntelligenceExtension,
+		engineToSqlDialect,
+		setSqlSchemaEffect
+	} from '$lib/codemirror/sql';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import { generateDatabaseDdl } from '$lib/utils/db-explorer-engine';
 	import PhIcon from '../PhIcon.svelte';
@@ -86,6 +93,32 @@
 			: [...visibleConn.visibleDatabases, dbName];
 		void explorer.saveVisibleDatabases(visibleConn.id, next);
 	}
+
+	let cfEditorView = $state<EditorView | null>(null);
+	let cfSqlDialect = $derived(
+		engineToSqlDialect(
+			explorer.customFromModal
+				? explorer.getConnection(explorer.customFromModal.connectionId)?.engine
+				: undefined
+		)
+	);
+	let cfSqlExtensions = $derived(
+		createSqlIntelligenceExtension({ dialect: cfSqlDialect, databases: {} })
+	);
+	let cfSqlCatalog = $derived(
+		buildSqlSchemaCatalog({
+			explorer,
+			connectionId: explorer.customFromModal?.connectionId,
+			defaultDatabase: explorer.customFromModal?.database
+		})
+	);
+
+	$effect(() => {
+		const view = cfEditorView;
+		const catalog = cfSqlCatalog;
+		if (!view) return;
+		view.dispatch({ effects: setSqlSchemaEffect.of(catalog) });
+	});
 
 </script>
 
@@ -323,7 +356,9 @@
 				<div class="mb-1 text-xs font-medium text-ink-muted">SQL Definition (SELECT … FROM … JOIN …)</div>
 				<CodeMirror
 					bind:value={cf.sql}
-					language="sql"
+					bind:view={cfEditorView}
+					language="text"
+					extensions={cfSqlExtensions}
 					surface="field"
 					lineWrapping
 					class="h-44"

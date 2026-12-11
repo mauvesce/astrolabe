@@ -1,7 +1,9 @@
 import type { Connection as MysqlConnection } from 'mysql2/promise';
 import type pg from 'pg';
+import type { SqlColumnMeta, SqlForeignKeyMeta, SqlTableMeta } from '$lib/codemirror/sql/types';
 import type {
 	DbExplorerBootstrapPayload,
+	DbExplorerCachedSqlCatalog,
 	DbExplorerColumn,
 	DbExplorerConnection,
 	DbExplorerConstraint,
@@ -42,12 +44,15 @@ import {
 	getCachedExplorerDatabases,
 	getCachedExplorerObjects,
 	getCachedExplorerTableDetail,
+	getCachedSqlCatalog,
 	invalidateConnectionSchemaCache,
 	listCachedCatalogObjects,
+	listCachedSqlCatalogs,
 	setCachedDatabases,
 	setCachedExplorerDatabases,
 	setCachedExplorerObjects,
 	setCachedExplorerTableDetail,
+	setCachedSqlCatalog,
 	setCachedTables
 } from './schema-cache';
 
@@ -129,17 +134,22 @@ export async function bootstrapExplorer(
 ): Promise<DbExplorerBootstrapPayload> {
 	const dataDir = workspace.settings.dataDir;
 	const dbConns = workspace.connections.filter((c): c is DbConnection => c.type === 'db');
-	const [customFroms, savedQueries, copyScripts, prefs, cachedCatalog, persistedTabs] = await Promise.all([
-		listCustomFroms(dataDir),
-		listSavedQueries(dataDir),
-		listCopyScripts(dataDir),
-		loadExplorerPreferences(dataDir),
-		listCachedCatalogObjects(
-			dbConns.map((c) => c.id),
-			dataDir
-		),
-		readDbExplorerTabsState(dataDir)
-	]);
+	const [customFroms, savedQueries, copyScripts, prefs, cachedCatalog, sqlCatalogs, persistedTabs] =
+		await Promise.all([
+			listCustomFroms(dataDir),
+			listSavedQueries(dataDir),
+			listCopyScripts(dataDir),
+			loadExplorerPreferences(dataDir),
+			listCachedCatalogObjects(
+				dbConns.map((c) => c.id),
+				dataDir
+			),
+			listCachedSqlCatalogs(
+				dbConns.map((c) => c.id),
+				dataDir
+			),
+			readDbExplorerTabsState(dataDir)
+		]);
 
 	const connections: DbExplorerConnection[] = dbConns.map((c) => {
 		const defaultDb = c.database?.trim() || '';
@@ -167,6 +177,7 @@ export async function bootstrapExplorer(
 		savedQueries,
 		copyScripts,
 		cachedCatalog,
+		sqlCatalogs,
 		persistedTabs,
 		history: []
 	};
@@ -1145,6 +1156,218 @@ export async function fetchExplorerTableDetail(
 
 	await setCachedExplorerTableDetail(connectionId, targetDb, trimmedTable, detail, dataDir);
 	return detail;
+}
+
+// ---------- 4b. Bulk Single-Pass SQL Autocomplete Catalog Introspection ----------
+
+export async function introspectExplorerSqlCatalog(
+	workspace: WorkspaceData,
+	connectionId: string,
+	database: string,
+	refresh = false
+): Promise<DbExplorerCachedSqlCatalog> {
+	const dataDir = workspace.settings.dataDir;
+	const targetDb = database.trim();
+	if (!targetDb) {
+		throw new Error('Database name is required for schema introspection.');
+	}
+
+	if (!refresh) {
+		const cached = await getCachedSqlCatalog(connectionId, targetDb, dataDir);
+		if (cached) return cached;
+	}
+
+	const catalog = await withDbConnection(
+		workspace,
+		connectionId,
+		async (session): Promise<DbExplorerCachedSqlCatalog> => {
+			const engine = session.driver.engine;
+			const tables: Record<string, SqlTableMeta> = {};
+
+			if (engine === 'mysql') {
+				const [colRes, fkRes] = await Promise.all([
+					session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`SELECT table_name, column_name, column_type, data_type, is_nullable,
+						        column_default, column_key, extra
+						 FROM information_schema.columns
+						 WHERE table_schema = :targetDb
+						 ORDER BY table_name, ordinal_position`,
+						{ targetDb }
+					),
+					session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`SELECT table_name, column_name, referenced_table_schema,
+						        referenced_table_name, referenced_column_name
+						 FROM information_schema.key_column_usage
+						 WHERE table_schema = :targetDb
+						   AND referenced_table_name IS NOT NULL`,
+						{ targetDb }
+					)
+				]);
+
+				const fkMap = new Map<string, SqlForeignKeyMeta>();
+				for (const r of fkRes.rows) {
+					const tbl = String(r.table_name ?? r.TABLE_NAME ?? '');
+					const col = String(r.column_name ?? r.COLUMN_NAME ?? '');
+					const refTbl = String(r.referenced_table_name ?? r.REFERENCED_TABLE_NAME ?? '');
+					const refCol = String(r.referenced_column_name ?? r.REFERENCED_COLUMN_NAME ?? '');
+					const refDb = String(r.referenced_table_schema ?? r.REFERENCED_TABLE_SCHEMA ?? '');
+					if (tbl && col && refTbl && refCol) {
+						fkMap.set(`${tbl}::${col}`, {
+							...(refDb && refDb !== targetDb ? { database: refDb } : {}),
+							table: refTbl,
+							column: refCol
+						});
+					}
+				}
+
+				for (const r of colRes.rows) {
+					const tbl = String(r.table_name ?? r.TABLE_NAME ?? '');
+					const name = String(r.column_name ?? r.COLUMN_NAME ?? '');
+					if (!tbl || !name) continue;
+					if (!tables[tbl]) tables[tbl] = { columns: [] };
+					const colType = String(
+						r.column_type ?? r.COLUMN_TYPE ?? r.data_type ?? r.DATA_TYPE ?? ''
+					);
+					const isNullable = String(r.is_nullable ?? r.IS_NULLABLE ?? 'YES').toUpperCase() === 'YES';
+					const rawDef = r.column_default ?? r.COLUMN_DEFAULT;
+					const colKey = String(r.column_key ?? r.COLUMN_KEY ?? '').toUpperCase();
+					const extra = String(r.extra ?? r.EXTRA ?? '').toLowerCase();
+					const fk = fkMap.get(`${tbl}::${name}`);
+					const colMeta: SqlColumnMeta = {
+						name,
+						type: colType,
+						nullable: isNullable,
+						hasDefault:
+							extra.includes('auto_increment') ||
+							(rawDef !== null && rawDef !== undefined && String(rawDef).trim() !== ''),
+						isPrimaryKey: colKey === 'PRI',
+						...(fk ? { foreignKey: fk } : {})
+					};
+					tables[tbl].columns.push(colMeta);
+				}
+
+				return {
+					connectionId,
+					database: targetDb,
+					dialect: 'mysql',
+					cachedAt: new Date().toISOString(),
+					tables
+				};
+			}
+
+			// PostgreSQL
+			const [colRes, conRes] = await Promise.all([
+				session.driver.query<{
+					table_schema: string;
+					table_name: string;
+					column_name: string;
+					udt_name: string;
+					data_type: string;
+					is_nullable: string;
+					column_default: string | null;
+					is_identity: string;
+				}>(
+					session.handle,
+					`SELECT table_schema, table_name, column_name, udt_name, data_type,
+					        is_nullable, column_default, is_identity
+					 FROM information_schema.columns
+					 WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+					 ORDER BY table_schema, table_name, ordinal_position`
+				),
+				session.driver.query<{
+					contype: string;
+					src_schema: string;
+					src_table: string;
+					cols: string[];
+					ref_schema: string | null;
+					ref_table: string | null;
+					ref_cols: string[] | null;
+				}>(
+					session.handle,
+					`SELECT c.contype,
+					        n.nspname AS src_schema,
+					        t.relname AS src_table,
+					        ARRAY(
+					          SELECT a.attname
+					          FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+					          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+					          ORDER BY k.ord
+					        ) AS cols,
+					        rn.nspname AS ref_schema,
+					        rt.relname AS ref_table,
+					        CASE WHEN c.contype = 'f' THEN ARRAY(
+					          SELECT ra.attname
+					          FROM unnest(c.confkey) WITH ORDINALITY AS fk(attnum, ord)
+					          JOIN pg_attribute ra ON ra.attrelid = c.confrelid AND ra.attnum = fk.attnum
+					          ORDER BY fk.ord
+					        ) ELSE NULL END AS ref_cols
+					 FROM pg_constraint c
+					 JOIN pg_class t ON t.oid = c.conrelid
+					 JOIN pg_namespace n ON n.oid = t.relnamespace
+					 LEFT JOIN pg_class rt ON rt.oid = c.confrelid
+					 LEFT JOIN pg_namespace rn ON rn.oid = rt.relnamespace
+					 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+					   AND c.contype IN ('p', 'f')`
+				)
+			]);
+
+			const qualifyPg = (schema: string, table: string) =>
+				schema && schema !== 'public' ? `${schema}.${table}` : table;
+
+			const pkSet = new Set<string>();
+			const fkMap = new Map<string, SqlForeignKeyMeta>();
+			for (const r of conRes.rows) {
+				const srcTbl = qualifyPg(r.src_schema, r.src_table);
+				const cols = Array.isArray(r.cols) ? r.cols.map(String) : [];
+				if (r.contype === 'p') {
+					for (const col of cols) pkSet.add(`${srcTbl}::${col}`);
+				} else if (r.contype === 'f' && r.ref_table) {
+					const refTbl = qualifyPg(r.ref_schema || 'public', r.ref_table);
+					const refCols = Array.isArray(r.ref_cols) ? r.ref_cols.map(String) : [];
+					cols.forEach((col, idx) => {
+						const refCol = refCols[idx] || refCols[0] || '';
+						if (refCol) {
+							fkMap.set(`${srcTbl}::${col}`, {
+								table: refTbl,
+								column: refCol
+							});
+						}
+					});
+				}
+			}
+
+			for (const r of colRes.rows) {
+				const tbl = qualifyPg(r.table_schema, r.table_name);
+				if (!tables[tbl]) tables[tbl] = { columns: [] };
+				const fk = fkMap.get(`${tbl}::${r.column_name}`);
+				const colMeta: SqlColumnMeta = {
+					name: r.column_name,
+					type: r.udt_name || r.data_type || '',
+					nullable: r.is_nullable === 'YES',
+					hasDefault:
+						r.is_identity === 'YES' ||
+						Boolean(r.column_default !== null && r.column_default.trim() !== ''),
+					isPrimaryKey: pkSet.has(`${tbl}::${r.column_name}`),
+					...(fk ? { foreignKey: fk } : {})
+				};
+				tables[tbl].columns.push(colMeta);
+			}
+
+			return {
+				connectionId,
+				database: targetDb,
+				dialect: 'postgres',
+				cachedAt: new Date().toISOString(),
+				tables
+			};
+		},
+		targetDb
+	);
+
+	await setCachedSqlCatalog(catalog, dataDir);
+	return catalog;
 }
 
 // ---------- 5. Safe Paginated Data Query (Table, View, Custom From) ----------
