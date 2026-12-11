@@ -336,6 +336,13 @@ export type ExportFormat = 'xlsx' | 'csv' | 'json' | 'zip';
 export type ExportZipDuplicateMode = 'suffix' | 'overwrite' | 'skip';
 export type ExportZipMatchOperator = 'starts_with' | 'ends_with' | 'contains' | 'equals';
 export type ExportZipNullMode = 'skip' | 'empty';
+export type ExportZipDecompression =
+	| 'none'
+	| 'gzinflate'
+	| 'gzdecode'
+	| 'gzuncompress'
+	| 'brotli'
+	| 'auto';
 
 export interface ExportZipDuplicateRule {
 	id: string;
@@ -348,6 +355,7 @@ export interface ExportZipConfig {
 	filenamePattern: string;
 	contentColumn: string;
 	autoDetectJsonXml?: boolean;
+	decompression?: ExportZipDecompression;
 	duplicateMode?: ExportZipDuplicateMode;
 	duplicateRules?: ExportZipDuplicateRule[];
 	nullMode?: ExportZipNullMode;

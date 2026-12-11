@@ -5,6 +5,7 @@
 		ExportFormat,
 		ExportQueryDefinition,
 		ExportZipConfig,
+		ExportZipDecompression,
 		ExportZipDuplicateMode,
 		ExportZipDuplicateRule,
 		ExportZipMatchOperator,
@@ -90,6 +91,15 @@
 		{ value: 0, label: 'Unlimited' }
 	];
 
+	const decompressionOptions: SelectOption[] = [
+		{ value: 'none', label: 'None (no decompression)' },
+		{ value: 'gzinflate', label: 'gzinflate (raw deflate)' },
+		{ value: 'gzdecode', label: 'gzdecode (gzip)' },
+		{ value: 'gzuncompress', label: 'gzuncompress (zlib)' },
+		{ value: 'brotli', label: 'Brotli' },
+		{ value: 'auto', label: 'Auto-detect (gzip / zlib / deflate / brotli)' }
+	];
+
 	const duplicateModeOptions: SelectOption[] = [
 		{ value: 'suffix', label: 'Keep both (_2, _3)' },
 		{ value: 'overwrite', label: 'Overwrite earlier file' },
@@ -120,6 +130,7 @@
 				filenamePattern: '',
 				contentColumn: '',
 				autoDetectJsonXml: false,
+				decompression: 'none',
 				duplicateMode: 'suffix',
 				duplicateRules: [],
 				nullMode: 'skip'
@@ -133,6 +144,7 @@
 			filenamePattern: '',
 			contentColumn: '',
 			autoDetectJsonXml: false,
+			decompression: 'none',
 			duplicateMode: 'suffix',
 			duplicateRules: [],
 			nullMode: 'skip'
@@ -433,7 +445,7 @@
 
 				<div class="flex items-center justify-between gap-4 py-2.5">
 					<dt class="shrink-0 text-ink-muted">Destination</dt>
-					<dd class="min-w-0 truncate text-right font-mono font-medium text-ink">
+					<dd class="min-w-0 truncate text-right font-medium text-ink">
 						{resolvedFilename}
 					</dd>
 				</div>
@@ -518,7 +530,6 @@
 								<Field label="File name">
 									<div class="flex items-center gap-1.5">
 										<Input
-											mono
 											class="min-w-0 flex-1 text-xs"
 											placeholder="export_output"
 											value={query.defaultFilename}
@@ -527,7 +538,7 @@
 												persist();
 											}}
 										/>
-										<span class="shrink-0 font-mono text-xs text-ink-muted">
+										<span class="shrink-0 text-xs text-ink-muted">
 											.{activeFormat}
 										</span>
 									</div>
@@ -538,7 +549,6 @@
 										type="number"
 										min="0"
 										step="500"
-										mono
 										class="text-xs tabular-nums"
 										value={query.limit}
 										oninput={(e: Event) => {
@@ -587,10 +597,9 @@
 
 									<Field
 										label="Split sheets by column"
-										hint="Optional column used to group rows into tabs"
+										hint="Group rows into tabs"
 									>
 										<Input
-											mono
 											class="text-xs"
 											placeholder="sheet"
 											value={query.sheetField ?? 'sheet'}
@@ -615,7 +624,6 @@
 										min="1"
 										max="600"
 										step="5"
-										mono
 										class="text-xs tabular-nums"
 										value={timeoutSeconds}
 										oninput={(e: Event) => {
@@ -659,7 +667,6 @@
 
 						<div class="flex items-center gap-1.5">
 							<Input
-								mono
 								class="flex-1 text-xs"
 								placeholder="column_name"
 								aria-label="New column name"
@@ -687,7 +694,6 @@
 									<div class="flex items-center gap-2 rounded-r2 bg-field px-3 py-2">
 										<Input
 											size="sm"
-											mono
 											class="min-w-0 flex-1"
 											aria-label="Column name"
 											value={cw.column}
@@ -703,7 +709,6 @@
 												type="number"
 												min="6"
 												max="120"
-												mono
 												class="w-20 tabular-nums"
 												value={cw.width}
 												oninput={(e: Event) => {
@@ -754,7 +759,6 @@
 							<Field label="Content column" hint="Column written as each file's body">
 								<Input
 									bind:el={zipContentInputEl}
-									mono
 									class="text-xs"
 									placeholder="e.g. payload, body, xml_content"
 									value={zipCfg.contentColumn}
@@ -825,6 +829,22 @@
 
 						<section class="space-y-3 border-t border-line pt-4">
 							<h3 class="text-xs font-semibold text-ink">Formatting & collisions</h3>
+
+							<Field
+								label="Compression"
+								hint="Decompress content column values before packing (supports binary, hex, and base64)"
+							>
+								<Select
+									class="text-xs"
+									aria-label="Content column decompression"
+									options={decompressionOptions}
+									value={zipCfg.decompression ?? 'none'}
+									onChange={(val) =>
+										updateZipConfig({
+											decompression: val as ExportZipDecompression
+										})}
+								/>
+							</Field>
 
 							<button
 								type="button"

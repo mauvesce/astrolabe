@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import type {
@@ -12,6 +13,7 @@ import type {
 	ExportRunSheetSummary,
 	ExportSheetPreview,
 	ExportStreamEvent,
+	ExportZipDecompression,
 	WorkspaceData
 } from '$lib/types/workspace';
 import {
@@ -779,6 +781,94 @@ export async function runLiveExportPreview(
 	}
 }
 
+function tryDecompressBuffer(buf: Buffer, mode: ExportZipDecompression): Buffer | null {
+	if (buf.length === 0) return buf;
+	try {
+		if (mode === 'gzdecode') return zlib.gunzipSync(buf);
+		if (mode === 'gzuncompress') return zlib.inflateSync(buf);
+		if (mode === 'gzinflate') return zlib.inflateRawSync(buf);
+		if (mode === 'brotli') return zlib.brotliDecompressSync(buf);
+		if (mode === 'auto') {
+			// Check GZIP magic bytes (1f 8b)
+			if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+				try {
+					return zlib.gunzipSync(buf);
+				} catch {
+					// fall through
+				}
+			}
+			// Check ZLIB header (78 01 / 78 5e / 78 9c / 78 da)
+			if (
+				buf.length >= 2 &&
+				buf[0] === 0x78 &&
+				(buf[1] === 0x01 || buf[1] === 0x5e || buf[1] === 0x9c || buf[1] === 0xda)
+			) {
+				try {
+					return zlib.inflateSync(buf);
+				} catch {
+					// fall through
+				}
+			}
+			// Fallback: raw deflate, then brotli
+			try {
+				return zlib.inflateRawSync(buf);
+			} catch {
+				// fall through
+			}
+			try {
+				return zlib.brotliDecompressSync(buf);
+			} catch {
+				return null;
+			}
+		}
+	} catch {
+		return null;
+	}
+	return null;
+}
+
+function isLikelyUtf8Text(buf: Buffer): boolean {
+	// Reject buffers containing NUL bytes (binary payloads)
+	const sampleLen = Math.min(buf.length, 4096);
+	for (let i = 0; i < sampleLen; i++) {
+		if (buf[i] === 0) return false;
+	}
+	return true;
+}
+
+function decompressZipCellValue(rawCell: unknown, mode: ExportZipDecompression): unknown {
+	if (mode === 'none' || rawCell === null || rawCell === undefined) return rawCell;
+
+	const candidates: Buffer[] = [];
+	if (Buffer.isBuffer(rawCell)) {
+		candidates.push(rawCell);
+	} else if (rawCell instanceof Uint8Array) {
+		candidates.push(Buffer.from(rawCell));
+	} else if (typeof rawCell === 'string') {
+		const trimmed = rawCell.trim();
+		if (!trimmed) return rawCell;
+		if (trimmed.startsWith('\\x') && trimmed.length > 2 && /^[0-9a-fA-F]+$/.test(trimmed.slice(2))) {
+			candidates.push(Buffer.from(trimmed.slice(2), 'hex'));
+		} else {
+			if (/^[A-Za-z0-9+/=\r\n]+$/.test(trimmed) && trimmed.length >= 4) {
+				candidates.push(Buffer.from(trimmed, 'base64'));
+			}
+			candidates.push(Buffer.from(rawCell, 'latin1'));
+		}
+	} else {
+		return rawCell;
+	}
+
+	for (const candidate of candidates) {
+		const out = tryDecompressBuffer(candidate, mode);
+		if (out !== null) {
+			return isLikelyUtf8Text(out) ? out.toString('utf-8') : out;
+		}
+	}
+
+	return rawCell;
+}
+
 export async function runLiveExport(
 	workspace: WorkspaceData,
 	input: {
@@ -1023,6 +1113,7 @@ export async function runLiveExport(
 		const zip = new JSZip();
 		const usedPaths = new Set<string>();
 		const autoDetectJsonXml = Boolean(zipCfg.autoDetectJsonXml);
+		const decompression: ExportZipDecompression = zipCfg.decompression ?? 'none';
 		const defaultDuplicateMode = zipCfg.duplicateMode ?? 'suffix';
 		const duplicateRules = zipCfg.duplicateRules ?? [];
 		const nullMode = zipCfg.nullMode ?? 'skip';
@@ -1031,7 +1122,12 @@ export async function runLiveExport(
 		for (let idx = 0; idx < zipRawRows.length; idx++) {
 			const row = zipRawRows[idx];
 			const rawCell = Object.prototype.hasOwnProperty.call(row, colKey) ? row[colKey] : undefined;
-			const { content, detectedKind, isEmpty } = serializeZipCellContent(rawCell, autoDetectJsonXml);
+			const processedCell =
+				decompression !== 'none' ? decompressZipCellValue(rawCell, decompression) : rawCell;
+			const { content, detectedKind, isEmpty } = serializeZipCellContent(
+				processedCell,
+				autoDetectJsonXml
+			);
 			if (isEmpty && nullMode === 'skip') {
 				skipped += 1;
 				continue;
