@@ -339,7 +339,6 @@
 						{#each ep.params as param, idx (idx)}
 							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 								<Input
-									mono
 									aria-label="Name"
 									placeholder="name"
 									autocomplete="off"
@@ -351,7 +350,6 @@
 									}}
 								/>
 								<Input
-									mono
 									aria-label="Value"
 									placeholder="value"
 									autocomplete="off"
@@ -383,12 +381,11 @@
 					<div>
 						<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
 							<span>Request headers</span>
-							<em class="font-mono text-xs not-italic opacity-90">overrides API headers</em>
+							<em class="text-xs not-italic opacity-90">overrides API headers</em>
 						</div>
 						{#each ep.headers ?? [] as header, idx (idx)}
 							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 								<Input
-									mono
 									aria-label="Request header name"
 									placeholder="Header-Name"
 									autocomplete="off"
@@ -400,7 +397,6 @@
 									}}
 								/>
 								<Input
-									mono
 									aria-label="Request header value"
 									placeholder="value or {'{cred}'}"
 									autocomplete="off"
@@ -431,12 +427,11 @@
 						<div class="mt-5 pt-4 shadow-inset-top">
 							<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
 								<span>API headers (all endpoints)</span>
-								<em class="font-mono text-xs not-italic opacity-90">applied across {api.name}</em>
+								<em class="text-xs not-italic opacity-90">applied across {api.name}</em>
 							</div>
 							{#each api.headers ?? [] as apiHeader, idx (idx)}
 								<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 									<Input
-										mono
 										aria-label="API header name"
 										placeholder="Header-Name"
 										autocomplete="off"
@@ -448,7 +443,6 @@
 										}}
 									/>
 									<Input
-										mono
 										aria-label="API header value"
 										placeholder="value or {'{cred}'}"
 										autocomplete="off"

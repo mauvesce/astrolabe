@@ -90,7 +90,7 @@
 			{/if}
 		</div>
 		<span
-			class="shrink-0 font-mono text-[11px] tabular-nums {status === 'error'
+			class="shrink-0 text-[11px] tabular-nums {status === 'error'
 				? 'text-danger'
 				: status === 'done'
 					? 'text-method-get'

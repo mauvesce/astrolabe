@@ -1058,7 +1058,7 @@
 			aria-label={`${tab.objectName} data grid`}
 			onkeydown={handleGridKeydown}
 		>
-			<table class="w-max min-w-full border-collapse text-left font-mono text-xs tabular-nums">
+			<table class="w-max min-w-full border-collapse text-left text-xs tabular-nums">
 				<thead class="sticky top-0 z-20 bg-sheet-hover shadow-inset-line">
 					<tr class="h-8">
 						<!-- Sticky row gutter header -->
@@ -1481,7 +1481,7 @@
 						{#if activeEditCol.nullable}
 							<button
 								type="button"
-								class="inline-flex h-6 items-center gap-1 rounded-r1 bg-field px-2 font-mono text-[11px] font-medium text-ink-muted shadow-inset-fline transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97]"
+								class="inline-flex h-6 items-center gap-1 rounded-r1 bg-field px-2 text-[11px] font-medium text-ink-muted shadow-inset-fline transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97]"
 								data-tip="Set cell value to NULL"
 								onmousedown={(e) => e.preventDefault()}
 								onclick={() => commitInlineEdit({ isNull: true, isDefault: false })}

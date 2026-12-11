@@ -439,6 +439,7 @@
 								type="button"
 								class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent py-1.5 pr-1 text-left"
 								data-tip={`${entry.name}${entry.type === 'directory' ? '/' : ''}`}
+								data-position="right"
 								onclick={(e: MouseEvent) => {
 									if (e.metaKey || e.ctrlKey) {
 										store.toggleSyncQueueItem(entry.path, entry.type);
@@ -456,14 +457,11 @@
 									size={16}
 									class="shrink-0 {entry.type === 'directory' ? 'text-acc' : 'text-ink-muted'}"
 								/>
-								<span class="min-w-0 flex-1 truncate font-mono text-xs text-ink">
+								<span class="min-w-0 flex-1 truncate text-xs text-ink">
 									{entry.name}{entry.type === 'directory' ? '/' : ''}
 								</span>
 
 								{#if entry.type === 'file'}
-									<span class="w-14 shrink-0 text-right font-mono text-xs text-ink-muted tabular-nums">
-										{formatBytes(entry.size)}
-									</span>
 								{:else}
 									<PhIcon name="caret-right" size={13} class="shrink-0 text-ink-muted" />
 								{/if}

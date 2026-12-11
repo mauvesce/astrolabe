@@ -126,7 +126,7 @@
 					{#snippet leading()}
 						<PhIcon name="file-code" size={15} class="flex-none text-ink-muted" />
 					{/snippet}
-					<span class="block truncate font-mono text-xs">{item.filename}</span>
+					<span class="block truncate text-xs">{item.filename}</span>
 				</SidebarItem>
 			{/each}
 		{/if}
@@ -155,7 +155,7 @@
 					{#snippet leading()}
 						<PhIcon name="code" size={15} class="flex-none text-ink-muted" />
 					{/snippet}
-					<span class="block truncate font-mono text-xs">{item.filename}</span>
+					<span class="block truncate text-xs">{item.filename}</span>
 				</SidebarItem>
 			{/each}
 		{/if}
@@ -167,9 +167,6 @@
 			<!-- Editor Sheet -->
 			<Sheet>
 				<Toolbar borderBottom class="!justify-start !p-2 !pl-4">
-					<span class="font-mono text-xs text-ink-muted">
-						{script.kind === 'shared' ? 'shared' : 'commands'}/
-					</span>
 					<Input
 						variant="title"
 						mono
@@ -303,7 +300,7 @@
 								{/if}
 							</div>
 							{#if store.commandResult}
-							<span class="font-mono tabular-nums">{store.commandResult.durationMs} ms</span>
+							<span class="tabular-nums">{store.commandResult.durationMs} ms</span>
 							{/if}
 						</div>
 

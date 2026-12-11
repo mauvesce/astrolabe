@@ -684,7 +684,7 @@
 			</div>
 
 			<!-- ROW 3: WHERE, ORDER BY, Copy Options (flush transparent 3-column bar separated by hairline dividers) -->
-			<div class="grid flex-none grid-cols-1 divide-y divide-line shadow-inset-line md:grid-cols-[1fr_1fr_auto] md:divide-x md:divide-y-0">
+			<div class="grid flex-none grid-cols-1 divide-y divide-line shadow-inset-line md:grid-cols-[2fr_1fr_auto] md:divide-x md:divide-y-0">
 				<SqlClauseInput
 					variant="flush"
 					prefix="WHERE"

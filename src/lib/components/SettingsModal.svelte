@@ -513,7 +513,6 @@
 								</Field>
 								<Field label="Port" class="mb-3">
 									<Input
-										mono
 										value={selectedConn.port}
 										oninput={(e: Event) => {
 											selectedConn.port = (e.currentTarget as HTMLInputElement).value;

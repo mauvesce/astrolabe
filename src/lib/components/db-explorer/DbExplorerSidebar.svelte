@@ -285,14 +285,15 @@
 											type="button"
 											class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
 											onclick={() => explorer.toggleDatabaseNode(conn.id, db.name)}
+											data-tip={db.name}
+											data-position="right"
 										>
 											<PhIcon
 												name="caret-right"
 												size={10}
 												class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {dbOpen ? 'rotate-90' : ''}"
 											/>
-											<PhIcon name="cylinder" size={13} class="shrink-0 text-ink-muted" />
-											<span class="min-w-0 flex-1 truncate font-mono text-ink">{db.name}</span>
+											<span class="min-w-0 flex-1 truncate text-ink">{db.name}</span>
 										</button>
 										<Button
 											variant="ghost"
@@ -434,6 +435,8 @@
 																		type="button"
 																		class="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left"
 																		onclick={() => explorer.openTableTab(conn.id, db.name, tbl.name)}
+																		data-tip={tbl.name}
+																		data-position="right"
 																	>
 																		<PhIcon
 																			name="table"
@@ -441,7 +444,7 @@
 																			size={13}
 																			class="shrink-0 {isActiveTab ? 'text-acc' : 'text-ink-muted'}"
 																		/>
-																		<span class="min-w-0 flex-1 truncate font-mono text-ink">
+																		<span class="min-w-0 flex-1 truncate text-ink">
 																			{tbl.name}
 																		</span>
 																	</button>
