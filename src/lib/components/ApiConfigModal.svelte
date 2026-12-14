@@ -32,7 +32,7 @@
 		{open}
 		{onClose}
 		title={api.name}
-		subtitle={`${api.protocol.toUpperCase()} · Base URL & default headers`}
+		subtitle={api.protocol.toUpperCase()}
 		size="sm"
 	>
 		<div class="min-h-0 flex-1 overflow-auto p-5">
@@ -55,11 +55,7 @@
 				<em class="font-mono text-xs not-italic opacity-90">supports {'{cred_key}'}</em>
 			</div>
 
-			{#if (api.headers?.length ?? 0) === 0}
-				<div class="mb-2 rounded-r1 bg-field px-3 py-2 text-xs text-ink-muted">
-					No default headers configured for this API.
-				</div>
-			{:else}
+			{#if (api.headers?.length ?? 0) > 0}
 				<div class="mb-2 space-y-1.5">
 					{#each api.headers ?? [] as apiHeader, hIdx (hIdx)}
 						<div class="row-reveal grid grid-cols-row-c3 items-center gap-2">

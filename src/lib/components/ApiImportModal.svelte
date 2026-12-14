@@ -180,12 +180,7 @@
 		{/if}
 
 		{#if sourceMode === 'url' || apiKind === 'wsdl'}
-			<Field
-				label={sourceMode === 'url'
-					? 'Fetch through SSH tunnel'
-					: 'Fetch remote references through SSH tunnel'}
-				class="mb-3"
-			>
+			<Field label="SSH tunnel" class="mb-3">
 				{#snippet hintSlot()}
 					<button
 						type="button"
@@ -228,11 +223,7 @@
 					<span class="inline-grid transition-transform duration-150 ease-ui {showAuth ? 'rotate-90' : ''}">
 						<PhIcon name="caret-right" size={13} />
 					</span>
-					<span>
-						{sourceMode === 'url'
-							? 'Basic auth for fetching spec (optional)'
-							: 'Basic auth for remote WSDL/XSD references (optional)'}
-					</span>
+					<span>Basic auth</span>
 				</button>
 
 				{#if showAuth}

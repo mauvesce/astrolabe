@@ -229,7 +229,6 @@
 	<Modal
 		open={true}
 		title={`Visible databases · ${visibleConn.name}`}
-		subtitle="Choose which databases appear in the explorer tree"
 		size="xs"
 		onClose={() => {
 			visFilter = '';
@@ -237,12 +236,14 @@
 		}}
 	>
 		<div class="space-y-2.5 p-4">
-			<SearchInput
-				bind:value={visFilter}
-				size="sm"
-				placeholder="Filter databases…"
-				ariaLabel="Filter databases"
-			/>
+			{#if visibleConn.databases.length > 5}
+				<SearchInput
+					bind:value={visFilter}
+					size="sm"
+					placeholder="Filter databases…"
+					ariaLabel="Filter databases"
+				/>
+			{/if}
 			<div class="max-h-64 divide-y divide-line overflow-y-auto rounded-r1 bg-field px-2">
 				{#if visibleConn.loadingDatabases}
 					<div class="py-4 text-center text-xs text-ink-muted">Loading databases…</div>
@@ -309,7 +310,6 @@
 	<Modal
 		open={true}
 		title={cf.mode === 'create' ? 'New Custom From' : `Edit Custom From · ${cf.name}`}
-		subtitle="Saved locally on the filesystem — query joins as a virtual table without modifying the database"
 		size="md"
 		onClose={() => (explorer.customFromModal = null)}
 	>
@@ -353,7 +353,7 @@
 			</Field>
 
 			<div>
-				<div class="mb-1 text-xs font-medium text-ink-muted">SQL Definition (SELECT … FROM … JOIN …)</div>
+				<div class="mb-1 text-xs font-medium text-ink-muted">SQL</div>
 				<CodeMirror
 					bind:value={cf.sql}
 					bind:view={cfEditorView}

@@ -38,13 +38,11 @@
 <Modal {open} onClose={onCancel} {title} size="xs">
 	<div class="space-y-3 p-5">
 		<div class="flex items-start gap-2.5">
-			<div
-				class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-r1 {danger
-					? 'bg-field text-danger'
-					: 'bg-field text-acc'}"
-			>
-				<PhIcon name={danger ? 'warning-circle' : 'question'} size={16} />
-			</div>
+			{#if danger}
+				<div class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-r1 bg-field text-danger">
+					<PhIcon name="warning-circle" size={16} />
+				</div>
+			{/if}
 			<div class="min-w-0 flex-1 space-y-1">
 				<p class="text-pretty text-sm text-ink">{message}</p>
 				{#if detail}

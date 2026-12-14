@@ -685,9 +685,9 @@
 						</div>
 
 						{#if query.columnWidths.length === 0}
-							<StatusNotice class="rounded-r2 py-4">
-								No custom widths set. Columns will auto-fit to header and cell content.
-							</StatusNotice>
+							<p class="py-2 text-xs text-ink-muted">
+								Columns auto-fit to content by default.
+							</p>
 						{:else}
 							<div class="space-y-1.5">
 								{#each query.columnWidths as cw, ci (ci)}
@@ -830,10 +830,7 @@
 						<section class="space-y-3 border-t border-line pt-4">
 							<h3 class="text-xs font-semibold text-ink">Formatting & collisions</h3>
 
-							<Field
-								label="Compression"
-								hint="Decompress content column values before packing (supports binary, hex, and base64)"
-							>
+							<Field label="Compression" hint="Decompress before packing">
 								<Select
 									class="text-xs"
 									aria-label="Content column decompression"
@@ -902,23 +899,14 @@
 
 							<div class="space-y-2 rounded-r2 bg-field p-2.5">
 								<div class="flex items-center justify-between gap-2">
-									<div>
-										<div class="text-xs font-semibold text-ink">Path collision rules</div>
-										<div class="text-xs text-ink-muted">
-											Evaluated top-to-bottom before the default duplicate setting.
-										</div>
-									</div>
+									<div class="text-xs font-semibold text-ink">Path collision rules</div>
 									<Button size="sm" class="shrink-0" onclick={addDuplicateRule}>
 										<PhIcon name="plus" size={12} />
 										<span>Add rule</span>
 									</Button>
 								</div>
 
-								{#if duplicateRules.length === 0}
-									<div class="rounded-r1 bg-sheet px-3 py-2 text-xs text-ink-muted">
-										No overrides configured. All files use the default setting above.
-									</div>
-								{:else}
+								{#if duplicateRules.length > 0}
 									<div class="space-y-1.5">
 										{#each duplicateRules as rule (rule.id)}
 											<div class="flex flex-wrap items-center gap-1.5 rounded-r1 bg-sheet p-1.5 shadow-elev-s sm:flex-nowrap">

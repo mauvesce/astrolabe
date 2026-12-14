@@ -135,36 +135,27 @@
 						{@const isReady = isTargetReady(target)}
 						{@const checked = chosenIds.includes(target.id)}
 						<label
-							class="flex cursor-pointer items-center justify-between gap-2.5 py-2.5 text-xs {isReady
+							class="flex cursor-pointer items-center gap-2.5 py-2.5 text-xs {isReady
 								? ''
 								: 'pointer-events-none opacity-50'}"
 						>
-							<span class="flex min-w-0 items-center gap-2.5">
-								<Checkbox
-									{checked}
-									disabled={!isReady}
-									onChange={() => toggleTarget(target.id)}
-								/>
-								<span class="min-w-0">
-									<span class="block truncate font-medium text-ink">
-										{target.label || target.workingDir || (isLocal ? 'Local folder' : 'Server target')}
-									</span>
-									<span class="block truncate font-mono text-method text-ink-muted">
-										{target.workingDir || '(no directory)'}
-										{#if isLocal}
-											· local folder
-										{:else if !isReady}
-											· no SSH connection
-										{/if}
-									</span>
+							<Checkbox
+								{checked}
+								disabled={!isReady}
+								onChange={() => toggleTarget(target.id)}
+							/>
+							<span class="min-w-0 flex-1">
+								<span class="block truncate font-medium text-ink">
+									{target.label || target.workingDir || (isLocal ? 'Local folder' : 'Server target')}
 								</span>
-							</span>
-							<span
-								class="shrink-0 rounded px-1.5 py-0.5 font-mono text-method {checked
-									? 'bg-acc-soft text-acc'
-									: 'bg-sheet text-ink-muted'}"
-							>
-								{checked ? 'Will sync' : 'Skipped'}
+								<span class="block truncate font-mono text-method text-ink-muted">
+									{target.workingDir || '(no directory)'}
+									{#if isLocal}
+										· local
+									{:else if !isReady}
+										· no SSH connection
+									{/if}
+								</span>
 							</span>
 						</label>
 					{/each}

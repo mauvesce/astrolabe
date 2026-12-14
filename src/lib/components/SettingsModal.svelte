@@ -362,7 +362,7 @@
 							</Button>
 						</div>
 
-						<Field label="Connection ID" hint="used by queries & scripts" class="mb-3">
+						<Field label="Connection ID" class="mb-3">
 							<div class="flex items-center gap-2">
 								<Input
 									mono
@@ -390,9 +390,6 @@
 						</Field>
 
 						{#if selectedConn.type === 'ssh'}
-							<p class="mb-3.5 mt-0 text-ink-muted">
-								An SSH connection is reusable. Sync directories, databases, credentials, and other SSH connections can jump through it.
-							</p>
 							<div class="grid grid-cols-1 gap-x-3 md:grid-cols-2">
 								<Field label="Host" class="mb-3">
 									<Input
@@ -471,7 +468,7 @@
 								{/if}
 							</div>
 
-							<Field label="Jump host" hint="optional SSH jump" class="mb-3">
+							<Field label="Jump host" class="mb-3">
 								<Select
 									searchable
 									searchPlaceholder="Search jump hosts…"
@@ -550,7 +547,7 @@
 								</Field>
 							</div>
 
-							<Field label="Connect" hint="optional tunnel" class="mb-3">
+							<Field label="SSH tunnel" class="mb-3">
 								<Select
 									searchable
 									searchPlaceholder="Search SSH tunnels…"

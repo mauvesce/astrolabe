@@ -150,51 +150,10 @@
 				{/if}
 
 				{#if result.format === 'json' && result.jsonContent}
-					<div class="space-y-2 pt-2 shadow-inset-top">
-						<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-							<span class="text-ink-muted">JSON download triggered for {result.filename}.</span>
-							<div class="flex items-center gap-1.5">
-								<Button size="sm" onclick={copyJsonAgain}>
-									<PhIcon name="copy" activeName="check" active={store.exportCopiedJsonNotice} size={13} />
-									<span>{store.exportCopiedJsonNotice ? 'Copied' : 'Copy JSON'}</span>
-								</Button>
-								<Button size="sm" onclick={downloadJsonAgain}>
-									<PhIcon name="download-simple" size={13} />
-									<span>Download again</span>
-								</Button>
-							</div>
-						</div>
-						<pre class="max-h-40 overflow-auto rounded-r2 bg-field p-3 font-mono text-xs text-ink">{result.jsonContent}</pre>
-					</div>
-				{:else if result.format === 'csv' && result.csvContent}
-					<div class="flex items-center justify-between rounded-r2 bg-field px-3 py-2 text-xs">
-						<span class="text-ink-muted">CSV download triggered for {result.filename}.</span>
-						<Button size="sm" onclick={downloadCsvAgain}>
-							<PhIcon name="download-simple" size={13} />
-							<span>Download again</span>
-						</Button>
-					</div>
-				{:else if result.format === 'xlsx'}
-					<div class="flex items-center justify-between rounded-r2 bg-field px-3 py-2 text-xs">
-						<span class="text-ink-muted">XLSX download triggered for {result.filename}.</span>
-						{#if result.downloadUrl}
-							<Button size="sm" onclick={downloadXlsxAgain}>
-								<PhIcon name="download-simple" size={13} />
-								<span>Download again</span>
-							</Button>
-						{/if}
-					</div>
+					<pre class="max-h-40 overflow-auto rounded-r2 bg-field p-3 font-mono text-xs text-ink">{result.jsonContent}</pre>
 				{:else if result.format === 'zip'}
-					<div class="flex items-center justify-between gap-2 rounded-r2 bg-field px-3 py-2 text-xs">
-						<span class="text-ink-muted">
-							ZIP archive ready: {result.zipFileCount ?? 0} file{result.zipFileCount === 1 ? '' : 's'}{result.zipSkippedCount ? ` (${result.zipSkippedCount} skipped)` : ''}.
-						</span>
-						{#if result.downloadUrl}
-							<Button size="sm" class="shrink-0" onclick={downloadXlsxAgain}>
-								<PhIcon name="download-simple" size={13} />
-								<span>Download again</span>
-							</Button>
-						{/if}
+					<div class="text-xs text-ink-muted tabular-nums">
+						{result.zipFileCount ?? 0} file{result.zipFileCount === 1 ? '' : 's'} archived{result.zipSkippedCount ? ` · ${result.zipSkippedCount} skipped` : ''}
 					</div>
 				{/if}
 			</div>
@@ -202,6 +161,28 @@
 	</div>
 
 	{#snippet footer()}
+		{#if result && !store.exportRunning}
+			{#if result.format === 'json' && result.jsonContent}
+				<Button size="sm" onclick={copyJsonAgain}>
+					<PhIcon name="copy" activeName="check" active={store.exportCopiedJsonNotice} size={13} />
+					<span>{store.exportCopiedJsonNotice ? 'Copied' : 'Copy JSON'}</span>
+				</Button>
+				<Button size="sm" onclick={downloadJsonAgain}>
+					<PhIcon name="download-simple" size={13} />
+					<span>Download</span>
+				</Button>
+			{:else if result.format === 'csv' && result.csvContent}
+				<Button size="sm" onclick={downloadCsvAgain}>
+					<PhIcon name="download-simple" size={13} />
+					<span>Download</span>
+				</Button>
+			{:else if (result.format === 'xlsx' || result.format === 'zip') && result.downloadUrl}
+				<Button size="sm" onclick={downloadXlsxAgain}>
+					<PhIcon name="download-simple" size={13} />
+					<span>Download</span>
+				</Button>
+			{/if}
+		{/if}
 		<Button
 			variant={store.exportRunning ? 'default' : 'primary'}
 			class="px-4 text-xs"

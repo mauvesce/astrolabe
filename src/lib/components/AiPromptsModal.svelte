@@ -450,8 +450,7 @@ List the servers, SSH connection IDs, and remote directories below:
 <Modal
 	open={true}
 	{onClose}
-	title="AI Workspace Prompts"
-	subtitle="Copy ready-to-use prompts to generate workspace files with an AI model"
+	title="AI Prompts"
 	size="lg"
 >
 	<div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
@@ -485,8 +484,8 @@ List the servers, SSH connection IDs, and remote directories below:
 							/>
 						{/snippet}
 						<span class="block truncate">{item.title}</span>
-						<small class="block truncate font-mono text-[11px] font-normal text-ink-muted">
-							{item.category} · {item.targetPath}
+						<small class="block truncate text-[11px] font-normal text-ink-muted">
+							{item.category}
 						</small>
 					</SidebarItem>
 				{:else}

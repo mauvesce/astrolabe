@@ -28,9 +28,8 @@
 	let {
 		open = $bindable(false),
 		items,
-		placeholder = 'Jump to table, view, or custom from… (try prod.orders)',
-		emptyText = 'No matching objects found.',
-		hintText = 'Tip: use dot notation like prod.com.ord to match connection.database.table',
+		placeholder = 'Jump to table or view…',
+		emptyText = 'No matches.',
 		ariaLabel = 'Quick jump',
 		onSelect,
 		onClose
@@ -41,31 +40,17 @@
 	let inputEl = $state<HTMLInputElement | null>(null);
 	let listEl = $state<HTMLDivElement | null>(null);
 
-	function scoreSegmentMatch(haystack: string, needle: string): number {
+	function scoreSubstringMatch(haystack: string, needle: string): number {
 		if (!needle) return 1;
 		const h = haystack.toLowerCase();
 		const n = needle.toLowerCase();
 		if (h === n) return 120;
-		if (h.startsWith(n)) return 90;
+		if (h.startsWith(n)) return 95;
 		const idx = h.indexOf(n);
-		if (idx >= 0) return 65 - Math.min(20, idx);
-
-		// Subsequence fuzzy score
-		let hi = 0;
-		let ni = 0;
-		let consecutive = 0;
-		let bonus = 0;
-		while (hi < h.length && ni < n.length) {
-			if (h[hi] === n[ni]) {
-				ni++;
-				consecutive++;
-				bonus += consecutive * 3;
-			} else {
-				consecutive = 0;
-			}
-			hi++;
-		}
-		return ni === n.length ? 25 + bonus : -1;
+		if (idx < 0) return -1;
+		const prevChar = h[idx - 1];
+		const atBoundary = prevChar === '_' || prevChar === '-' || prevChar === '.' || prevChar === ' ';
+		return (atBoundary ? 80 : 65) - Math.min(15, idx);
 	}
 
 	function scoreItem(item: CommandPaletteItem, rawQuery: string): number {
@@ -73,23 +58,21 @@
 		if (!q) return 1;
 
 		const segments = item.pathSegments.map((s) => s.toLowerCase());
-		const fullDotPath = segments.join('.');
+		const label = item.label.toLowerCase();
 
-		// Dot-notation matching: split query on '.' or '/'
+		// Dot or slash notation: match parts in segment order using exact substrings
 		if (q.includes('.') || q.includes('/')) {
 			const qParts = q.split(/[./]+/).filter(Boolean);
 			if (qParts.length === 0) return 1;
 
-			// Try matching qParts sequentially against pathSegments (allows skipping middle segment e.g. prod.orders -> [Prod Core, commerce_prod, orders])
 			let segIdx = 0;
 			let totalScore = 0;
 			for (let qi = 0; qi < qParts.length; qi++) {
 				const part = qParts[qi];
 				let bestForPart = -1;
 				let bestSegIdx = -1;
-				// If last query token, prefer matching the last segment (object name)
 				for (let si = segIdx; si < segments.length; si++) {
-					const s = scoreSegmentMatch(segments[si], part);
+					const s = scoreSubstringMatch(segments[si], part);
 					if (s > 0) {
 						const objectBias = qi === qParts.length - 1 && si === segments.length - 1 ? 30 : 0;
 						if (s + objectBias > bestForPart) {
@@ -105,15 +88,17 @@
 			return totalScore + 40;
 		}
 
-		// Multi-word space-separated matching
+		// Space-separated exact substring matching across label and path segments (connection, database, object)
 		const tokens = q.split(/\s+/).filter(Boolean);
-		const combined = `${item.label} ${fullDotPath} ${item.category} ${item.meta ?? ''} ${item.keywords ?? ''}`.toLowerCase();
 		let score = 0;
 		for (const tok of tokens) {
-			const labelScore = scoreSegmentMatch(item.label, tok);
-			const pathScore = scoreSegmentMatch(fullDotPath, tok);
-			const anyIdx = combined.indexOf(tok);
-			const best = Math.max(labelScore * 1.4, pathScore, anyIdx >= 0 ? 35 : -1);
+			const labelScore = scoreSubstringMatch(label, tok);
+			let bestSegmentScore = -1;
+			for (let si = 0; si < segments.length; si++) {
+				const s = scoreSubstringMatch(segments[si], tok);
+				if (s > bestSegmentScore) bestSegmentScore = s;
+			}
+			const best = Math.max(labelScore > 0 ? labelScore * 1.5 : -1, bestSegmentScore);
 			if (best < 0) return -1;
 			score += best;
 		}
@@ -203,9 +188,9 @@
 		</div>
 	{/snippet}
 
-	<div bind:this={listEl} class="max-h-96 min-h-40 overflow-y-auto p-2" role="listbox">
+	<div bind:this={listEl} class="max-h-96 min-h-36 overflow-y-auto p-1.5" role="listbox">
 		{#if matches.length === 0}
-			<div class="px-4 py-10 text-center text-pretty text-xs text-ink-muted">
+			<div class="px-4 py-10 text-center text-xs text-ink-muted">
 				{emptyText}
 			</div>
 		{:else}
@@ -216,7 +201,7 @@
 					role="option"
 					aria-selected={active}
 					data-cp-idx={idx}
-					class="flex w-full items-center gap-2.5 rounded-r1 px-2.5 py-2 text-left text-xs {active
+					class="flex w-full items-center gap-2.5 rounded-r1 px-2.5 py-2 text-left text-xs transition-colors duration-100 ease-ui {active
 						? 'bg-sel text-ink'
 						: 'text-ink hover:bg-hover'}"
 					onmouseenter={() => (activeIdx = idx)}
@@ -227,12 +212,18 @@
 					}}
 				>
 					{#if item.icon}
-						<PhIcon name={item.icon} size={15} class="shrink-0 text-ink-muted" />
+						<PhIcon
+							name={item.icon}
+							size={15}
+							class="shrink-0 {active ? 'text-ink' : 'text-ink-muted'}"
+						/>
 					{/if}
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-2">
 							<span class="truncate font-mono font-medium text-ink">{item.label}</span>
-							<span class="shrink-0 text-ink-muted">· {item.category}</span>
+							{#if item.category && item.category !== 'Table'}
+								<span class="shrink-0 text-[11px] text-ink-muted">{item.category}</span>
+							{/if}
 						</div>
 						{#if item.pathSegments.length > 1}
 							<div class="mt-0.5 truncate font-mono text-method text-ink-muted">
@@ -241,15 +232,23 @@
 						{/if}
 					</div>
 					{#if item.meta}
-						<span class="shrink-0 font-mono text-method text-ink-muted">{item.meta}</span>
+						<span class="shrink-0 font-mono text-method tabular-nums text-ink-muted">
+							{item.meta}
+						</span>
 					{/if}
 				</button>
 			{/each}
 		{/if}
 	</div>
 
-	<div class="flex items-center justify-between gap-2 px-3 py-2 text-xs text-ink-muted shadow-inset-top">
-		<span class="truncate">{hintText}</span>
-		<span class="shrink-0 font-mono tabular-nums">{matches.length} shown</span>
+	<div class="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-ink-muted shadow-inset-top">
+		<span class="flex items-center gap-2.5 font-mono">
+			<span>↑↓ navigate</span>
+			<span>↵ open</span>
+			<span>conn.db.table</span>
+		</span>
+		<span class="shrink-0 font-mono tabular-nums">
+			{query.trim() ? `${matches.length} / ${items.length}` : `${matches.length}`}
+		</span>
 	</div>
 </Modal>

@@ -74,7 +74,7 @@
 	const pageSizeOptions: SelectOption[] = [25, 50, 100, 250].map((n) => ({
 		value: n,
 		label: `${n} rows`,
-		mono: true
+		mono: false
 	}));
 
 	// Schema-driven autocomplete suggestions for WHERE / GROUP BY / ORDER BY
@@ -805,7 +805,7 @@
 			heightClass="h-52 min-h-40"
 		>
 			{#snippet headerMeta()}
-				<span class="font-mono text-method font-normal tabular-nums text-ink-muted">
+				<span class="text-method font-normal tabular-nums text-ink-muted">
 					· {explorer.history.length}
 				</span>
 			{/snippet}
@@ -836,7 +836,7 @@
 				{/if}
 				{#if lastDurationMs !== undefined}
 					<span
-						class="px-1.5 font-mono text-xs tabular-nums text-ink-muted"
+						class="px-1.5 text-xs tabular-nums text-ink-muted"
 						title="Last query execution time"
 					>
 						{lastDurationMs} ms
@@ -844,7 +844,7 @@
 				{/if}
 			{/snippet}
 
-			<div class="min-h-0 flex-1 divide-y divide-line overflow-auto font-mono text-xs">
+			<div class="min-h-0 flex-1 divide-y divide-line overflow-auto text-xs">
 				{#if filteredHistory.length === 0}
 					<div class="px-4 py-6 text-center font-sans text-xs text-ink-muted">
 						No executed queries match.
@@ -944,8 +944,7 @@
 <CommandPalette
 	bind:open={explorer.commandPaletteOpen}
 	items={paletteItems}
-	placeholder="Jump to table, view, or custom from… (e.g. prod.orders, stg.ship, v_rev)"
-	hintText="Dot notation matches connection.database.table partially"
+	placeholder="Filter by table, database, or connection…"
 	onSelect={handlePaletteSelect}
 />
 

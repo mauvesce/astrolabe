@@ -23,7 +23,7 @@
 	const defaultPageSizeOptions: SelectOption[] = [25, 50, 100, 250].map((n) => ({
 		value: n,
 		label: `${n} rows`,
-		mono: true
+		mono: false
 	}));
 
 	let {

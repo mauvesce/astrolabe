@@ -67,20 +67,15 @@
 
 <Modal
 	open={!store.data.settings.dataDir?.trim()}
-	title="Choose Workspace Directory"
-	subtitle="Select where Astrolabe should store your APIs, connections, queries, and scripts."
+	title="Workspace directory"
+	subtitle="Choose where Astrolabe stores your workspace files."
 	size="sm"
 	closeOnBackdrop={false}
 	closeOnEscape={false}
 	showClose={false}
 >
 	<div class="p-5">
-		<p class="mb-4 mt-0 text-pretty text-sm text-ink-muted">
-			Your workspace files are stored as plain JSON and script files in this folder. App preferences
-			and the workspace path are saved in your OS configuration directory.
-		</p>
-
-		<Field label="Workspace directory" class="mb-3">
+		<Field label="Directory" class="mb-3">
 			<div class="flex items-center gap-2">
 				<Input
 					mono

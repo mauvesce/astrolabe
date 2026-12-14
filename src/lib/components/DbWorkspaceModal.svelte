@@ -77,8 +77,7 @@
 	{@const wm = store.dbWorkspaceModal}
 	<Modal
 		open={true}
-		title={wm.mode === 'create' ? 'New database workspace' : `Workspace · ${wm.name || 'Edit'}`}
-		subtitle="Shared across Explorer, Exporter, Migration, and Importer"
+		title={wm.mode === 'create' ? 'New database workspace' : wm.name || 'Edit workspace'}
 		size="sm"
 		onClose={close}
 	>
@@ -106,12 +105,14 @@
 					</div>
 				</div>
 
-				<SearchInput
-					bind:value={connFilter}
-					size="sm"
-					placeholder="Filter connections…"
-					ariaLabel="Filter workspace connections"
-				/>
+				{#if allConnections.length > 5}
+					<SearchInput
+						bind:value={connFilter}
+						size="sm"
+						placeholder="Filter connections…"
+						ariaLabel="Filter workspace connections"
+					/>
+				{/if}
 
 				<div class="max-h-60 divide-y divide-line overflow-y-auto rounded-r1 bg-field px-2.5">
 					{#if filteredConnections.length === 0}

@@ -443,18 +443,7 @@
 					{/if}
 
 					<!-- Quiet Destructive Action -->
-					<div class="flex items-center justify-between gap-3 pt-4 shadow-inset-top">
-						<span class="text-xs text-ink-muted">
-							{#if workspace.targets.length <= 1}
-								At least one directory is required in a workspace.
-							{:else if isMaster}
-								Files are compared and pushed from this directory.
-							{:else if target.enabled}
-								Changes from master will sync to this directory.
-							{:else}
-								Disabled targets are still available for diff inspection.
-							{/if}
-						</span>
+					<div class="flex items-center justify-end pt-4 shadow-inset-top">
 						<Button
 							variant="ghost"
 							size="sm"
@@ -462,7 +451,7 @@
 							disabled={workspace.targets.length <= 1}
 							tooltip={workspace.targets.length > 1
 								? 'Remove directory from workspace'
-								: undefined}
+								: 'At least one directory is required'}
 							onclick={() => removeTarget(target.id)}
 						>
 							<PhIcon name="trash" size={14} />
