@@ -19,7 +19,6 @@
     CodeMirror,
     Input,
     PopoverMenu,
-    SegmentedControl,
     Select,
     Toolbar,
     type SelectOption,
@@ -728,7 +727,7 @@
         variant="ghost"
         size="sm"
         iconOnly
-        active={tab.consoleResultTab === "explain"}
+        active={Boolean(tab.explainOpen)}
         disabled={tab.explainLoading || !tab.sql.trim()}
         aria-label={hasSelection ? "Explain selected SQL" : "Explain query"}
         tooltip={hasSelection ? "Explain selected SQL" : "Explain query"}
@@ -879,14 +878,17 @@
     </div>
   </Toolbar>
 
-  <!-- Flush SQL Editor (+ optional right-docked :param Arguments rail) -->
-  <div
-    bind:this={editorPaneEl}
-    class="flex min-h-32 flex-none flex-col overflow-hidden md:flex-row {editorHeight === null
-      ? 'h-48 lg:h-56'
-      : ''}"
-    style:height={editorHeight !== null ? `${editorHeight}px` : undefined}
-  >
+  <!-- Main split: left (Editor + Results), right (collapsible Explain rail) -->
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <!-- Flush SQL Editor (+ optional right-docked :param Arguments rail) -->
+      <div
+        bind:this={editorPaneEl}
+        class="flex min-h-32 flex-none flex-col overflow-hidden md:flex-row {editorHeight === null
+          ? 'h-48 lg:h-56'
+          : ''}"
+        style:height={editorHeight !== null ? `${editorHeight}px` : undefined}
+      >
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <CodeMirror
         bind:value={tab.sql}
@@ -1185,120 +1187,121 @@
     </PopoverMenu>
   {/if}
 
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-    <!-- Results Toolbar matching DbExplorerView -->
-    <div
-      class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line"
-    >
-      <div class="flex flex-wrap items-center gap-1">
-        {#if tab.explainResult || tab.explainLoading || tab.explainError}
-          <SegmentedControl
-            size="sm"
-            items={[
-              { id: "results", label: "Results" },
-              { id: "explain", label: "Explain" },
-            ]}
-            value={tab.consoleResultTab === "explain" ? "explain" : "results"}
-            ariaLabel="Console output view"
-            onChange={(id) => {
-              tab.consoleResultTab = id as "results" | "explain";
-            }}
-          />
-          {#if tab.consoleResultTab !== "explain"}
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <!-- Results Toolbar matching DbExplorerView -->
+        <div
+          class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line"
+        >
+          <div class="flex flex-wrap items-center gap-1">
+            <DbExplorerPaginationControls
+              page={tab.page}
+              pageSize={tab.pageSize}
+              totalRows={tab.result?.totalRows ?? 0}
+              totalPages={tab.result?.totalPages ?? 1}
+              hasMore={tab.consoleAutoPaginated
+                ? Boolean(tab.consoleHasMore)
+                : undefined}
+              hasResult={Boolean(tab.result)}
+              loading={tab.loading}
+              disabled={Boolean(tab.result) && !tab.consoleAutoPaginated}
+              onPageChange={(nextPage) => {
+                tab.page = nextPage;
+                void explorer.reloadConsolePage(tab.id, false);
+              }}
+              onPageSizeChange={(nextSize) => {
+                tab.pageSize = nextSize;
+                void explorer.reloadConsolePage(tab.id, true);
+              }}
+            />
+
             <span class="mx-1 h-4 w-px bg-line"></span>
-          {/if}
-        {/if}
 
-        {#if tab.consoleResultTab !== "explain"}
-          <DbExplorerPaginationControls
-            page={tab.page}
-            pageSize={tab.pageSize}
-            totalRows={tab.result?.totalRows ?? 0}
-            totalPages={tab.result?.totalPages ?? 1}
-            hasMore={tab.consoleAutoPaginated
-              ? Boolean(tab.consoleHasMore)
-              : undefined}
-            hasResult={Boolean(tab.result)}
-            loading={tab.loading}
-            disabled={Boolean(tab.result) && !tab.consoleAutoPaginated}
-            onPageChange={(nextPage) => {
-              tab.page = nextPage;
-              void explorer.reloadConsolePage(tab.id, false);
-            }}
-            onPageSizeChange={(nextSize) => {
-              tab.pageSize = nextSize;
-              void explorer.reloadConsolePage(tab.id, true);
-            }}
-          />
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              disabled={tab.loading || !(tab.consoleLastRawSql || tab.sql.trim())}
+              aria-label="Reload data"
+              tooltip="Reload current page"
+              onclick={() => void explorer.reloadConsolePage(tab.id, false)}
+            >
+              <PhIcon name="arrows-clockwise" size={14} />
+            </Button>
+          </div>
 
-          <span class="mx-1 h-4 w-px bg-line"></span>
+          <div class="flex items-center gap-1">
+            {#if tab.result}
+              <button
+                type="button"
+                class="inline-flex h-6 items-center gap-1 rounded-r1 px-2 font-mono text-[11px] tabular-nums transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] {tab.explainOpen
+                  ? 'bg-acc-soft text-acc'
+                  : 'bg-field text-ink-muted hover:bg-hover hover:text-ink'}"
+                data-tip="Explain query plan"
+                onclick={(e) => {
+                  if (tab.explainOpen && tab.explainResult && tab.explainResult.sql === (tab.consoleLastRawSql || tab.sql).trim()) {
+                    tab.explainOpen = false;
+                  } else {
+                    requestExplainSql(e.currentTarget as HTMLElement);
+                  }
+                }}
+              >
+                <PhIcon name="gauge" size={12} />
+                <span>{tab.result.durationMs} ms</span>
+              </button>
+            {/if}
+            {#if tab.result && tab.result.rows.length > 0}
+              <DbExplorerCopyControls {explorer} {tab} class="!h-7 !px-0" />
+            {/if}
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              active={explorer.inspector.open &&
+                explorer.inspector.tabId === tab.id}
+              disabled={!tab.result || tab.result.rows.length === 0}
+              aria-label="Toggle record inspector drawer"
+              tooltip="Inspect selected cell / row"
+              onclick={() => {
+                if (
+                  explorer.inspector.open &&
+                  explorer.inspector.tabId === tab.id
+                ) {
+                  explorer.inspector.open = false;
+                } else if (tab.result && tab.result.rows.length > 0) {
+                  const rk =
+                    tab.selectedCell?.rowKey || tab.result.rows[0].__rowKey;
+                  const col =
+                    tab.selectedCell?.column || tab.result.columns[0]?.name;
+                  explorer.openInspector({
+                    tabId: tab.id,
+                    rowKey: rk,
+                    column: col,
+                    mode: tab.selectedCell ? "field" : "record",
+                  });
+                }
+              }}
+            >
+              <PhIcon name="sidebar-simple" size={14} class="rotate-180" />
+            </Button>
+          </div>
+        </div>
 
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            disabled={tab.loading || !(tab.consoleLastRawSql || tab.sql.trim())}
-            aria-label="Reload data"
-            tooltip="Reload current page"
-            onclick={() => void explorer.reloadConsolePage(tab.id, false)}
-          >
-            <PhIcon name="arrows-clockwise" size={14} />
-          </Button>
-        {/if}
-      </div>
-
-      <div class="flex items-center gap-1">
-        {#if tab.consoleResultTab !== "explain" && tab.result && tab.result.rows.length > 0}
-          <DbExplorerCopyControls {explorer} {tab} class="!h-7 !px-0" />
-        {/if}
-        {#if tab.consoleResultTab !== "explain"}
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            active={explorer.inspector.open &&
-              explorer.inspector.tabId === tab.id}
-            disabled={!tab.result || tab.result.rows.length === 0}
-            aria-label="Toggle record inspector drawer"
-            tooltip="Inspect selected cell / row"
-            onclick={() => {
-              if (
-                explorer.inspector.open &&
-                explorer.inspector.tabId === tab.id
-              ) {
-                explorer.inspector.open = false;
-              } else if (tab.result && tab.result.rows.length > 0) {
-                const rk =
-                  tab.selectedCell?.rowKey || tab.result.rows[0].__rowKey;
-                const col =
-                  tab.selectedCell?.column || tab.result.columns[0]?.name;
-                explorer.openInspector({
-                  tabId: tab.id,
-                  rowKey: rk,
-                  column: col,
-                  mode: tab.selectedCell ? "field" : "record",
-                });
-              }
-            }}
-          >
-            <PhIcon name="sidebar-simple" size={14} class="rotate-180" />
-          </Button>
-        {/if}
+        <DbExplorerDataGrid {explorer} {tab} readOnlyOverride={true} />
       </div>
     </div>
 
-    {#if tab.consoleResultTab === "explain"}
+    {#if tab.explainOpen}
       <DbExplorerExplainPanel
         result={tab.explainResult}
         loading={tab.explainLoading}
         error={tab.explainError}
+        onRerun={() => requestExplainSql()}
+        onClose={() => (tab.explainOpen = false)}
         onInsertSql={(proposedSql) => {
           const base = tab.sql.trimEnd();
           tab.sql = base ? `${base}\n\n${proposedSql}` : proposedSql;
         }}
       />
-    {:else}
-      <DbExplorerDataGrid {explorer} {tab} readOnlyOverride={true} />
     {/if}
   </div>
 </div>

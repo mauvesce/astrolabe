@@ -2116,9 +2116,9 @@ export class DbExplorerStore {
 		const rawSql = (sqlOverride ?? tab.sql).trim();
 		if (!rawSql) return;
 
+		tab.explainOpen = true;
 		tab.explainLoading = true;
 		tab.explainError = null;
-		tab.consoleResultTab = 'explain';
 
 		let typedParams: Record<string, unknown> | undefined;
 		if (tab.consoleParams && tab.consoleParams.length > 0) {

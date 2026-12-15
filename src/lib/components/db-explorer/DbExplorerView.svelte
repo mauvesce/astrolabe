@@ -835,12 +835,36 @@
 					</Button>
 				{/if}
 				{#if lastDurationMs !== undefined}
-					<span
-						class="px-1.5 text-xs tabular-nums text-ink-muted"
-						title="Last query execution time"
-					>
-						{lastDurationMs} ms
-					</span>
+					{#if activeTab?.kind === 'console'}
+						<button
+							type="button"
+							class="inline-flex h-5 items-center gap-1 rounded-r1 px-1.5 font-mono text-[11px] tabular-nums transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] {activeTab.explainOpen
+								? 'bg-acc-soft text-acc'
+								: 'text-ink-muted hover:bg-hover hover:text-ink'}"
+							data-tip="Explain last query"
+							onclick={(e) => {
+								e.stopPropagation();
+								if (activeTab.explainOpen) {
+									activeTab.explainOpen = false;
+								} else if (activeTab.explainResult) {
+									activeTab.explainOpen = true;
+								} else {
+									const sql = (activeTab.consoleLastRawSql || activeTab.sql).trim();
+									if (sql) void explorer.explainConsoleSql(activeTab.id, sql);
+								}
+							}}
+						>
+							<PhIcon name="gauge" size={11} />
+							<span>{lastDurationMs} ms</span>
+						</button>
+					{:else}
+						<span
+							class="px-1.5 font-mono text-[11px] tabular-nums text-ink-muted"
+							data-tip="Last query execution time"
+						>
+							{lastDurationMs} ms
+						</span>
+					{/if}
 				{/if}
 			{/snippet}
 

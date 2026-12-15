@@ -302,9 +302,10 @@ export interface DbExplorerTab {
 	consoleParams?: ExportQueryParam[];
 	consoleParamValues?: Record<string, string>;
 	exportConfig?: DbExplorerTabExportConfig;
-	consoleResultTab: 'results' | 'sql' | 'messages' | 'explain';
+	consoleResultTab: 'results' | 'sql' | 'messages';
 	consoleMessages: Array<{ level: 'info' | 'warn' | 'error'; text: string; time: string }>;
 	consoleAffectedRows: number | null;
+	explainOpen?: boolean;
 	explainResult?: DbExplainResult | null;
 	explainLoading?: boolean;
 	explainError?: string | null;
