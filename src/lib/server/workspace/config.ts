@@ -53,11 +53,24 @@ export function getAppConfigFilePath(): string {
 	return path.join(getAppConfigDir(), 'config.json');
 }
 
+function normalizeSidebarWidths(raw: unknown): Record<string, number> | undefined {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+	const out: Record<string, number> = {};
+	for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+		if (typeof k === 'string' && k.trim() && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+			out[k] = Math.round(v);
+		}
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): WorkspaceSettings {
+	const sidebarWidths = normalizeSidebarWidths(raw?.sidebarWidths);
 	return {
 		theme: raw?.theme === 'light' || raw?.theme === 'dark' || raw?.theme === 'system' ? raw.theme : 'system',
 		dataDir: typeof raw?.dataDir === 'string' ? raw.dataDir.trim() : '',
-		defaultApi: typeof raw?.defaultApi === 'string' ? raw.defaultApi : ''
+		defaultApi: typeof raw?.defaultApi === 'string' ? raw.defaultApi : '',
+		...(sidebarWidths ? { sidebarWidths } : {})
 	};
 }
 

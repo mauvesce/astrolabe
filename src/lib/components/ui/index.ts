@@ -21,6 +21,13 @@ export { default as NavRail, type NavRailItem } from './NavRail.svelte';
 export { default as PopoverMenu } from './PopoverMenu.svelte';
 export { default as ProgressBar } from './ProgressBar.svelte';
 export { default as PromptModal } from './PromptModal.svelte';
+export {
+	default as ResizableContainer,
+	type ResizeBreakpoint,
+	type ResizeDirection,
+	type ResizeEdge,
+	type ResizeHandleVariant
+} from './ResizableContainer.svelte';
 export { default as SearchInput } from './SearchInput.svelte';
 export { default as SegmentedControl, type SegmentedItem } from './SegmentedControl.svelte';
 export { default as Select, type SelectOption } from './Select.svelte';

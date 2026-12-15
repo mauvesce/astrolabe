@@ -9,7 +9,7 @@
 		DbExplorerViewDef
 	} from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
-	import { Button, Input, PopoverMenu, Sidebar } from '../ui';
+	import { Button, Input, PopoverMenu, ResizableContainer, Sidebar } from '../ui';
 
 	interface Props {
 		store: WorkspaceStore;
@@ -30,6 +30,7 @@
 	let search = $state<string>('');
 	let menuOpenKey = $state<string | null>(null);
 	let menuPos = $state<{ top: number; left: number }>({ top: 0, left: 0 });
+	let sidebarWidth = $derived<number | null>(store.data.settings.sidebarWidths?.dbExplorer ?? null);
 
 	function openContextMenu(e: MouseEvent, key: string) {
 		e.stopPropagation();
@@ -100,16 +101,32 @@
 	}
 </script>
 
-<Sidebar
-	{collapsed}
-	{onToggleCollapse}
-	expandLabel="Expand database explorer"
-	collapseLabel="Collapse sidebar"
-	title="Databases"
-	bind:search
-	searchPlaceholder="Filter connections, tables…"
-	searchAriaLabel="Filter database objects"
+<ResizableContainer
+	direction="horizontal"
+	bind:size={sidebarWidth}
+	disabled={collapsed}
+	disabledClass="lg:flex-none lg:w-9"
+	defaultSize={240}
+	minSize={180}
+	maxSize={560}
+	maxRatio={0.45}
+	responsive="lg"
+	handleVariant="gutter"
+	handleLabel="Resize database sidebar"
+	onSizeCommit={(next) => store.setSidebarWidth('dbExplorer', next)}
+	class="flex max-h-60 min-h-0 flex-col lg:max-h-none"
 >
+	<Sidebar
+		class="min-h-0 flex-1"
+		{collapsed}
+		{onToggleCollapse}
+		expandLabel="Expand database explorer"
+		collapseLabel="Collapse sidebar"
+		title="Databases"
+		bind:search
+		searchPlaceholder="Filter connections, tables…"
+		searchAriaLabel="Filter database objects"
+	>
 	{#snippet headerActions()}
 		<Button
 			variant="ghost"
@@ -1084,4 +1101,5 @@
 			</div>
 		{/if}
 	{/snippet}
-</Sidebar>
+	</Sidebar>
+</ResizableContainer>

@@ -178,6 +178,7 @@ export interface WorkspaceSettings {
 	theme: ThemeMode;
 	dataDir: string;
 	defaultApi: string;
+	sidebarWidths?: Record<string, number>;
 }
 
 export type SyncTargetType = 'ssh' | 'local';

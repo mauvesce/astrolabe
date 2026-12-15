@@ -27,6 +27,7 @@
 	import DbExplorerPaginationControls from './DbExplorerPaginationControls.svelte';
 	import DbExplorerSidebar from './DbExplorerSidebar.svelte';
 	import DbExplorerSqlConsole from './DbExplorerSqlConsole.svelte';
+	import DbExplorerTabsPopover from './DbExplorerTabsPopover.svelte';
 	import DbExplorerTxControls from './DbExplorerTxControls.svelte';
 
 	interface Props {
@@ -38,6 +39,40 @@
 	let explorer = $derived(store.dbExplorer);
 	let activeTab = $derived(explorer.activeTab);
 	let tabListEl = $state<HTMLDivElement | null>(null);
+	let canScrollLeft = $state<boolean>(false);
+	let canScrollRight = $state<boolean>(false);
+
+	function updateTabScrollFades() {
+		if (!tabListEl) {
+			canScrollLeft = false;
+			canScrollRight = false;
+			return;
+		}
+		canScrollLeft = tabListEl.scrollLeft > 4;
+		canScrollRight = tabListEl.scrollLeft + tabListEl.clientWidth < tabListEl.scrollWidth - 4;
+	}
+
+	function handleTabWheel(e: WheelEvent) {
+		if (!tabListEl) return;
+		if (tabListEl.scrollWidth <= tabListEl.clientWidth) return;
+		if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+			e.preventDefault();
+			tabListEl.scrollLeft += e.deltaY;
+			updateTabScrollFades();
+		}
+	}
+
+	$effect(() => {
+		const el = tabListEl;
+		const tabCount = explorer.tabs.length;
+		void tabCount;
+		if (!el) return;
+		updateTabScrollFades();
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(() => updateTabScrollFades());
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
 
 	$effect(() => {
 		const activeId = activeTab?.id;
@@ -339,9 +374,33 @@
 		return 'table';
 	}
 
-	function tabContextTooltip(tab: DbExplorerTab): string {
-		const connName = explorer.getConnection(tab.connectionId)?.name ?? tab.connectionId;
-		return `${connName} · ${tab.database} · ${tab.objectName}`;
+	let tabDisplayLabels = $derived.by(() => {
+		const counts = new Map<string, number>();
+		const distinctConns = new Set<string>();
+		for (const t of explorer.tabs) {
+			const key = t.title.trim().toLowerCase();
+			counts.set(key, (counts.get(key) ?? 0) + 1);
+			if (t.connectionId) distinctConns.add(t.connectionId);
+		}
+		const multiConn = distinctConns.size > 1 || explorer.workspaceConnections.length > 1;
+		const map = new Map<string, string>();
+		for (const t of explorer.tabs) {
+			const key = t.title.trim().toLowerCase();
+			let label = t.title;
+			if ((counts.get(key) ?? 0) > 1 && t.database) {
+				label = `${t.database}.${label}`;
+			}
+			if (multiConn && t.connectionId) {
+				const connName = explorer.getConnection(t.connectionId)?.name;
+				if (connName) label = `${label} [${connName}]`;
+			}
+			map.set(t.id, label);
+		}
+		return map;
+	});
+
+	function getTabDisplayLabel(tab: DbExplorerTab): string {
+		return tabDisplayLabels.get(tab.id) ?? tab.title;
 	}
 
 	function isDataTab(tab?: DbExplorerTab): boolean {
@@ -362,20 +421,42 @@
 	let activePendingCount = $derived(activeTab ? explorer.getPendingCount(activeTab) : 0);
 
 	function handleGlobalKeydown(e: KeyboardEvent) {
-		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			explorer.commandPaletteOpen = !explorer.commandPaletteOpen;
+			return;
+		}
+
+		if (
+			(e.metaKey || e.ctrlKey) &&
+			!e.altKey &&
+			!e.shiftKey &&
+			(e.key.toLowerCase() === 'w' || e.code === 'KeyW')
+		) {
+			const hasModalOpen = Boolean(
+				store.modal ||
+					explorer.commandPaletteOpen ||
+					explorer.schemaModal?.open ||
+					explorer.ddlModal?.open ||
+					explorer.dbModal?.open ||
+					explorer.visibleDbModal?.open ||
+					explorer.customFromModal?.open ||
+					explorer.saveQueryModal?.open ||
+					explorer.confirmModal ||
+					exportModalState
+			);
+			if (!hasModalOpen && activeTab) {
+				e.preventDefault();
+				e.stopPropagation();
+				explorer.closeTab(activeTab.id);
+			}
 		}
 	}
 </script>
 
 <svelte:window onkeydown={handleGlobalKeydown} />
 
-<main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.dbExplorer
-		? 'lg:grid-cols-split-collapsed'
-		: 'lg:grid-cols-split'}"
->
+<main class="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 lg:flex-row lg:gap-0">
 	<!-- Left Sidebar: Saved Connections, Databases, Tables, Views, Routines, Custom Froms -->
 	<DbExplorerSidebar
 		{store}
@@ -386,80 +467,92 @@
 	/>
 
 	<!-- Primary Workspace Sheet -->
-	<Sheet minHeight={false} class="relative">
+	<Sheet minHeight={false} class="relative flex-1">
 		<!-- ROW 1: Tabs -->
-		<div class="flex flex-none items-center gap-1 overflow-x-auto bg-sheet px-2 pt-1.5 shadow-inset-line">
-			<div
-				bind:this={tabListEl}
-				class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-				role="tablist"
-				aria-label="Open database tabs"
-			>
-				{#each explorer.tabs as tab (tab.id)}
-					{@const isActive = activeTab?.id === tab.id}
-					{@const dirty = explorer.hasUnsavedChanges(tab)}
-					<div
-						data-tab-id={tab.id}
-						class="group relative flex h-8 max-w-52 shrink-0 items-stretch rounded-t-r1 text-xs transition-[background-color,color] duration-150 ease-ui {isActive
-							? 'bg-field font-medium text-ink shadow-inset-tab'
-							: 'text-ink-muted hover:bg-hover hover:text-ink'}"
-						data-tip={tabContextTooltip(tab)}
-					>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={isActive}
-							class="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-t-r1 pl-2.5 pr-7 text-left transition-transform duration-100 ease-ui active:scale-[0.985]"
-							onclick={() => explorer.selectTab(tab.id)}
-							onauxclick={(e) => {
-								if (e.button === 1) {
-									e.preventDefault();
-									explorer.closeTab(tab.id);
-								}
-							}}
-						>
-							<PhIcon
-								name={tabIcon(tab.kind)}
-								active={isActive}
-								size={13}
-								class="shrink-0 {isActive ? 'text-acc' : 'text-ink-muted'}"
-							/>
-							<span class="truncate">{tab.title}</span>
-							{#if dirty}
-								<span
-									class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
-									title="Uncommitted changes"
-								></span>
-							{/if}
-						</button>
-						<button
-							type="button"
-							class="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-ink-muted opacity-65 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.95]"
-							aria-label={`Close ${tab.title}`}
-							onclick={(e) => {
-								e.stopPropagation();
-								explorer.closeTab(tab.id);
-							}}
-						>
-							<PhIcon name="x" size={11} />
-						</button>
-					</div>
-				{/each}
-
-				<Button
-					variant="ghost"
-					size="xs"
-					iconOnly
-					class="mb-1 shrink-0"
-					aria-label="New SQL console tab"
-					tooltip="New SQL console"
-					onclick={() => explorer.openConsoleTab()}
+		<div class="flex h-9 flex-none items-stretch gap-1 bg-sheet px-2 shadow-inset-line">
+			<div class="relative flex min-w-0 flex-1 items-stretch">
+				<div
+					bind:this={tabListEl}
+					class="db-tab-strip flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
+					class:fade-left={canScrollLeft}
+					class:fade-right={canScrollRight}
+					role="tablist"
+					aria-label="Open database tabs"
+					onscroll={updateTabScrollFades}
+					onwheel={handleTabWheel}
 				>
-					<PhIcon name="plus" size={13} />
-				</Button>
+					{#each explorer.tabs as tab (tab.id)}
+						{@const isActive = activeTab?.id === tab.id}
+						{@const dirty = explorer.hasUnsavedChanges(tab)}
+						{@const displayLabel = getTabDisplayLabel(tab)}
+						<div
+							data-tab-id={tab.id}
+							class="group relative flex h-full shrink-0 items-stretch text-xs transition-[background-color,color] duration-150 ease-ui {isActive
+								? 'bg-field font-medium text-ink shadow-inset-tab'
+								: 'text-ink-muted hover:bg-hover hover:text-ink'}"
+						>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={isActive}
+								class="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-7 text-left transition-transform duration-100 ease-ui active:scale-[0.985]"
+								onclick={() => explorer.selectTab(tab.id)}
+								onauxclick={(e) => {
+									if (e.button === 1) {
+										e.preventDefault();
+										explorer.closeTab(tab.id);
+									}
+								}}
+							>
+								<PhIcon
+									name={tabIcon(tab.kind)}
+									active={isActive}
+									size={13}
+									class="shrink-0 {isActive ? 'text-acc' : 'text-ink-muted'}"
+								/>
+								<span class="truncate">{displayLabel}</span>
+								{#if dirty}
+									<span
+										class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
+										aria-hidden="true"
+									></span>
+								{/if}
+							</button>
+							<button
+								type="button"
+								class="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-ink-muted opacity-65 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.95]"
+								aria-label={`Close ${displayLabel}`}
+								onclick={(e) => {
+									e.stopPropagation();
+									explorer.closeTab(tab.id);
+								}}
+							>
+								<PhIcon name="x" size={11} />
+							</button>
+						</div>
+					{/each}
+
+					<div class="flex shrink-0 items-center px-0.5">
+						<Button
+							variant="ghost"
+							size="xs"
+							iconOnly
+							aria-label="New SQL console tab"
+							tooltip="New SQL console"
+							onclick={() => explorer.openConsoleTab()}
+						>
+							<PhIcon name="plus" size={13} />
+						</Button>
+					</div>
+				</div>
 			</div>
 
-			<div class="mb-1 flex shrink-0 items-center gap-1 pl-1">
+			<div class="flex shrink-0 items-center gap-1 pl-1">
+				<DbExplorerTabsPopover
+					{explorer}
+					activeTabId={activeTab?.id}
+					getTabLabel={getTabDisplayLabel}
+				/>
 				<Button
 					variant="ghost"
 					size="xs"
@@ -1011,3 +1104,29 @@
 		}}
 	/>
 {/if}
+
+<style>
+	.db-tab-strip {
+		scrollbar-width: none;
+		-ms-overflow-style: none;
+	}
+
+	.db-tab-strip::-webkit-scrollbar {
+		display: none;
+	}
+
+	.db-tab-strip.fade-left:not(.fade-right) {
+		mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 100%);
+		-webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 100%);
+	}
+
+	.db-tab-strip.fade-right:not(.fade-left) {
+		mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+		-webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+	}
+
+	.db-tab-strip.fade-left.fade-right {
+		mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+		-webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+	}
+</style>

@@ -652,6 +652,22 @@ export class WorkspaceStore {
 		this.sidebarCollapsed[key] = !this.sidebarCollapsed[key];
 	}
 
+	setSidebarWidth(
+		key: 'explorer' | 'scenarios' | 'credentials' | 'command' | 'sync' | 'export' | 'importer' | 'dbExplorer',
+		width: number | null
+	): void {
+		const next: Record<string, number> = { ...(this.data.settings.sidebarWidths ?? {}) };
+		if (width === null || !Number.isFinite(width) || width <= 0) {
+			delete next[key];
+		} else {
+			next[key] = Math.round(width);
+		}
+		this.data.settings.sidebarWidths = Object.keys(next).length > 0 ? next : undefined;
+		this.debouncePersist(async () => {
+			await this.persistSettings();
+		});
+	}
+
 	toggleScenarioBreakpoint(scenarioId: string, stepIndex: number): void {
 		const current = this.scenarioBreakpoints[scenarioId];
 		this.scenarioBreakpoints[scenarioId] = current === stepIndex ? null : stepIndex;
