@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { DbExplorerTable } from '$lib/types/db-explorer';
 import type {
 	DbConnection,
 	ExportFormat,
@@ -31,7 +32,12 @@ import {
 } from '../db/explorer-store';
 import { executeDataImport } from '../db/importer-engine';
 import { compareMigrationSchemas } from '../db/migration-engine';
-import { executeGeneralQuery, isDdlSql, splitSqlStatements } from '../db/query-runner';
+import {
+	executeGeneralQuery,
+	isDdlSql,
+	splitSqlStatements,
+	type GeneralQueryResponse
+} from '../db/query-runner';
 import { executeApiRequest } from '../engines/request-runner';
 import { executeScenario } from '../engines/scenario-runner';
 import { getExportDownload, runLiveExport } from '../export/export-runner';
@@ -111,10 +117,125 @@ function isReadOnlySql(sql: string, dialect: 'pg' | 'mysql'): boolean {
 	return true;
 }
 
-function okJson(payload: unknown): McpToolResult {
+function okText(text: string): McpToolResult {
 	return {
-		content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }]
+		content: [{ type: 'text', text }]
 	};
+}
+
+function okJson(payload: unknown, pretty = false): McpToolResult {
+	return {
+		content: [{ type: 'text', text: pretty ? JSON.stringify(payload, null, 2) : JSON.stringify(payload) }]
+	};
+}
+
+type QueryOutputFormat = 'tsv' | 'csv' | 'compact' | 'full';
+
+function formatCellTsv(val: unknown): string {
+	if (val === null || val === undefined) return 'NULL';
+	const raw = typeof val === 'object' ? JSON.stringify(val) : String(val);
+	return raw.replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+}
+
+function formatCellCsv(val: unknown): string {
+	if (val === null || val === undefined) return '';
+	const raw = typeof val === 'object' ? JSON.stringify(val) : String(val);
+	if (/[",\r\n]/.test(raw)) {
+		return `"${raw.replace(/"/g, '""')}"`;
+	}
+	return raw;
+}
+
+function formatQueryResult(res: GeneralQueryResponse, format: QueryOutputFormat): McpToolResult {
+	if (format === 'full') return okJson(res);
+
+	if (!res.hasResultSet) {
+		if (format === 'compact') {
+			return okJson({
+				ok: true,
+				affectedRows: res.affectedRows,
+				durationMs: res.durationMs,
+				...(res.statementsExecuted > 1 ? { statementsExecuted: res.statementsExecuted } : {}),
+				...(res.ddlExecuted ? { ddlExecuted: true } : {})
+			});
+		}
+		return okText(`# OK · ${res.affectedRows} affected (${res.durationMs}ms)`);
+	}
+
+	const cols =
+		res.columns.length > 0
+			? res.columns.map((c) => c.name)
+			: res.rows.length > 0
+				? Object.keys(res.rows[0]).filter((k) => k !== '__rowKey')
+				: [];
+
+	if (format === 'compact') {
+		return okJson({
+			columns: cols,
+			rows: res.rows.map((r) => cols.map((c) => (r[c] === undefined ? null : r[c]))),
+			rowCount: res.rows.length,
+			durationMs: res.durationMs
+		});
+	}
+
+	if (format === 'csv') {
+		const lines = [cols.map(formatCellCsv).join(',')];
+		for (const row of res.rows) {
+			lines.push(cols.map((c) => formatCellCsv(row[c])).join(','));
+		}
+		return okText(lines.join('\n'));
+	}
+
+	// Default: TSV (highest signal-to-token ratio for LLMs)
+	const lines = [`# ${res.rows.length} rows (${res.durationMs}ms)`, cols.join('\t')];
+	for (const row of res.rows) {
+		lines.push(cols.map((c) => formatCellTsv(row[c])).join('\t'));
+	}
+	return okText(lines.join('\n'));
+}
+
+function formatTableSchemaCompact(table: DbExplorerTable): string {
+	const metaParts: string[] = [];
+	if (table.rowCountEstimate > 0) metaParts.push(`~${table.rowCountEstimate} rows`);
+	if (table.sizeLabel) metaParts.push(table.sizeLabel);
+	const header = metaParts.length > 0 ? `# ${table.name} (${metaParts.join(', ')})` : `# ${table.name}`;
+
+	const lines = [header, 'column\ttype\tflags'];
+	for (const col of table.columns) {
+		const typeStr = col.length ? `${col.type}(${col.length})` : col.type;
+		const flags: string[] = [];
+		if (col.primaryKey) flags.push('PK');
+		if (!col.nullable) flags.push('NOT NULL');
+		if (col.autoIncrement) flags.push('AI');
+		if (col.defaultValue !== null && col.defaultValue !== undefined && col.defaultValue !== '') {
+			flags.push(`DEFAULT ${col.defaultValue}`);
+		}
+		if (col.foreignKeyRef) flags.push(`FK->${col.foreignKeyRef}`);
+		if (col.comment) flags.push(`// ${col.comment.replace(/[\r\n\t]+/g, ' ')}`);
+		lines.push(`${col.name}\t${typeStr}\t${flags.join(', ')}`);
+	}
+
+	const nonPkIndexes = (table.indexes ?? []).filter((idx) => !idx.isPrimary);
+	if (nonPkIndexes.length > 0) {
+		const idxSummary = nonPkIndexes
+			.map((idx) => `${idx.name}(${idx.columns.join(',')})${idx.unique ? ' [UNIQUE]' : ''}`)
+			.join(', ');
+		lines.push(`# indexes: ${idxSummary}`);
+	}
+
+	const fks = (table.constraints ?? []).filter((c) => c.kind === 'FOREIGN KEY' && c.refTable);
+	if (fks.length > 0) {
+		const fkSummary = fks
+			.map((c) => {
+				const ref = c.refDatabase ? `${c.refDatabase}.${c.refTable}` : c.refTable;
+				const refCols = c.refColumns?.length ? `(${c.refColumns.join(',')})` : '';
+				return `${c.columns.join(',')}->${ref}${refCols}`;
+			})
+			.join(', ');
+		lines.push(`# fks: ${fkSummary}`);
+	}
+
+	return lines.join('\n');
 }
 
 function uid(prefix: string): string {
@@ -130,7 +251,12 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 			{
 				name: 'db_list_connections',
 				description: 'List available database connections.',
-				inputSchema: { type: 'object', properties: {} }
+				inputSchema: {
+					type: 'object',
+					properties: {
+						full: { type: 'boolean', description: 'Return full connection metadata (host, port).' }
+					}
+				}
 			},
 			{
 				name: 'db_list_databases',
@@ -140,7 +266,8 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 					required: ['connectionId'],
 					properties: {
 						connectionId: { type: 'string' },
-						refresh: { type: 'boolean', description: 'Bypass schema cache.' }
+						refresh: { type: 'boolean', description: 'Bypass schema cache.' },
+						full: { type: 'boolean', description: 'Return full database metadata objects.' }
 					}
 				}
 			},
@@ -154,13 +281,16 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 						connectionId: { type: 'string' },
 						database: { type: 'string' },
 						table: { type: 'string', description: 'Table name to fetch columns, indexes, and foreign keys.' },
-						refresh: { type: 'boolean', description: 'Bypass schema cache.' }
+						refresh: { type: 'boolean', description: 'Bypass schema cache.' },
+						full: { type: 'boolean', description: 'Return full raw metadata JSON instead of compact summary.' }
 					}
 				}
 			},
 			{
 				name: 'db_query',
-				description: ro ? 'Execute a read-only SQL query.' : 'Execute a SQL query.',
+				description: ro
+					? 'Execute a read-only SQL query. Defaults to compact TSV; pass format="compact" for {columns,rows}, "csv", or "full".'
+					: 'Execute a SQL query. Defaults to compact TSV; pass format="compact" for {columns,rows}, "csv", or "full".',
 				inputSchema: {
 					type: 'object',
 					required: ['connectionId', 'sql'],
@@ -169,14 +299,24 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 						database: { type: 'string' },
 						sql: { type: 'string' },
 						params: { type: 'object' },
-						timeoutMs: { type: 'number' }
+						timeoutMs: { type: 'number' },
+						format: {
+							type: 'string',
+							enum: ['tsv', 'csv', 'compact', 'full'],
+							description: 'Output shape: tsv (default), csv, compact ({columns,rows}), or full.'
+						}
 					}
 				}
 			},
 			{
 				name: 'db_list_saved_queries',
 				description: 'List saved SQL queries (with optional export configuration and :param definitions).',
-				inputSchema: { type: 'object', properties: {} }
+				inputSchema: {
+					type: 'object',
+					properties: {
+						full: { type: 'boolean', description: 'Return full export metadata for each query.' }
+					}
+				}
 			},
 			{
 				name: 'db_run_exporter',
@@ -258,7 +398,8 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 						targetConnectionId: { type: 'string' },
 						targetDatabase: { type: 'string' },
 						targetTable: { type: 'string' },
-						refresh: { type: 'boolean', description: 'Bypass schema cache.' }
+						refresh: { type: 'boolean', description: 'Bypass schema cache.' },
+						full: { type: 'boolean', description: 'Include full source and target table schema objects.' }
 					}
 				}
 			}
@@ -389,7 +530,8 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 					properties: {
 						syncWorkspaceId: { type: 'string' },
 						masterTargetId: { type: 'string' },
-						dir: { type: 'string' }
+						dir: { type: 'string' },
+						full: { type: 'boolean', description: 'Return full file stat metadata objects.' }
 					}
 				}
 			},
@@ -434,7 +576,12 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 			{
 				name: 'api_list',
 				description: 'List available APIs, endpoints, credential names, and scenarios.',
-				inputSchema: { type: 'object', properties: {} }
+				inputSchema: {
+					type: 'object',
+					properties: {
+						full: { type: 'boolean', description: 'Include full endpoint parameter defaults and metadata.' }
+					}
+				}
 			},
 			{
 				name: 'api_call',
@@ -448,7 +595,8 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 						credentialId: { type: 'string' },
 						credentialTag: { type: 'string' },
 						inputs: { type: 'object', additionalProperties: { type: 'string' } },
-						body: { type: 'string' }
+						body: { type: 'string' },
+						full: { type: 'boolean', description: 'Return full response payload including rawText and headers.' }
 					}
 				}
 			}
@@ -464,7 +612,8 @@ export function listToolsForEntrypoint(ep: McpEntrypoint): McpToolDefinition[] {
 						required: ['scenarioId'],
 						properties: {
 							scenarioId: { type: 'string' },
-							stopAfterStepIndex: { type: 'number' }
+							stopAfterStepIndex: { type: 'number' },
+							full: { type: 'boolean', description: 'Include rawText alongside parsed response data.' }
 						}
 					}
 				},
@@ -593,16 +742,26 @@ export async function callToolForEntrypoint(
 
 		switch (toolName) {
 			case 'db_list_connections': {
+				const full = Boolean(args.full);
 				const conns = workspace.connections
 					.filter((c): c is DbConnection => c.type === 'db' && allowedDbIds.has(c.id))
-					.map((c) => ({
-						id: c.id,
-						name: c.name,
-						engine: c.engine,
-						host: c.host,
-						port: c.port,
-						database: c.database
-					}));
+					.map((c) =>
+						full
+							? {
+									id: c.id,
+									name: c.name,
+									engine: c.engine,
+									host: c.host,
+									port: c.port,
+									database: c.database
+								}
+							: {
+									id: c.id,
+									name: c.name,
+									engine: c.engine,
+									...(c.database ? { database: c.database } : {})
+								}
+					);
 				return okJson({ connections: conns });
 			}
 
@@ -610,7 +769,10 @@ export async function callToolForEntrypoint(
 				const connId = String(args.connectionId ?? '');
 				requireAllowedDb(connId);
 				const data = await listExplorerDatabases(workspace, connId, Boolean(args.refresh));
-				return okJson(data);
+				if (args.full) return okJson(data);
+				return okJson({
+					databases: data.databases.map((d) => d.name)
+				});
 			}
 
 			case 'db_list_tables': {
@@ -625,7 +787,8 @@ export async function callToolForEntrypoint(
 						args.table.trim(),
 						Boolean(args.refresh)
 					);
-					return okJson(detail);
+					if (args.full) return okJson(detail);
+					return okText(formatTableSchemaCompact(detail));
 				}
 				const objs = await listExplorerDatabaseObjects(
 					workspace,
@@ -633,7 +796,14 @@ export async function callToolForEntrypoint(
 					database,
 					Boolean(args.refresh)
 				);
-				return okJson(objs);
+				if (args.full) return okJson(objs);
+				return okJson({
+					tables: objs.tables.map((t) => t.name),
+					...(objs.views.length > 0 ? { views: objs.views.map((v) => v.name) } : {}),
+					...(objs.routines.length > 0
+						? { routines: objs.routines.map((r) => `${r.name} (${r.kind})`) }
+						: {})
+				});
 			}
 
 			case 'db_query': {
@@ -651,10 +821,14 @@ export async function callToolForEntrypoint(
 					params: (args.params as Record<string, unknown>) ?? undefined,
 					timeoutMs: typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined
 				});
-				return okJson(res);
+				const rawFmt = typeof args.format === 'string' ? args.format : 'tsv';
+				const format: QueryOutputFormat =
+					rawFmt === 'csv' || rawFmt === 'compact' || rawFmt === 'full' ? rawFmt : 'tsv';
+				return formatQueryResult(res, format);
 			}
 
 			case 'db_list_saved_queries': {
+				const full = Boolean(args.full);
 				const allowedWsIds = new Set(getService(ep, 'database')?.workspaceIds ?? []);
 				const allSaved = await listSavedQueries(workspace.settings.dataDir);
 				const list = allSaved
@@ -663,19 +837,32 @@ export async function callToolForEntrypoint(
 							allowedDbIds.has(q.connectionId) &&
 							(!q.workspaceId || allowedWsIds.has(q.workspaceId))
 					)
-					.map((q) => ({
-						id: q.id,
-						workspaceId: q.workspaceId,
-						name: q.name,
-						connectionId: q.connectionId,
-						database: q.database,
-						format: q.format ?? 'xlsx',
-						params: q.params ?? [],
-						sheetName: q.sheetName,
-						sheetField: q.sheetField,
-						defaultFilename: q.defaultFilename,
-						updatedAt: q.updatedAt
-					}));
+					.map((q) =>
+						full
+							? {
+									id: q.id,
+									workspaceId: q.workspaceId,
+									name: q.name,
+									connectionId: q.connectionId,
+									database: q.database,
+									format: q.format ?? 'xlsx',
+									params: q.params ?? [],
+									sheetName: q.sheetName,
+									sheetField: q.sheetField,
+									defaultFilename: q.defaultFilename,
+									updatedAt: q.updatedAt
+								}
+							: {
+									id: q.id,
+									name: q.name,
+									connectionId: q.connectionId,
+									...(q.database ? { database: q.database } : {}),
+									format: q.format ?? 'xlsx',
+									...(q.params && q.params.length > 0
+										? { params: q.params.map((p) => p.name) }
+										: {})
+								}
+					);
 				return okJson({ savedQueries: list });
 			}
 
@@ -853,7 +1040,14 @@ export async function callToolForEntrypoint(
 					targetTable: typeof args.targetTable === 'string' ? args.targetTable : undefined,
 					refresh: Boolean(args.refresh)
 				});
-				return okJson(diff);
+				if (args.full) return okJson(diff);
+				return okJson({
+					source: diff.sourceLabel,
+					target: diff.targetLabel,
+					summary: diff.summary,
+					...(diff.warnings.length > 0 ? { warnings: diff.warnings } : {}),
+					sql: diff.sqlScript
+				});
 			}
 
 			case 'db_run_import': {
@@ -1050,9 +1244,15 @@ export async function callToolForEntrypoint(
 				const masterId = String(args.masterTargetId || sw.masterTargetId || sw.targets[0]?.id || '');
 				const dir = typeof args.dir === 'string' ? args.dir : '';
 				const res = await sftpSyncDriver.compare(sw, masterId, '', dir, dir, allSsh);
+				if (args.full) {
+					return okJson({
+						dir: res.resolvedDir ?? dir,
+						entries: res.masterEntries
+					});
+				}
 				return okJson({
 					dir: res.resolvedDir ?? dir,
-					entries: res.masterEntries
+					entries: res.masterEntries.map((e) => (e.type === 'directory' ? `${e.name}/` : e.name))
 				});
 			}
 
@@ -1134,29 +1334,51 @@ export async function callToolForEntrypoint(
 			}
 
 			case 'api_list': {
+				const full = Boolean(args.full);
 				const apis = workspace.apis
 					.filter((a) => allowedApiIds.has(a.id))
-					.map((a) => ({
-						id: a.id,
-						slug: a.slug,
-						name: a.name,
-						protocol: a.protocol,
-						base: a.base,
-						endpoints: a.endpoints.map((e, idx) => ({
-							index: idx,
-							id: e.id,
-							method: e.method,
-							path: e.path,
-							name: e.name,
-							params: e.params
-						})),
-						credentials: workspace.credentials
+					.map((a) => {
+						const creds = workspace.credentials
 							.filter((c) => c.api === a.id)
-							.map((c) => ({ id: c.id, name: c.name, source: c.source })),
-						scenarios: workspace.scenarios
+							.map((c) => (full ? { id: c.id, name: c.name, source: c.source } : { id: c.id, name: c.name }));
+						const scenarios = workspace.scenarios
 							.filter((s) => s.api === a.id)
-							.map((s) => ({ id: s.id, name: s.name, stepCount: s.steps.length }))
-					}));
+							.map((s) => ({ id: s.id, name: s.name, ...(full ? { stepCount: s.steps.length } : {}) }));
+
+						if (full) {
+							return {
+								id: a.id,
+								slug: a.slug,
+								name: a.name,
+								protocol: a.protocol,
+								base: a.base,
+								endpoints: a.endpoints.map((e, idx) => ({
+									index: idx,
+									id: e.id,
+									method: e.method,
+									path: e.path,
+									name: e.name,
+									params: e.params
+								})),
+								credentials: creds,
+								scenarios
+							};
+						}
+
+						return {
+							id: a.id,
+							name: a.name,
+							endpoints: a.endpoints.map((e, idx) => ({
+								index: idx,
+								method: e.method,
+								path: e.path,
+								name: e.name,
+								...(e.params.length > 0 ? { params: e.params.map((p) => p.key).filter(Boolean) } : {})
+							})),
+							...(creds.length > 0 ? { credentials: creds } : {}),
+							...(scenarios.length > 0 ? { scenarios } : {})
+						};
+					});
 				return okJson({ apis });
 			}
 
@@ -1182,7 +1404,14 @@ export async function callToolForEntrypoint(
 					inputs: (args.inputs as Record<string, string>) ?? undefined,
 					body: typeof args.body === 'string' ? args.body : undefined
 				});
-				return okJson(res);
+				if (args.full) return okJson(res);
+				return okJson({
+					status: res.status,
+					ms: res.ms,
+					...(res.data !== undefined && res.data !== null
+						? { data: res.data }
+						: { text: res.rawText })
+				});
 			}
 
 			case 'api_run_scenario': {
@@ -1194,7 +1423,22 @@ export async function callToolForEntrypoint(
 				const res = await executeScenario(scenarioId, {
 					stopAfterStepIndex: typeof args.stopAfterStepIndex === 'number' ? args.stopAfterStepIndex : undefined
 				});
-				return okJson(res);
+				if (args.full) return okJson(res);
+				// Strip duplicate rawText when parsed data is present
+				const stripRaw = (val: unknown): unknown => {
+					if (Array.isArray(val)) return val.map(stripRaw);
+					if (val && typeof val === 'object') {
+						const obj = val as Record<string, unknown>;
+						const out: Record<string, unknown> = {};
+						for (const [k, v] of Object.entries(obj)) {
+							if (k === 'rawText' && obj.data !== undefined && obj.data !== null) continue;
+							out[k] = stripRaw(v);
+						}
+						return out;
+					}
+					return val;
+				};
+				return okJson(stripRaw(res));
 			}
 
 			case 'api_create_scenario': {
