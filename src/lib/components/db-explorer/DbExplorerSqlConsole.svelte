@@ -1290,18 +1290,13 @@
       </div>
     </div>
 
-    {#if tab.explainOpen}
-      <DbExplorerExplainPanel
-        result={tab.explainResult}
-        loading={tab.explainLoading}
-        error={tab.explainError}
-        onRerun={() => requestExplainSql()}
-        onClose={() => (tab.explainOpen = false)}
-        onInsertSql={(proposedSql) => {
-          const base = tab.sql.trimEnd();
-          tab.sql = base ? `${base}\n\n${proposedSql}` : proposedSql;
-        }}
-      />
-    {/if}
+    <DbExplorerExplainPanel
+      open={Boolean(tab.explainOpen)}
+      result={tab.explainResult}
+      loading={tab.explainLoading}
+      error={tab.explainError}
+      onRerun={() => requestExplainSql()}
+      onClose={() => (tab.explainOpen = false)}
+    />
   </div>
 </div>
