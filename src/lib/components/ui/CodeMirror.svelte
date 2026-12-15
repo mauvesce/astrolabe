@@ -417,18 +417,14 @@
 		];
 	});
 
-	function buildAriaExt(label: string, isSingleLine: boolean): Extension {
-		return EditorView.contentAttributes.of(
-			isSingleLine
-				? {
-						'aria-label': label,
-						autocomplete: 'off',
-						spellcheck: 'false'
-					}
-				: {
-						'aria-label': label
-					}
-		);
+	function buildAriaExt(label: string): Extension {
+		return EditorView.contentAttributes.of({
+			'aria-label': label,
+			autocomplete: 'off',
+			autocorrect: 'off',
+			autocapitalize: 'off',
+			spellcheck: 'false'
+		});
 	}
 
 	onMount(() => {
@@ -458,7 +454,7 @@
 					...(singleLine ? [singleLineFilter] : [keymap.of([indentWithTab])]),
 					indentUnit.of(' '.repeat(Math.max(1, tabSize))),
 					EditorState.tabSize.of(Math.max(1, tabSize)),
-					ariaCompartment.of(buildAriaExt(ariaLabel, singleLine)),
+					ariaCompartment.of(buildAriaExt(ariaLabel)),
 					themeCompartment.of(buildThemeExt(isDarkTheme(), compact, lineNumbers, singleLine)),
 					langCompartment.of([]),
 					readonlyCompartment.of([
@@ -572,10 +568,9 @@
 
 	$effect(() => {
 		const nextLabel = ariaLabel;
-		const isSingle = singleLine;
 		if (!view) return;
 		view.dispatch({
-			effects: ariaCompartment.reconfigure(buildAriaExt(nextLabel, isSingle))
+			effects: ariaCompartment.reconfigure(buildAriaExt(nextLabel))
 		});
 	});
 

@@ -1,4 +1,4 @@
-export type SqlDialectName = 'mysql' | 'postgres' | 'sqlite' | 'standard';
+export type SqlDialectName = 'mysql' | 'postgresql' | 'sqlite' | 'tsql' | 'sql';
 
 export interface SqlForeignKeyMeta {
 	database?: string;

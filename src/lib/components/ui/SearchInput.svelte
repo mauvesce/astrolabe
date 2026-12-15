@@ -47,6 +47,10 @@
 		bind:value
 		{placeholder}
 		{disabled}
+		autocomplete="off"
+		autocorrect="off"
+		autocapitalize="off"
+		spellcheck={false}
 		aria-label={ariaLabel}
 		class="bench-input {size === 'sm' ? 'h-7 pl-7 pr-6 text-xs' : 'pl-8 pr-8'}"
 		{...rest as HTMLInputAttributes}

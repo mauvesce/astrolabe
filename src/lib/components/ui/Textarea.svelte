@@ -29,7 +29,24 @@
 </script>
 
 {#if value !== undefined}
-	<textarea bind:this={el} bind:value class={mergedClass} {...rest as HTMLTextareaAttributes}></textarea>
+	<textarea
+		bind:this={el}
+		autocomplete="off"
+		autocorrect="off"
+		autocapitalize="off"
+		spellcheck={false}
+		bind:value
+		class={mergedClass}
+		{...rest as HTMLTextareaAttributes}
+	></textarea>
 {:else}
-	<textarea bind:this={el} class={mergedClass} {...rest as HTMLTextareaAttributes}></textarea>
+	<textarea
+		bind:this={el}
+		autocomplete="off"
+		autocorrect="off"
+		autocapitalize="off"
+		spellcheck={false}
+		class={mergedClass}
+		{...rest as HTMLTextareaAttributes}
+	></textarea>
 {/if}

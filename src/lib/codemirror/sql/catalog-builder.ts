@@ -11,8 +11,10 @@ import type {
 
 export function engineToSqlDialect(engine?: SqlEngine | string): SqlDialectName {
 	if (engine === 'mysql') return 'mysql';
-	if (engine === 'postgres') return 'postgres';
-	return 'standard';
+	if (engine === 'postgres' || engine === 'postgresql') return 'postgresql';
+	if (engine === 'mssql' || engine === 'tsql') return 'tsql';
+	if (engine === 'sqlite') return 'sqlite';
+	return 'sql';
 }
 
 function resolveColumnFk(

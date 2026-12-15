@@ -252,7 +252,7 @@ describe("Phase 1: SQL Intelligence Engine", () => {
       expect(state.field(sqlSchemaField).defaultDatabase).toBe("app_db");
 
       const nextCatalog: SqlSchemaCatalog = {
-        dialect: "postgres",
+        dialect: "postgresql",
         defaultDatabase: "public",
         databases: {
           public: { accounts: { columns: [{ name: "id", type: "int" }] } },

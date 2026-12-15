@@ -1,5 +1,5 @@
 import { autocompletion } from '@codemirror/autocomplete';
-import { MySQL, PostgreSQL, SQLite, StandardSQL, type SQLDialect } from '@codemirror/lang-sql';
+import { MSSQL, MySQL, PostgreSQL, SQLite, StandardSQL, type SQLDialect } from '@codemirror/lang-sql';
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { createSqlCompletionSource } from './completion-source';
 import {
@@ -21,7 +21,7 @@ export { buildJoinOnCompletions } from './join-on-suggestions';
 export const setSqlSchemaEffect = StateEffect.define<SqlSchemaCatalog>();
 
 export const sqlSchemaField = StateField.define<SqlSchemaCatalog>({
-	create: () => ({ dialect: 'standard', databases: {} }),
+	create: () => ({ dialect: 'sql', databases: {} }),
 	update(value, tr) {
 		for (const effect of tr.effects) {
 			if (effect.is(setSqlSchemaEffect)) return effect.value;
@@ -34,8 +34,10 @@ function resolveDialect(name: SqlDialectName): SQLDialect {
 	switch (name) {
 		case 'mysql':
 			return MySQL;
-		case 'postgres':
+		case 'postgresql':
 			return PostgreSQL;
+		case 'tsql':
+			return MSSQL;
 		case 'sqlite':
 			return SQLite;
 		default:

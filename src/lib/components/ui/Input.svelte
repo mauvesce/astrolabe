@@ -39,7 +39,24 @@
 </script>
 
 {#if value !== undefined}
-	<input bind:this={el} autocapitalize="off" bind:value class={mergedClass} {...rest as HTMLInputAttributes} />
+	<input
+		bind:this={el}
+		autocomplete="off"
+		autocorrect="off"
+		autocapitalize="off"
+		spellcheck={false}
+		bind:value
+		class={mergedClass}
+		{...rest as HTMLInputAttributes}
+	/>
 {:else}
-	<input bind:this={el} autocapitalize="off" class={mergedClass} {...rest as HTMLInputAttributes} />
+	<input
+		bind:this={el}
+		autocomplete="off"
+		autocorrect="off"
+		autocapitalize="off"
+		spellcheck={false}
+		class={mergedClass}
+		{...rest as HTMLInputAttributes}
+	/>
 {/if}

@@ -2305,8 +2305,46 @@ export class WorkspaceStore {
 		}
 	}
 
+	private isTauriDesktop(): boolean {
+		return (
+			typeof window !== 'undefined' &&
+			('__TAURI__' in window || '__TAURI_INTERNALS__' in window)
+		);
+	}
+
+	private async saveFileInTauri(payload: {
+		filename: string;
+		content?: string;
+		base64?: string;
+		exportDownloadId?: string;
+	}): Promise<void> {
+		try {
+			const res = await fetch('/api/workspace/save-file', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(payload)
+			});
+			const data = (await res.json().catch(() => ({}))) as {
+				saved?: boolean;
+				cancelled?: boolean;
+				path?: string;
+				error?: string;
+			};
+			if (!res.ok || (!data.saved && !data.cancelled && data.error)) {
+				this.exportProgressError = data.error || `Failed to save file (HTTP ${res.status}).`;
+			}
+		} catch (err) {
+			this.exportProgressError =
+				err instanceof Error ? err.message : 'Failed to save file.';
+		}
+	}
+
 	triggerTextDownload(filename: string, content: string, mimeType: string): void {
 		if (typeof document === 'undefined') return;
+		if (this.isTauriDesktop()) {
+			void this.saveFileInTauri({ filename, content });
+			return;
+		}
 		const blob = new Blob([content], { type: mimeType });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
@@ -2320,6 +2358,39 @@ export class WorkspaceStore {
 
 	triggerDownloadUrl(filename: string, url: string): void {
 		if (typeof document === 'undefined') return;
+		if (this.isTauriDesktop()) {
+			try {
+				const parsed = new URL(url, window.location.origin);
+				const downloadId =
+					parsed.pathname === '/api/exports' ? parsed.searchParams.get('download') : null;
+				if (downloadId) {
+					void this.saveFileInTauri({ filename, exportDownloadId: downloadId });
+					return;
+				}
+			} catch {
+				// Fall through to fetch + base64
+			}
+			void (async () => {
+				try {
+					const res = await fetch(url);
+					if (!res.ok) {
+						this.exportProgressError = `Failed to fetch download (HTTP ${res.status}).`;
+						return;
+					}
+					const buf = new Uint8Array(await res.arrayBuffer());
+					let binary = '';
+					const chunkSize = 0x8000;
+					for (let i = 0; i < buf.length; i += chunkSize) {
+						binary += String.fromCharCode(...buf.subarray(i, i + chunkSize));
+					}
+					await this.saveFileInTauri({ filename, base64: btoa(binary) });
+				} catch (err) {
+					this.exportProgressError =
+						err instanceof Error ? err.message : 'Failed to save download.';
+				}
+			})();
+			return;
+		}
 		const a = document.createElement('a');
 		a.href = url;
 		a.download = filename;

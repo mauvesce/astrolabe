@@ -146,7 +146,9 @@
 		aria-label={ariaLabel}
 		{placeholder}
 		autocomplete="off"
-		spellcheck="false"
+		autocorrect="off"
+		autocapitalize="off"
+		spellcheck={false}
 		{value}
 		oninput={handleInput}
 		onkeydown={handleKeyDown}

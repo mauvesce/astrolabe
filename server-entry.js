@@ -1,6 +1,11 @@
 import http from 'node:http';
-import { handler } from './build/handler.js';
 import { embeddedAssets } from './embedded-assets.js';
+
+if (!process.env.BODY_SIZE_LIMIT) {
+  process.env.BODY_SIZE_LIMIT = 'Infinity';
+}
+
+const { handler } = await import('./build/handler.js');
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 0);

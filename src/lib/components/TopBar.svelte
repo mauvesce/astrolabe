@@ -183,6 +183,8 @@
           placeholder="path/to/dir or file…"
           aria-label="Current directory or file path"
           autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
           spellcheck={false}
           onkeydown={(e: KeyboardEvent) => {
             if (e.key === "Escape") {

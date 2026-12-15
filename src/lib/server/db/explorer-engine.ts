@@ -1358,7 +1358,7 @@ export async function introspectExplorerSqlCatalog(
 			return {
 				connectionId,
 				database: targetDb,
-				dialect: 'postgres',
+				dialect: 'postgresql',
 				cachedAt: new Date().toISOString(),
 				tables
 			};

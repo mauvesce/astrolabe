@@ -655,6 +655,8 @@
 							aria-label="Entrypoint path"
 							placeholder="/mcp/dev"
 							autocomplete="off"
+							autocorrect="off"
+							autocapitalize="off"
 							spellcheck={false}
 							class="h-full min-w-0 flex-1 border-0 bg-transparent px-0.5 font-mono text-xs text-ink focus:outline-none"
 							value={ep.path}

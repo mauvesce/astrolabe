@@ -39,6 +39,7 @@ pub fn run() {
                 .expect("failed to create `astrolabe-server` binary command")
                 .env("HOST", "127.0.0.1")
                 .env("PORT", "0")
+                .env("BODY_SIZE_LIMIT", "Infinity")
                 .env("APP_SESSION_TOKEN", &token);
 
             if let Some(config_dir) = app_config_dir {
