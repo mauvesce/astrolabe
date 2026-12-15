@@ -1,5 +1,6 @@
 import { sliceAllStatements, tokenizeSql } from '$lib/codemirror/sql';
 import type {
+	DbExplainResult,
 	DbExplorerBootstrapPayload,
 	DbExplorerCachedCatalogEntry,
 	DbExplorerCachedSqlCatalog,
@@ -1578,6 +1579,7 @@ export class DbExplorerStore {
 
 		tab.loading = true;
 		tab.error = null;
+		tab.consoleResultTab = 'results';
 
 		const conn = this.getConnection(tab.connectionId);
 		const startedAt = Date.now();
@@ -2103,6 +2105,55 @@ export class DbExplorerStore {
 		await this.executeConsoleSql(tabId, sql, { resetPage });
 	}
 
+	async explainConsoleSql(tabId: string, sqlOverride?: string) {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || tab.kind !== 'console') return;
+		if (!tab.connectionId) {
+			this.showToast('Select a database connection before explaining SQL', 'error');
+			return;
+		}
+
+		const rawSql = (sqlOverride ?? tab.sql).trim();
+		if (!rawSql) return;
+
+		tab.explainLoading = true;
+		tab.explainError = null;
+		tab.consoleResultTab = 'explain';
+
+		let typedParams: Record<string, unknown> | undefined;
+		if (tab.consoleParams && tab.consoleParams.length > 0) {
+			const out: Record<string, unknown> = {};
+			for (const p of tab.consoleParams) {
+				const raw = tab.consoleParamValues?.[p.name] ?? p.defaultValue ?? '';
+				if (p.type === 'number') {
+					const trimmed = String(raw).trim();
+					out[p.name] = trimmed !== '' && !Number.isNaN(Number(trimmed)) ? Number(trimmed) : null;
+				} else if (p.type === 'date') {
+					const trimmed = String(raw).trim();
+					out[p.name] = trimmed !== '' ? trimmed : null;
+				} else {
+					out[p.name] = String(raw ?? '');
+				}
+			}
+			typedParams = out;
+		}
+
+		try {
+			const res = await this.postQuery<{ ok: boolean; explain: DbExplainResult }>({
+				action: 'explain',
+				connectionId: tab.connectionId,
+				database: tab.database || undefined,
+				sql: rawSql,
+				...(typedParams ? { params: typedParams } : {})
+			});
+			tab.explainResult = res.explain;
+		} catch (err) {
+			tab.explainError = err instanceof Error ? err.message : 'Failed to explain SQL query.';
+		} finally {
+			tab.explainLoading = false;
+		}
+	}
+
 	async executeConsoleSql(
 		tabId: string,
 		sqlOverride?: string,
@@ -2132,6 +2183,7 @@ export class DbExplorerStore {
 
 		tab.loading = true;
 		tab.error = null;
+		tab.consoleResultTab = 'results';
 
 		const conn = this.getConnection(tab.connectionId);
 		const startedAt = Date.now();

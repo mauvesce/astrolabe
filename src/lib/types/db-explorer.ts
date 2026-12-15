@@ -302,9 +302,56 @@ export interface DbExplorerTab {
 	consoleParams?: ExportQueryParam[];
 	consoleParamValues?: Record<string, string>;
 	exportConfig?: DbExplorerTabExportConfig;
-	consoleResultTab: 'results' | 'sql' | 'messages';
+	consoleResultTab: 'results' | 'sql' | 'messages' | 'explain';
 	consoleMessages: Array<{ level: 'info' | 'warn' | 'error'; text: string; time: string }>;
 	consoleAffectedRows: number | null;
+	explainResult?: DbExplainResult | null;
+	explainLoading?: boolean;
+	explainError?: string | null;
+}
+
+export type ExplainSeverity = 'good' | 'warn' | 'critical';
+
+export interface ExplainStep {
+	id: string;
+	depth: number;
+	title: string;
+	operation: string;
+	table?: string;
+	index?: string;
+	estimatedRows?: number;
+	actualRows?: number;
+	actualTimeMs?: number;
+	cost?: number;
+	filter?: string;
+	severity: ExplainSeverity;
+	explanation: string;
+	badges?: string[];
+}
+
+export interface ExplainRecommendation {
+	id: string;
+	severity: 'warn' | 'critical';
+	title: string;
+	reason: string;
+	proposedSql?: string;
+}
+
+export interface DbExplainResult {
+	engine: 'postgres' | 'mysql';
+	sql: string;
+	analyzed: boolean;
+	health: ExplainSeverity;
+	headline: string;
+	summary: string;
+	totalCost?: number;
+	executionTimeMs?: number;
+	planningTimeMs?: number;
+	estimatedRows?: number;
+	steps: ExplainStep[];
+	recommendations: ExplainRecommendation[];
+	rawPlan: unknown;
+	durationMs: number;
 }
 
 export interface DbExplorerCachedTableItem {

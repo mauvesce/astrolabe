@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { loadWorkspace } from '$lib/server/workspace/fs-store';
+import { explainQuery } from '$lib/server/db/explain-analyzer';
 import {
 	beginTxSession,
 	cancelActiveQuery,
@@ -55,6 +56,39 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 			const result = await cancelActiveQuery(workspace, queryId);
 			return json({ ok: true, ...result });
+		}
+
+		if (action === 'explain') {
+			const connectionId = String(body.connectionId || '').trim();
+			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
+			const sql = typeof body.sql === 'string' ? body.sql : '';
+			if (!connectionId) {
+				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+			}
+			if (!sql.trim()) {
+				return json({ ok: false, error: 'SQL query cannot be empty.' }, { status: 400 });
+			}
+
+			const rawTimeout = Number(body.timeoutMs);
+			const timeoutMs =
+				Number.isFinite(rawTimeout) && rawTimeout > 0
+					? Math.max(1000, Math.min(300000, Math.floor(rawTimeout)))
+					: 30000;
+
+			const params =
+				body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+					? (body.params as Record<string, unknown>)
+					: undefined;
+
+			const explain = await explainQuery(workspace, {
+				connectionId,
+				database: database || undefined,
+				sql,
+				params,
+				timeoutMs
+			});
+
+			return json({ ok: true, explain });
 		}
 
 		if (action === 'execute') {
