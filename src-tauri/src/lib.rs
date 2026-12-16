@@ -1,9 +1,50 @@
 use rand::{distributions::Alphanumeric, Rng};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt};
 
 struct SidecarState(Arc<Mutex<Option<CommandChild>>>);
+
+fn launch_pending_update_if_present(config_dir: &PathBuf) {
+    #[cfg(target_os = "windows")]
+    let script_path = config_dir.join("updates").join("pending-install.ps1");
+    #[cfg(not(target_os = "windows"))]
+    let script_path = config_dir.join("updates").join("pending-install.sh");
+
+    if !script_path.is_file() {
+        return;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+            ])
+            .arg(&script_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = Command::new("/bin/bash")
+            .arg(&script_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
 
 fn generate_session_token() -> String {
     rand::thread_rng()
@@ -17,6 +58,8 @@ fn generate_session_token() -> String {
 pub fn run() {
     let sidecar_child: Arc<Mutex<Option<CommandChild>>> = Arc::new(Mutex::new(None));
     let sidecar_for_exit = sidecar_child.clone();
+    let config_dir_state: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let config_dir_for_exit = config_dir_state.clone();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -26,11 +69,11 @@ pub fn run() {
             let app_handle = app.handle().clone();
 
             // Resolve native OS config directory via Tauri's PathResolver
-            let app_config_dir = app
-                .path()
-                .app_config_dir()
-                .ok()
-                .map(|p| p.to_string_lossy().to_string());
+            let app_config_dir_path = app.path().app_config_dir().ok();
+            if let Some(ref p) = app_config_dir_path {
+                *config_dir_state.lock().unwrap() = Some(p.clone());
+            }
+            let app_config_dir = app_config_dir_path.map(|p| p.to_string_lossy().to_string());
 
             // Spawn the compiled SvelteKit server binary
             let mut sidecar_cmd = app
@@ -106,6 +149,9 @@ pub fn run() {
         if let tauri::RunEvent::Exit = event {
             if let Some(child) = sidecar_for_exit.lock().unwrap().take() {
                 let _ = child.kill();
+            }
+            if let Some(config_dir) = config_dir_for_exit.lock().unwrap().clone() {
+                launch_pending_update_if_present(&config_dir);
             }
         }
     });

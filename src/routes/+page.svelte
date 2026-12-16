@@ -17,6 +17,8 @@
 	import SyncView from '$lib/components/SyncView.svelte';
 	import TooltipLayer from '$lib/components/TooltipLayer.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
+	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
+	import UpdateModal from '$lib/components/UpdateModal.svelte';
 	import WorkspaceSetupModal from '$lib/components/WorkspaceSetupModal.svelte';
 	import { NavRail, type NavRailItem } from '$lib/components/ui';
 	import { WorkspaceStore } from '$lib/stores/workspace.svelte';
@@ -67,7 +69,14 @@
 		};
 		window.addEventListener('hashchange', onHashChange);
 		void store.refreshActiveConnections();
-		return () => window.removeEventListener('hashchange', onHashChange);
+		const updateTimer = setTimeout(() => {
+			void store.updater.check(true);
+		}, 2500);
+		return () => {
+			clearTimeout(updateTimer);
+			store.updater.destroy();
+			window.removeEventListener('hashchange', onHashChange);
+		};
 	});
 
 	$effect(() => {
@@ -130,36 +139,66 @@
 		});
 	});
 
-	let railFooterItems = $derived<NavRailItem[]>([
-		{
-			id: 'ai-prompts',
-			label: 'AI Prompts',
-			icon: 'sparkle',
-			active: store.modal === 'ai-prompts',
-			tooltip: 'AI workspace prompts'
-		},
-		{
-			id: 'connections',
-			label: 'Connections',
-			icon: 'plugs-connected',
-			badge:
-				store.activeConnections.length + store.activeDbConnections.length > 0
-					? store.activeConnections.length + store.activeDbConnections.length
-					: undefined,
-			active: store.modal === 'connections',
-			tooltip:
-				store.activeConnections.length + store.activeDbConnections.length > 0
-					? `Active connections (${store.activeConnections.length + store.activeDbConnections.length})`
-					: 'Active connections'
-		},
-		{
-			id: 'settings',
-			label: 'Settings',
-			icon: 'sliders-horizontal',
-			active: store.modal === 'settings',
-			tooltip: 'Settings'
+	let railFooterItems = $derived.by<NavRailItem[]>(() => {
+		const items: NavRailItem[] = [];
+		if (store.updater.hasUpdate) {
+			const ust = store.updater.state;
+			const tag = ust.release?.tag || '';
+			items.push({
+				id: 'update',
+				label:
+					ust.phase === 'downloading'
+						? `Updating ${ust.percent}%`
+						: ust.phase === 'ready'
+							? ust.installOnClose
+								? 'Queued on close'
+								: 'Install update'
+							: 'Update',
+				icon: ust.phase === 'ready' ? 'check-circle' : 'arrow-circle-up',
+				badge: ust.phase === 'downloading' ? `${ust.percent}%` : '!',
+				active: store.updater.modalOpen,
+				tooltip:
+					ust.phase === 'downloading'
+						? `Downloading ${tag} (${ust.percent}%)`
+						: ust.phase === 'ready'
+							? ust.installOnClose
+								? `Update ${tag} will install when you close Astrolabe`
+								: `Update ${tag} ready to install`
+							: `Update ${tag} available`
+			});
 		}
-	]);
+		items.push(
+			{
+				id: 'ai-prompts',
+				label: 'AI Prompts',
+				icon: 'sparkle',
+				active: store.modal === 'ai-prompts',
+				tooltip: 'AI workspace prompts'
+			},
+			{
+				id: 'connections',
+				label: 'Connections',
+				icon: 'plugs-connected',
+				badge:
+					store.activeConnections.length + store.activeDbConnections.length > 0
+						? store.activeConnections.length + store.activeDbConnections.length
+						: undefined,
+				active: store.modal === 'connections',
+				tooltip:
+					store.activeConnections.length + store.activeDbConnections.length > 0
+						? `Active connections (${store.activeConnections.length + store.activeDbConnections.length})`
+						: 'Active connections'
+			},
+			{
+				id: 'settings',
+				label: 'Settings',
+				icon: 'sliders-horizontal',
+				active: store.modal === 'settings',
+				tooltip: 'Settings'
+			}
+		);
+		return items;
+	});
 
 	function handleKeydown(ev: KeyboardEvent) {
 		if (ev.key === 'Escape' && store.exportSettingsModalOpen) {
@@ -172,6 +211,10 @@
 		}
 		if (ev.key === 'Escape' && store.syncProgressModalOpen && !store.syncPushing) {
 			store.syncProgressModalOpen = false;
+			return;
+		}
+		if (ev.key === 'Escape' && store.updater.modalOpen) {
+			store.updater.closeModal();
 			return;
 		}
 		if (ev.key === 'Escape' && store.modal) {
@@ -207,7 +250,13 @@
 		ariaLabel="Workspace mode"
 		onChange={(id) => (store.mode = id as AppMode)}
 		footerItems={railFooterItems}
-		onFooterClick={(id) => (store.modal = id as 'connections' | 'settings' | 'ai-prompts')}
+		onFooterClick={(id) => {
+			if (id === 'update') {
+				store.updater.openModal();
+			} else {
+				store.modal = id as 'connections' | 'settings' | 'ai-prompts';
+			}
+		}}
 	/>
 
 	<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -275,5 +324,9 @@
 <DbWorkspaceModal {store} />
 
 <WorkspaceSetupModal {store} />
+
+<UpdateBanner updater={store.updater} />
+
+<UpdateModal updater={store.updater} />
 
 <TooltipLayer />

@@ -58,6 +58,7 @@ import type {
 	WorkspaceUiState
 } from '$lib/types/workspace';
 import { DbExplorerStore } from './db-explorer.svelte';
+import { UpdaterStore } from './updater.svelte';
 
 export function uid(): string {
 	return Math.random().toString(36).slice(2, 7);
@@ -127,6 +128,7 @@ export class WorkspaceStore {
 	tab = $state<ApiTab>('explorer');
 	dbTab = $state<DbTab>('explorer');
 	dbExplorer = new DbExplorerStore();
+	updater = new UpdaterStore();
 
 	activeApiId = $state<string>('reb');
 	epIndex = $state<number>(0);

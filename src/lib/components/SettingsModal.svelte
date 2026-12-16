@@ -16,6 +16,7 @@
 		Field,
 		Input,
 		Modal,
+		ProgressBar,
 		SegmentedControl,
 		Select,
 		SidebarItem,
@@ -144,10 +145,10 @@
 		}
 	}
 
-	const navItems: Array<{ id: SettingsSection; label: string }> = [
-		{ id: 'connections', label: 'Connections' },
-		{ id: 'mcp', label: 'MCP' },
-		{ id: 'general', label: 'General' }
+	const navItems: Array<{ id: SettingsSection; label: string; icon: string }> = [
+		{ id: 'connections', label: 'Connections', icon: 'plugs-connected' },
+		{ id: 'mcp', label: 'MCP', icon: 'cpu' },
+		{ id: 'general', label: 'General', icon: 'sliders-horizontal' }
 	];
 
 	const connTabItems: SegmentedItem[] = [
@@ -256,29 +257,54 @@
 	class="lg:flex-row"
 >
 	<!-- Modal Left Nav -->
-	<nav class="flex flex-none flex-row gap-0.5 overflow-auto bg-canvas p-2 lg:w-modal-nav lg:flex-col">
-		<div class="hidden px-2.5 pb-3 pt-2.5 text-sm font-semibold lg:block">Settings</div>
+	<nav
+		aria-label="Settings sections"
+		class="flex flex-none flex-row gap-0.5 overflow-auto bg-canvas p-2 lg:w-modal-nav lg:flex-col"
+	>
+		<div class="hidden px-2.5 pb-2.5 pt-2 text-sm font-semibold tracking-tight lg:block">
+			Settings
+		</div>
 
 		{#each navItems as item (item.id)}
+			{@const isActive = store.settingsSection === item.id}
 			<button
 				type="button"
-				class="flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-r1 px-2.5 text-left transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.98] {store.settingsSection === item.id
-					? 'bg-sel font-medium'
-					: 'hover:bg-hover'}"
+				aria-current={isActive ? 'page' : undefined}
+				class="flex min-h-8 items-center gap-2 whitespace-nowrap rounded-r1 px-2.5 text-left text-xs transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.98] {isActive
+					? 'bg-sel font-medium text-ink'
+					: 'text-ink-muted hover:bg-hover hover:text-ink'}"
 				onclick={() => (store.settingsSection = item.id)}
 			>
-				{item.label}
+				<PhIcon name={item.icon} active={isActive} size={15} class="shrink-0" />
+				<span class="flex-1">{item.label}</span>
+				{#if item.id === 'general' && store.updater.hasUpdate}
+					<span
+						class="h-1.5 w-1.5 shrink-0 rounded-full bg-acc"
+						aria-label="Update available"
+					></span>
+				{/if}
 			</button>
 		{/each}
 
 		<span class="flex-1"></span>
 
+		<div class="hidden pt-2 shadow-inset-top lg:block">
+			<button
+				type="button"
+				class="flex min-h-8 w-full items-center gap-2 whitespace-nowrap rounded-r1 px-2.5 text-left text-xs text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98]"
+				onclick={onClose}
+			>
+				<PhIcon name="x" size={14} class="shrink-0" />
+				<span>Close</span>
+			</button>
+		</div>
 		<button
 			type="button"
-			class="flex min-h-8 items-center gap-2.5 whitespace-nowrap rounded-r1 px-2.5 text-left transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.98]"
+			class="flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-r1 px-2.5 text-left text-xs text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] lg:hidden"
 			onclick={onClose}
 		>
-			Close
+			<PhIcon name="x" size={14} class="shrink-0" />
+			<span>Close</span>
 		</button>
 	</nav>
 
@@ -570,57 +596,157 @@
 			<McpSettingsPanel {store} />
 		{:else}
 			<div class="flex-1 overflow-auto p-5">
-				<div class="max-w-narrow">
-					<div class="mb-2 mt-1 text-xs font-semibold text-ink-muted">Theme</div>
-					<SegmentedControl
-						items={themeItems}
-						value={store.data.settings.theme}
-						ariaLabel="Theme"
-						onChange={(id) => store.persistSettings(id as ThemeMode)}
-					/>
+				<div class="max-w-narrow divide-y divide-line">
+					<!-- Appearance -->
+					<section class="pb-5">
+						<div class="mb-1 text-xs font-semibold text-ink">Appearance</div>
+						<p class="mb-3 text-xs text-ink-muted">
+							Match your OS theme or lock Astrolabe to light or dark mode.
+						</p>
+						<SegmentedControl
+							items={themeItems}
+							value={store.data.settings.theme}
+							ariaLabel="Theme"
+							onChange={(id) => store.persistSettings(id as ThemeMode)}
+						/>
+					</section>
 
-					<div class="mb-2 mt-5 text-xs font-semibold text-ink-muted">Storage</div>
-					<Field label="Workspace directory" class="mb-3">
-						<div class="flex items-center gap-2">
-							<Input
-								mono
-								class="flex-1"
-								value={store.data.settings.dataDir}
-								oninput={(e: Event) => {
-									store.data.settings.dataDir = (e.currentTarget as HTMLInputElement).value;
-									dataDirNotice = '';
-									dataDirError = '';
-								}}
-								onkeydown={(e: KeyboardEvent) => {
-									if (e.key === 'Enter') void applyDataDir();
-								}}
-							/>
-							<Button
-								variant="default"
-								disabled={pickingDataDir}
-								onclick={browseDataDir}
-							>
-								<PhIcon name="folder-open" />
-								<span>{pickingDataDir ? 'Opening…' : 'Browse…'}</span>
-							</Button>
-							<Button
-								variant="primary"
-								disabled={!store.data.settings.dataDir.trim()}
-								onclick={applyDataDir}
-							>
-								Apply
-							</Button>
+					<!-- Workspace Storage -->
+					<section class="py-5">
+						<div class="mb-1 text-xs font-semibold text-ink">Workspace storage</div>
+						<p class="mb-3 text-xs text-ink-muted">
+							APIs, saved queries, scripts, and cached state are stored as files in this directory.
+						</p>
+						<Field label="Workspace directory">
+							<div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+								<Input
+									mono
+									class="min-w-0 flex-1"
+									value={store.data.settings.dataDir}
+									oninput={(e: Event) => {
+										store.data.settings.dataDir = (e.currentTarget as HTMLInputElement).value;
+										dataDirNotice = '';
+										dataDirError = '';
+									}}
+									onkeydown={(e: KeyboardEvent) => {
+										if (e.key === 'Enter') void applyDataDir();
+									}}
+								/>
+								<div class="flex shrink-0 items-center gap-2">
+									<Button
+										variant="default"
+										disabled={pickingDataDir}
+										onclick={browseDataDir}
+									>
+										<PhIcon name="folder-open" />
+										<span>{pickingDataDir ? 'Opening…' : 'Browse…'}</span>
+									</Button>
+									<Button
+										variant="primary"
+										disabled={!store.data.settings.dataDir.trim()}
+										onclick={applyDataDir}
+									>
+										Apply
+									</Button>
+								</div>
+							</div>
+							{#if dataDirError}
+								<StatusNotice tone="error" compact class="mt-2">
+									{dataDirError}
+								</StatusNotice>
+							{:else if dataDirNotice}
+								<StatusNotice tone="success" compact class="mt-2">
+									{dataDirNotice}
+								</StatusNotice>
+							{/if}
+						</Field>
+					</section>
+
+					<!-- Updates -->
+					<section class="pt-5">
+						<div class="flex flex-wrap items-start justify-between gap-3">
+							<div class="min-w-0">
+								<div class="flex items-center gap-2">
+									<span class="text-xs font-semibold text-ink">Updates</span>
+									<span class="rounded bg-field px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
+										v{store.updater.state.currentVersion}
+									</span>
+								</div>
+								<div class="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
+									<span
+										aria-hidden="true"
+										class="h-1.5 w-1.5 shrink-0 rounded-full {store.updater.state.phase === 'error'
+											? 'bg-danger'
+											: store.updater.state.phase === 'up-to-date' || store.updater.state.phase === 'ready'
+												? 'bg-method-get'
+												: store.updater.hasUpdate || store.updater.state.phase === 'checking'
+													? 'bg-acc'
+													: 'bg-ink-muted/40'}"
+									></span>
+									<span>
+										{#if store.updater.state.phase === 'checking'}
+											Checking GitHub releases…
+										{:else if store.updater.state.phase === 'up-to-date'}
+											You are running the latest version.
+										{:else if store.updater.state.phase === 'downloading'}
+											Downloading {store.updater.state.release?.tag}…
+										{:else if store.updater.state.phase === 'ready'}
+											{store.updater.state.installOnClose
+												? `${store.updater.state.release?.tag} will install when you close Astrolabe.`
+												: `${store.updater.state.release?.tag} is ready to install.`}
+										{:else if store.updater.state.phase === 'available'}
+											Update {store.updater.state.release?.tag} is available.
+										{:else if store.updater.state.phase === 'error'}
+											{store.updater.state.error || 'Could not check for updates.'}
+										{:else}
+											Checks GitHub releases automatically on launch.
+										{/if}
+									</span>
+								</div>
+							</div>
+
+							<div class="flex shrink-0 items-center gap-1.5">
+								{#if store.updater.hasUpdate}
+									<Button
+										variant="primary"
+										size="sm"
+										onclick={() => {
+											onClose();
+											store.updater.openModal();
+										}}
+									>
+										<PhIcon name="arrow-circle-up" size={14} />
+										<span>View update</span>
+									</Button>
+								{/if}
+								<Button
+									variant="default"
+									size="sm"
+									disabled={store.updater.state.phase === 'checking' ||
+										store.updater.state.phase === 'downloading' ||
+										store.updater.state.phase === 'installing'}
+									onclick={() => void store.updater.check(false)}
+								>
+									<PhIcon
+										name="arrows-clockwise"
+										size={14}
+										class={store.updater.state.phase === 'checking' ? 'animate-spin' : ''}
+									/>
+									<span>{store.updater.state.phase === 'checking' ? 'Checking…' : 'Check now'}</span>
+								</Button>
+							</div>
 						</div>
-						{#if dataDirError}
-							<StatusNotice tone="error" compact class="mt-2">
-								{dataDirError}
-							</StatusNotice>
-						{:else if dataDirNotice}
-							<StatusNotice tone="success" compact class="mt-2">
-								{dataDirNotice}
-							</StatusNotice>
+
+						{#if store.updater.state.phase === 'downloading'}
+							<div class="mt-3">
+								<ProgressBar
+									compact
+									label={`Downloading ${store.updater.state.release?.tag || 'update'}`}
+									percent={store.updater.state.totalBytes > 0 ? store.updater.state.percent : null}
+								/>
+							</div>
 						{/if}
-					</Field>
+					</section>
 				</div>
 			</div>
 		{/if}
