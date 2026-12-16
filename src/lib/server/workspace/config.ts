@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { WorkspaceSettings } from '$lib/types/workspace';
 
-const APP_IDENTIFIER = 'com.example.astrolabebench';
+const APP_IDENTIFIER = 'com.mauvesce.astrolabebench';
 
 export const DEFAULT_APP_SETTINGS: WorkspaceSettings = {
 	theme: 'system',

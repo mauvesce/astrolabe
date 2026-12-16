@@ -57,7 +57,7 @@
 							{:else if st.phase === 'installing'}
 								Installing {rel.tag}…
 							{:else if st.phase === 'ready'}
-								{st.installOnClose ? `${rel.tag} queued on close` : `${rel.tag} ready to install`}
+								{rel.tag} ready to install
 							{:else}
 								Update available
 							{/if}
@@ -104,12 +104,12 @@
 							percent={null}
 							ariaLabel={`Installing ${rel.tag}`}
 						/>
-						<p class="text-[11px] leading-snug text-ink-muted">
-							Astrolabe will close, apply permissions, and relaunch.
-						</p>
 					</div>
 				{:else if st.phase === 'ready'}
-					<div class="mt-3 flex flex-wrap items-center gap-1.5">
+					<p class="mt-1.5 text-[11px] leading-snug text-ink-muted">
+						Will install automatically when you close Astrolabe.
+					</p>
+					<div class="mt-2.5 flex flex-wrap items-center gap-1.5">
 						{#if st.isDesktopApp}
 							<Button
 								variant="primary"
@@ -118,23 +118,7 @@
 								onclick={() => void updater.installNow()}
 							>
 								<PhIcon name="arrows-clockwise" size={12} />
-								<span>Update & Restart</span>
-							</Button>
-							<Button
-								variant="ghost"
-								size="xs"
-								active={st.installOnClose}
-								aria-pressed={st.installOnClose}
-								disabled={updater.busyAction}
-								tooltip={st.installOnClose
-									? 'Cancel installing on close'
-									: 'Install automatically when you quit Astrolabe'}
-								onclick={() => void updater.setInstallOnClose(!st.installOnClose)}
-							>
-								{#if st.installOnClose}
-									<PhIcon name="check" size={12} class="text-acc" />
-								{/if}
-								<span>On close</span>
+								<span>Restart now</span>
 							</Button>
 						{:else}
 							<Button variant="primary" size="xs" onclick={() => updater.openModal()}>

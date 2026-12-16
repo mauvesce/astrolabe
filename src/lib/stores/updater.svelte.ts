@@ -205,38 +205,6 @@ export class UpdaterStore {
 		}
 	}
 
-	async setInstallOnClose(enabled: boolean): Promise<void> {
-		if (this.state.phase !== 'ready') return;
-		this.busyAction = true;
-		try {
-			const res = await fetch('/api/updater', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action: enabled ? 'schedule_on_close' : 'cancel_on_close' })
-			});
-			const body = (await res.json().catch(() => ({}))) as {
-				ok?: boolean;
-				error?: string;
-				state?: UpdaterState;
-			};
-			if (body.state) {
-				this.state = body.state;
-			} else if (!res.ok) {
-				this.state = {
-					...this.state,
-					error: body.error || 'Failed to update install-on-close setting'
-				};
-			}
-		} catch (err) {
-			this.state = {
-				...this.state,
-				error: err instanceof Error ? err.message : 'Failed to update install-on-close setting'
-			};
-		} finally {
-			this.busyAction = false;
-		}
-	}
-
 	dismissBanner(): void {
 		const tag = this.state.release?.tag || '';
 		this.dismissedTag = tag;

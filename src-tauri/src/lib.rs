@@ -1,4 +1,8 @@
 use rand::{distributions::Alphanumeric, Rng};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -19,30 +23,35 @@ fn launch_pending_update_if_present(config_dir: &PathBuf) {
 
     #[cfg(target_os = "windows")]
     {
-        let _ = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-            ])
-            .arg(&script_path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+        ])
+        .arg(&script_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        let _ = cmd.spawn();
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = Command::new("/bin/bash")
-            .arg(&script_path)
+        let mut cmd = Command::new("/bin/bash");
+        cmd.arg(&script_path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let _ = cmd.spawn();
     }
 }
 
@@ -121,6 +130,8 @@ pub fn run() {
                                     .build()
                                     .expect("Failed to build main WebView window");
                                 }
+                            } else if trimmed == "QUIT_FOR_UPDATE" {
+                                app_handle.exit(0);
                             } else {
                                 println!("[sveltekit] {}", trimmed);
                             }

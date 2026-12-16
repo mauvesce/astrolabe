@@ -94,9 +94,9 @@
 					Astrolabe will close, apply permissions and ad-hoc signing, replace the app, and relaunch automatically.
 				</p>
 			</div>
-		{:else if st.phase === 'ready' && st.installOnClose}
+		{:else if st.phase === 'ready'}
 			<StatusNotice tone="info" compact>
-				{rel?.tag} is downloaded and queued — it will install automatically when you quit Astrolabe.
+				{rel?.tag} is downloaded and will install automatically when you close Astrolabe.
 			</StatusNotice>
 		{/if}
 
@@ -181,24 +181,7 @@
 	{#snippet footer()}
 		<div class="flex w-full flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-1.5">
-				{#if st.phase === 'ready' && st.isDesktopApp}
-					<Button
-						variant="ghost"
-						size="sm"
-						active={st.installOnClose}
-						aria-pressed={st.installOnClose}
-						disabled={updater.busyAction}
-						onclick={() => void updater.setInstallOnClose(!st.installOnClose)}
-					>
-						<PhIcon
-							name={st.installOnClose ? 'check-circle' : 'clock'}
-							weight={st.installOnClose ? 'fill' : 'regular'}
-							size={14}
-							class={st.installOnClose ? 'text-acc' : ''}
-						/>
-						<span>{st.installOnClose ? 'Queued on close' : 'Install on close'}</span>
-					</Button>
-				{:else if st.phase !== 'downloading' && st.phase !== 'installing'}
+				{#if st.phase !== 'downloading' && st.phase !== 'installing' && st.phase !== 'ready'}
 					<Button
 						variant="ghost"
 						size="sm"
@@ -238,7 +221,7 @@
 						onclick={() => void updater.installNow()}
 					>
 						<PhIcon name="arrows-clockwise" size={14} />
-						<span>Update & Restart</span>
+						<span>Restart now</span>
 					</Button>
 				{/if}
 			</div>

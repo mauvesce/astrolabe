@@ -106,141 +106,182 @@ function buildUnixInstallScript(opts: {
 	stagedFile: string;
 	tag: string;
 	relaunch: boolean;
-	waitForPid?: number;
 	pendingMarkerPath: string;
 }): string {
 	const staged = shellQuote(opts.stagedFile);
 	const stagedDir = shellQuote(path.dirname(opts.stagedFile));
 	const marker = shellQuote(opts.pendingMarkerPath);
+	const updatesDir = shellQuote(getUpdatesDir());
+	const logFile = shellQuote(path.join(getUpdatesDir(), 'install.log'));
 	const appName = shellQuote(APP_NAME);
 	const relaunchFlag = opts.relaunch ? '1' : '0';
-	const waitPid = opts.waitForPid ? String(opts.waitForPid) : '';
 
 	if (process.platform === 'darwin') {
 		return `#!/usr/bin/env bash
 set -euo pipefail
 
+UPDATES_DIR=${updatesDir}
+LOG_FILE=${logFile}
+LOCK_DIR="\${UPDATES_DIR}/install.lock"
 STAGED_DMG=${staged}
 STAGED_DIR=${stagedDir}
 PENDING_SCRIPT=${marker}
 APP_NAME=${appName}
 RELAUNCH=${relaunchFlag}
-WAIT_PID=${shellQuote(waitPid)}
-MOUNT_POINT="$(mktemp -d)"
+MOUNT_POINT=""
+
+mkdir -p "$UPDATES_DIR"
+exec >>"$LOG_FILE" 2>&1
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Starting macOS update (relaunch=$RELAUNCH)..."
+
+# Atomic lock so RunEvent::Exit and fallback cannot run concurrently
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  echo "Another update install is already running; exiting."
+  exit 0
+fi
 
 cleanup() {
   if [ -n "$MOUNT_POINT" ] && [ -d "$MOUNT_POINT" ]; then
     hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || hdiutil detach "$MOUNT_POINT" -force -quiet 2>/dev/null || true
     rmdir "$MOUNT_POINT" 2>/dev/null || true
   fi
+  rm -rf "$LOCK_DIR" 2>/dev/null || true
   rm -f "$PENDING_SCRIPT" 2>/dev/null || true
 }
 trap cleanup EXIT
 
 if [ ! -f "$STAGED_DMG" ]; then
+  echo "Staged DMG not found at $STAGED_DMG; nothing to install."
   exit 0
 fi
 
-# Give the app a moment to finish shutting down cleanly
-if [ -n "$WAIT_PID" ]; then
-  for _ in $(seq 1 20); do
-    if ! kill -0 "$WAIT_PID" 2>/dev/null; then
-      break
-    fi
-    sleep 0.25
-  done
-fi
+# Wait briefly for Tauri/sidecar to finish exiting cleanly
+for _ in $(seq 1 12); do
+  if ! pgrep -x "$APP_NAME" >/dev/null 2>&1 && ! pgrep -x "astrolabe-desktop" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
 
 if [ "$RELAUNCH" = "1" ]; then
-  if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
-    osascript -e "tell application \\"${APP_NAME}\\" to quit" >/dev/null 2>&1 || true
-    for _ in $(seq 1 20); do
-      if ! pgrep -x "$APP_NAME" >/dev/null 2>&1; then
-        break
-      fi
-      sleep 0.25
-    done
-    pkill -x "$APP_NAME" 2>/dev/null || true
-    pkill -x "astrolabe-server" 2>/dev/null || true
+  if pgrep -x "$APP_NAME" >/dev/null 2>&1 || pgrep -x "astrolabe-desktop" >/dev/null 2>&1; then
+    echo "Stopping running $APP_NAME..."
+    pkill -TERM -x "$APP_NAME" 2>/dev/null || true
+    pkill -TERM -x "astrolabe-desktop" 2>/dev/null || true
+    pkill -TERM -x "astrolabe-server" 2>/dev/null || true
+    sleep 0.5
+    pkill -KILL -x "$APP_NAME" 2>/dev/null || true
+    pkill -KILL -x "astrolabe-desktop" 2>/dev/null || true
+    pkill -KILL -x "astrolabe-server" 2>/dev/null || true
   fi
 else
-  # Wait briefly for Tauri/sidecar to finish exiting after RunEvent::Exit
-  for _ in $(seq 1 20); do
-    if ! pgrep -x "$APP_NAME" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 0.25
-  done
-  pkill -x "astrolabe-server" 2>/dev/null || true
+  pkill -TERM -x "astrolabe-server" 2>/dev/null || true
 fi
 
+MOUNT_POINT="$(mktemp -d)"
 xattr -dr com.apple.quarantine "$STAGED_DMG" 2>/dev/null || true
-hdiutil attach "$STAGED_DMG" -mountpoint "$MOUNT_POINT" -nobrowse -quiet
+hdiutil attach "$STAGED_DMG" -mountpoint "$MOUNT_POINT" -nobrowse -quiet </dev/null
+
+SRC_APP="\${MOUNT_POINT}/\${APP_NAME}.app"
+if [ ! -d "$SRC_APP" ]; then
+  SRC_APP="$(find "$MOUNT_POINT" -maxdepth 2 -name "*.app" -print -quit || true)"
+fi
+if [ -z "$SRC_APP" ] || [ ! -d "$SRC_APP" ]; then
+  echo "Error: Could not find .app bundle inside mounted DMG."
+  exit 1
+fi
 
 DEST_APP="/Applications/\${APP_NAME}.app"
-SRC_APP="\${MOUNT_POINT}/\${APP_NAME}.app"
+echo "Installing $SRC_APP -> $DEST_APP..."
 
 if [ -w "/Applications" ]; then
   rm -rf "$DEST_APP"
-  cp -R "$SRC_APP" "/Applications/"
+  cp -R "$SRC_APP" "$DEST_APP"
   xattr -cr "$DEST_APP" 2>/dev/null || true
   chmod +x "\${DEST_APP}/Contents/MacOS/"* 2>/dev/null || true
   if command -v codesign >/dev/null 2>&1; then
     codesign --force --deep --sign - "$DEST_APP" 2>/dev/null || true
   fi
 else
-  osascript -e "do shell script \\"rm -rf '$DEST_APP' && cp -R '$SRC_APP' '/Applications/' && xattr -cr '$DEST_APP' && chmod +x '$DEST_APP/Contents/MacOS/'* && codesign --force --deep --sign - '$DEST_APP'\\" with administrator privileges"
+  osascript -e "do shell script \\"rm -rf '$DEST_APP' && cp -R '$SRC_APP' '$DEST_APP' && xattr -cr '$DEST_APP' && chmod +x '$DEST_APP/Contents/MacOS/'* && codesign --force --deep --sign - '$DEST_APP'\\" with administrator privileges"
 fi
 
 rm -rf "$STAGED_DIR" 2>/dev/null || true
+echo "Update installed successfully."
 
 if [ "$RELAUNCH" = "1" ]; then
+  echo "Relaunching $DEST_APP..."
   open "$DEST_APP"
 fi
 `;
 	}
 
-	// Linux AppImage update (matching scripts/install.sh)
+	// Linux AppImage update (matching scripts/install.sh, respecting $APPIMAGE if launched as an AppImage)
+	const explicitTargetBin = process.env.APPIMAGE?.trim()
+		? shellQuote(process.env.APPIMAGE.trim())
+		: '""';
+
 	return `#!/usr/bin/env bash
 set -euo pipefail
 
+UPDATES_DIR=${updatesDir}
+LOG_FILE=${logFile}
+LOCK_DIR="\${UPDATES_DIR}/install.lock"
 STAGED_FILE=${staged}
 STAGED_DIR=${stagedDir}
 PENDING_SCRIPT=${marker}
 APP_NAME=${appName}
 RELAUNCH=${relaunchFlag}
-WAIT_PID=${shellQuote(waitPid)}
+EXPLICIT_TARGET=${explicitTargetBin}
+
+mkdir -p "$UPDATES_DIR"
+exec >>"$LOG_FILE" 2>&1
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Starting Linux update (relaunch=$RELAUNCH)..."
+
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  echo "Another update install is already running; exiting."
+  exit 0
+fi
 
 cleanup() {
+  rm -rf "$LOCK_DIR" 2>/dev/null || true
   rm -f "$PENDING_SCRIPT" 2>/dev/null || true
 }
 trap cleanup EXIT
 
 if [ ! -f "$STAGED_FILE" ]; then
+  echo "Staged file not found at $STAGED_FILE; nothing to install."
   exit 0
 fi
 
-if [ -n "$WAIT_PID" ]; then
-  for _ in $(seq 1 20); do
-    if ! kill -0 "$WAIT_PID" 2>/dev/null; then
-      break
-    fi
-    sleep 0.25
-  done
-fi
+# Wait briefly for Tauri/sidecar to finish exiting cleanly
+for _ in $(seq 1 12); do
+  if ! pgrep -x "astrolabe-desktop" >/dev/null 2>&1 && ! pgrep -x "astrolabe-server" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
 
 if [ "$RELAUNCH" = "1" ]; then
-  pkill -f "astrolabe" 2>/dev/null || true
+  pkill -TERM -x "astrolabe-desktop" 2>/dev/null || true
+  pkill -TERM -x "astrolabe-server" 2>/dev/null || true
   sleep 0.5
+  pkill -KILL -x "astrolabe-desktop" 2>/dev/null || true
+  pkill -KILL -x "astrolabe-server" 2>/dev/null || true
+else
+  pkill -TERM -x "astrolabe-server" 2>/dev/null || true
 fi
 
 INSTALL_DIR="\${HOME}/.local/bin"
 DESKTOP_DIR="\${HOME}/.local/share/applications"
-TARGET_BIN="\${INSTALL_DIR}/astrolabe"
-mkdir -p "$INSTALL_DIR" "$DESKTOP_DIR"
+TARGET_BIN="\${EXPLICIT_TARGET:-\${INSTALL_DIR}/astrolabe}"
+mkdir -p "$(dirname "$TARGET_BIN")" "$DESKTOP_DIR"
 
-chmod +x "$STAGED_FILE"
-mv -f "$STAGED_FILE" "$TARGET_BIN"
+# Stage next to TARGET_BIN before atomic rename to avoid EXDEV / ETXTBSY
+TMP_TARGET="\${TARGET_BIN}.new"
+cp -f "$STAGED_FILE" "$TMP_TARGET"
+chmod +x "$TMP_TARGET"
+mv -f "$TMP_TARGET" "$TARGET_BIN"
 rm -rf "$STAGED_DIR" 2>/dev/null || true
 
 cat > "\${DESKTOP_DIR}/astrolabe.desktop" <<EOF
@@ -252,8 +293,11 @@ Categories=Development;Utility;
 Terminal=false
 EOF
 
+echo "Linux update installed to $TARGET_BIN."
+
 if [ "$RELAUNCH" = "1" ]; then
-  nohup "$TARGET_BIN" >/dev/null 2>&1 &
+  echo "Relaunching $TARGET_BIN..."
+  nohup "$TARGET_BIN" </dev/null >/dev/null 2>&1 &
 fi
 `;
 }
@@ -266,25 +310,84 @@ function buildWindowsInstallScript(opts: {
 	const staged = psQuote(opts.stagedFile);
 	const stagedDir = psQuote(path.dirname(opts.stagedFile));
 	const marker = psQuote(opts.pendingMarkerPath);
+	const updatesDir = psQuote(getUpdatesDir());
+	const logFile = psQuote(path.join(getUpdatesDir(), 'install.log'));
+	const relaunchBool = opts.relaunch ? '$true' : '$false';
 	return `$ErrorActionPreference = "Stop"
+$updatesDir = ${updatesDir}
+$logFile = ${logFile}
+$lockDir = Join-Path $updatesDir "install.lock"
 $stagedFile = ${staged}
 $stagedDir = ${stagedDir}
 $pendingScript = ${marker}
+$relaunch = ${relaunchBool}
+
+New-Item -ItemType Directory -Path $updatesDir -Force | Out-Null
+function Write-Log([string]$msg) {
+    $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    Add-Content -Path $logFile -Value "[$ts] $msg" -ErrorAction SilentlyContinue
+}
+
+# Atomic lock so RunEvent::Exit and fallback cannot run concurrently
+try {
+    [System.IO.Directory]::CreateDirectory($lockDir) | Out-Null
+    $lockMarker = Join-Path $lockDir "pid"
+    if (Test-Path $lockMarker) {
+        Write-Log "Another update install is already running; exiting."
+        exit 0
+    }
+    Set-Content -Path $lockMarker -Value $PID
+} catch {
+    exit 0
+}
 
 try {
-    if (-not (Test-Path $stagedFile)) { exit 0 }
-    Start-Sleep -Seconds 1
-    foreach ($proc in @("Astrolabe", "astrolabe-server")) {
+    Write-Log "Starting Windows update (relaunch=$relaunch)..."
+    if (-not (Test-Path $stagedFile)) {
+        Write-Log "Staged installer not found at $stagedFile; exiting."
+        exit 0
+    }
+
+    $procNames = @("Astrolabe", "astrolabe-desktop", "astrolabe-server")
+    # Wait up to 3s for Tauri/sidecar to finish exiting cleanly
+    for ($i = 0; $i -lt 12; $i++) {
+        $alive = $procNames | ForEach-Object { Get-Process -Name $_ -ErrorAction SilentlyContinue }
+        if (-not $alive) { break }
+        Start-Sleep -Milliseconds 250
+    }
+
+    foreach ($proc in $procNames) {
         Get-Process -Name $proc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
     Start-Sleep -Milliseconds 500
+
+    Write-Log "Running silent installer: $stagedFile"
     if ($stagedFile -match '\\.msi$') {
         Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", $stagedFile, "/qn", "/norestart") -Wait
     } else {
         Start-Process -FilePath $stagedFile -ArgumentList @("/S") -Wait
     }
+    Write-Log "Installer finished."
+
+    if ($relaunch) {
+        $candidates = @(
+            (Join-Path $env:LOCALAPPDATA "Astrolabe\\Astrolabe.exe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\\Astrolabe\\Astrolabe.exe"),
+            (Join-Path $env:ProgramFiles "Astrolabe\\Astrolabe.exe")
+        )
+        $exe = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+        if ($exe) {
+            Write-Log "Relaunching $exe..."
+            Start-Process -FilePath $exe
+        } else {
+            Write-Log "Could not locate Astrolabe.exe to relaunch."
+        }
+    }
+} catch {
+    Write-Log "Update failed: $($_.Exception.Message)"
 } finally {
     Remove-Item -Path $stagedDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $lockDir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $pendingScript -Force -ErrorAction SilentlyContinue
 }
 `;
@@ -394,7 +497,6 @@ export async function checkForUpdates(): Promise<UpdaterState> {
 			}
 		}
 
-		const armed = fsSync.existsSync(getPendingScriptPath());
 		state = {
 			...state,
 			phase: stagedPath ? 'ready' : 'available',
@@ -403,10 +505,13 @@ export async function checkForUpdates(): Promise<UpdaterState> {
 			downloadedBytes: stagedPath ? (release.assetSize ?? 0) : 0,
 			totalBytes: release.assetSize ?? 0,
 			percent: stagedPath ? 100 : 0,
-			installOnClose: Boolean(stagedPath && armed),
+			installOnClose: Boolean(stagedPath),
 			checkedAt,
 			error: null
 		};
+		if (stagedPath && !fsSync.existsSync(getPendingScriptPath())) {
+			await writePendingInstallScript(stagedPath, release.tag, false);
+		}
 		return getUpdaterState();
 	} catch (err) {
 		state = {
@@ -511,6 +616,9 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 				});
 			}
 
+			// Default to installing automatically when the user closes the app
+			await writePendingInstallScript(finalPath, release.tag, false);
+
 			state = {
 				...state,
 				phase: 'ready',
@@ -518,6 +626,7 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 				downloadedBytes: downloaded,
 				totalBytes: totalBytes || downloaded,
 				percent: 100,
+				installOnClose: true,
 				error: null
 			};
 			return getUpdaterState();
@@ -537,25 +646,25 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 	return activeDownloadPromise;
 }
 
-export async function scheduleInstallOnClose(): Promise<UpdaterState> {
-	if (!state.stagedFilePath || !state.release) {
-		throw new Error('Download the update first before scheduling install on close.');
-	}
-
+async function writePendingInstallScript(
+	stagedFile: string,
+	tag: string,
+	relaunch: boolean
+): Promise<string> {
 	const pendingPath = getPendingScriptPath();
 	await fs.mkdir(path.dirname(pendingPath), { recursive: true });
 
 	const content =
 		process.platform === 'win32'
 			? buildWindowsInstallScript({
-					stagedFile: state.stagedFilePath,
-					relaunch: false,
+					stagedFile,
+					relaunch,
 					pendingMarkerPath: pendingPath
 				})
 			: buildUnixInstallScript({
-					stagedFile: state.stagedFilePath,
-					tag: state.release.tag,
-					relaunch: false,
+					stagedFile,
+					tag,
+					relaunch,
 					pendingMarkerPath: pendingPath
 				});
 
@@ -563,22 +672,22 @@ export async function scheduleInstallOnClose(): Promise<UpdaterState> {
 	if (process.platform !== 'win32') {
 		await fs.chmod(pendingPath, 0o755);
 	}
-
-	state = {
-		...state,
-		installOnClose: true,
-		error: null
-	};
-	return getUpdaterState();
+	return pendingPath;
 }
 
-export async function cancelInstallOnClose(): Promise<UpdaterState> {
-	await fs.rm(getPendingScriptPath(), { force: true }).catch(() => {});
-	state = {
-		...state,
-		installOnClose: false
-	};
-	return getUpdaterState();
+function spawnDetachedInstallScript(scriptPath: string): void {
+	const child =
+		process.platform === 'win32'
+			? spawn(
+					'powershell.exe',
+					['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+					{ detached: true, stdio: 'ignore' }
+				)
+			: spawn('/bin/bash', [scriptPath], {
+					detached: true,
+					stdio: 'ignore'
+				});
+	child.unref();
 }
 
 export async function installUpdateNow(): Promise<UpdaterState> {
@@ -586,54 +695,33 @@ export async function installUpdateNow(): Promise<UpdaterState> {
 		throw new Error('No downloaded update is ready to install.');
 	}
 
-	// Remove any pending-on-close script so Tauri's RunEvent::Exit doesn't double-run it
-	const pendingPath = getPendingScriptPath();
-	await fs.rm(pendingPath, { force: true }).catch(() => {});
-
-	const runScriptName = process.platform === 'win32' ? 'run-install-now.ps1' : 'run-install-now.sh';
-	const runScriptPath = path.join(getUpdatesDir(), runScriptName);
-	await fs.mkdir(path.dirname(runScriptPath), { recursive: true });
-
-	const content =
-		process.platform === 'win32'
-			? buildWindowsInstallScript({
-					stagedFile: state.stagedFilePath,
-					relaunch: true,
-					pendingMarkerPath: runScriptPath
-				})
-			: buildUnixInstallScript({
-					stagedFile: state.stagedFilePath,
-					tag: state.release.tag,
-					relaunch: true,
-					waitForPid: process.pid,
-					pendingMarkerPath: runScriptPath
-				});
-
-	await fs.writeFile(runScriptPath, content, 'utf-8');
-	if (process.platform !== 'win32') {
-		await fs.chmod(runScriptPath, 0o755);
-	}
+	const pendingPath = await writePendingInstallScript(
+		state.stagedFilePath,
+		state.release.tag,
+		true
+	);
 
 	state = {
 		...state,
 		phase: 'installing',
-		installOnClose: false,
+		installOnClose: true,
 		error: null
 	};
 
-	const child =
-		process.platform === 'win32'
-			? spawn(
-					'powershell.exe',
-					['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', runScriptPath],
-					{ detached: true, stdio: 'ignore' }
-				)
-			: spawn('/bin/bash', [runScriptPath], {
-					detached: true,
-					stdio: 'ignore'
-				});
-
-	child.unref();
+	if (isDesktopRuntime()) {
+		// Ask Tauri wrapper to exit cleanly so RunEvent::Exit launches pending-install.sh;
+		// also schedule a fallback detached spawn in case an older Tauri binary doesn't handle QUIT_FOR_UPDATE.
+		setTimeout(() => {
+			console.log('QUIT_FOR_UPDATE');
+		}, 120);
+		setTimeout(() => {
+			if (fsSync.existsSync(pendingPath)) {
+				spawnDetachedInstallScript(pendingPath);
+			}
+		}, 1200);
+	} else {
+		spawnDetachedInstallScript(pendingPath);
+	}
 
 	return getUpdaterState();
 }

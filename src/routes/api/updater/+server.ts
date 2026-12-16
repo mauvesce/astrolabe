@@ -1,12 +1,10 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import {
-	cancelInstallOnClose,
 	checkForUpdates,
 	downloadUpdate,
 	getUpdaterState,
-	installUpdateNow,
-	scheduleInstallOnClose
+	installUpdateNow
 } from '$lib/server/updater/updater-engine';
 
 export const GET: RequestHandler = async () => {
@@ -24,25 +22,13 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		if (action === 'download') {
-			// Kick off download asynchronously so client can poll live progress
 			void downloadUpdate();
-			// Yield briefly so phase transitions to 'downloading' before returning
 			await new Promise((r) => setTimeout(r, 20));
 			return json({ ok: true, state: getUpdaterState() });
 		}
 
 		if (action === 'install_now') {
 			const state = await installUpdateNow();
-			return json({ ok: true, state });
-		}
-
-		if (action === 'schedule_on_close') {
-			const state = await scheduleInstallOnClose();
-			return json({ ok: true, state });
-		}
-
-		if (action === 'cancel_on_close') {
-			const state = await cancelInstallOnClose();
 			return json({ ok: true, state });
 		}
 

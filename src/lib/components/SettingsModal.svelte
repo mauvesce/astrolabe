@@ -691,9 +691,7 @@
 										{:else if store.updater.state.phase === 'downloading'}
 											Downloading {store.updater.state.release?.tag}…
 										{:else if store.updater.state.phase === 'ready'}
-											{store.updater.state.installOnClose
-												? `${store.updater.state.release?.tag} will install when you close Astrolabe.`
-												: `${store.updater.state.release?.tag} is ready to install.`}
+											{store.updater.state.release?.tag} ready — will install on close.
 										{:else if store.updater.state.phase === 'available'}
 											Update {store.updater.state.release?.tag} is available.
 										{:else if store.updater.state.phase === 'error'}

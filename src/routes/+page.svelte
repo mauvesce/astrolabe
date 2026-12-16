@@ -69,11 +69,20 @@
 		};
 		window.addEventListener('hashchange', onHashChange);
 		void store.refreshActiveConnections();
+		const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 		const updateTimer = setTimeout(() => {
 			void store.updater.check(true);
 		}, 2500);
+		const updateInterval = setInterval(() => {
+			if (document.hidden) return;
+			const phase = store.updater.state.phase;
+			if (phase === 'idle' || phase === 'up-to-date' || phase === 'error') {
+				void store.updater.check(true);
+			}
+		}, UPDATE_CHECK_INTERVAL_MS);
 		return () => {
 			clearTimeout(updateTimer);
+			clearInterval(updateInterval);
 			store.updater.destroy();
 			window.removeEventListener('hashchange', onHashChange);
 		};
@@ -150,9 +159,7 @@
 					ust.phase === 'downloading'
 						? `Updating ${ust.percent}%`
 						: ust.phase === 'ready'
-							? ust.installOnClose
-								? 'Queued on close'
-								: 'Install update'
+							? 'Restart to update'
 							: 'Update',
 				icon: ust.phase === 'ready' ? 'check-circle' : 'arrow-circle-up',
 				badge: ust.phase === 'downloading' ? `${ust.percent}%` : '!',
@@ -161,9 +168,7 @@
 					ust.phase === 'downloading'
 						? `Downloading ${tag} (${ust.percent}%)`
 						: ust.phase === 'ready'
-							? ust.installOnClose
-								? `Update ${tag} will install when you close Astrolabe`
-								: `Update ${tag} ready to install`
+							? `Update ${tag} ready — will install on close`
 							: `Update ${tag} available`
 			});
 		}
