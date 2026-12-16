@@ -5,7 +5,7 @@ import type {
 	PersistedDbExplorerTabsStorage
 } from '$lib/types/db-explorer';
 import type { WorkspaceUiState } from '$lib/types/workspace';
-import { resolveWorkspaceRoot } from './config';
+import { tryResolveWorkspaceRoot } from './config';
 
 const writeLocks = new Map<string, Promise<unknown>>();
 
@@ -21,8 +21,9 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 	return next;
 }
 
-function getStateDir(dataDir?: string): string {
-	const root = resolveWorkspaceRoot(dataDir);
+function getStateDir(dataDir?: string): string | null {
+	const root = tryResolveWorkspaceRoot(dataDir);
+	if (!root) return null;
 	const stateDir = path.resolve(root, '.state');
 	const normalizedRoot = root.endsWith(path.sep) ? root : root + path.sep;
 	if (!stateDir.startsWith(normalizedRoot)) {
@@ -31,8 +32,9 @@ function getStateDir(dataDir?: string): string {
 	return stateDir;
 }
 
-function resolveStateFile(dataDir: string | undefined, filename: string): string {
+function resolveStateFile(dataDir: string | undefined, filename: string): string | null {
 	const stateDir = getStateDir(dataDir);
+	if (!stateDir) return null;
 	const target = path.resolve(stateDir, filename);
 	const normalizedDir = stateDir.endsWith(path.sep) ? stateDir : stateDir + path.sep;
 	if (!target.startsWith(normalizedDir)) {
@@ -59,6 +61,7 @@ async function writeJsonFile(filePath: string, payload: unknown): Promise<void> 
 
 export async function readUiState(dataDir?: string): Promise<WorkspaceUiState> {
 	const filePath = resolveStateFile(dataDir, 'ui-state.json');
+	if (!filePath) return {};
 	const raw = await readJsonFile<Partial<WorkspaceUiState> | null>(filePath, null);
 	if (!raw || typeof raw !== 'object') return {};
 	return {
@@ -80,6 +83,7 @@ export async function updateUiState(
 	dataDir?: string
 ): Promise<WorkspaceUiState> {
 	const filePath = resolveStateFile(dataDir, 'ui-state.json');
+	if (!filePath) return {};
 	return withLock(filePath, async () => {
 		const current = await readUiState(dataDir);
 		const next: WorkspaceUiState = {
@@ -107,6 +111,7 @@ export async function readDbExplorerTabsState(
 	dataDir?: string
 ): Promise<PersistedDbExplorerTabsStorage> {
 	const filePath = resolveStateFile(dataDir, 'db-explorer-tabs.json');
+	if (!filePath) return { version: 2, byWorkspace: {} };
 	const raw = await readJsonFile<Partial<PersistedDbExplorerTabsStorage> | null>(filePath, null);
 	if (!raw || typeof raw !== 'object' || !raw.byWorkspace || typeof raw.byWorkspace !== 'object') {
 		return { version: 2, byWorkspace: {} };
@@ -123,6 +128,7 @@ export async function updateDbExplorerWorkspaceTabs(
 	dataDir?: string
 ): Promise<void> {
 	const filePath = resolveStateFile(dataDir, 'db-explorer-tabs.json');
+	if (!filePath) return;
 	const key = workspaceKey.trim() || '__default__';
 	await withLock(filePath, async () => {
 		const current = await readDbExplorerTabsState(dataDir);

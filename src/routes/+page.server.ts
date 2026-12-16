@@ -4,7 +4,7 @@ import { readUiState } from '$lib/server/workspace/state-store';
 
 export const load: PageServerLoad = async () => {
 	const workspace = await loadWorkspace();
-	const uiState = await readUiState(workspace.settings.dataDir);
+	const uiState = workspace.settings.dataDir ? await readUiState(workspace.settings.dataDir) : {};
 	return {
 		workspace,
 		uiState
