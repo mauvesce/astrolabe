@@ -788,6 +788,18 @@
 		const targetCols = effectiveSelectedColumns.length > 0 ? effectiveSelectedColumns : orderedColumns;
 		if (targetRows.length === 0 || targetCols.length === 0) return;
 
+		if (targetRows.length === 1 && targetCols.length === 1) {
+			const val = getEffectiveValue(targetRows[0], targetCols[0].name);
+			const text =
+				val === null || val === undefined
+					? 'NULL'
+					: typeof val === 'object'
+						? JSON.stringify(val)
+						: String(val);
+			await copyText(text, 'Copied value');
+			return;
+		}
+
 		const colNames = targetCols.map((c) => c.name);
 		const projectedRows = targetRows.map((row) => {
 			const obj: Record<string, unknown> = {};

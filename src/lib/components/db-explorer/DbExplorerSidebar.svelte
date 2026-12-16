@@ -2,9 +2,11 @@
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
+		DbExplorerCachedCatalogEntry,
 		DbExplorerConnection,
 		DbExplorerCustomFrom,
 		DbExplorerDatabase,
+		DbExplorerRoutineDef,
 		DbExplorerTable,
 		DbExplorerViewDef
 	} from '$lib/types/db-explorer';
@@ -52,17 +54,54 @@
 
 	let q = $derived(search.trim().toLowerCase());
 
+	let cachedCatalogMap = $derived.by(() => {
+		const map = new Map<string, DbExplorerCachedCatalogEntry>();
+		for (const entry of explorer.cachedCatalog) {
+			map.set(`${entry.connectionId}::${entry.database}`, entry);
+		}
+		return map;
+	});
+
+	function getCachedEntry(connId: string, dbName: string): DbExplorerCachedCatalogEntry | undefined {
+		return cachedCatalogMap.get(`${connId}::${dbName}`);
+	}
+
 	function visibleDatabases(conn: DbExplorerConnection): DbExplorerDatabase[] {
 		const vis = new Set(conn.visibleDatabases);
 		const dbs = conn.databases.filter((d) => vis.size === 0 || vis.has(d.name));
 		if (!q) return dbs;
-		return dbs.filter(
-			(d) =>
-				d.name.toLowerCase().includes(q) ||
-				d.tables.some((t) => t.name.toLowerCase().includes(q)) ||
-				d.views.some((v) => v.name.toLowerCase().includes(q)) ||
-				d.routines.some((r) => r.name.toLowerCase().includes(q))
-		);
+		return dbs.filter((d) => {
+			if (d.name.toLowerCase().includes(q)) return true;
+			if (
+				d.tables.some(
+					(t) =>
+						t.name.toLowerCase().includes(q) ||
+						t.columns.some((c) => c.name.toLowerCase().includes(q))
+				)
+			) {
+				return true;
+			}
+			if (d.views.some((v) => v.name.toLowerCase().includes(q))) return true;
+			if (d.routines.some((r) => r.name.toLowerCase().includes(q))) return true;
+			if (!d.objectsLoaded) {
+				const cached = getCachedEntry(conn.id, d.name);
+				if (cached) {
+					if (
+						cached.tables.some(
+							(t) =>
+								t.name.toLowerCase().includes(q) ||
+								(t.columnNames?.some((c) => c.toLowerCase().includes(q)) ?? false)
+						)
+					) {
+						return true;
+					}
+					if (cached.views.some((v) => v.name.toLowerCase().includes(q))) {
+						return true;
+					}
+				}
+			}
+			return false;
+		});
 	}
 
 	function filterTables(tables: DbExplorerTable[]): DbExplorerTable[] {
@@ -77,6 +116,11 @@
 	function filterViews(views: DbExplorerViewDef[]): DbExplorerViewDef[] {
 		if (!q) return views;
 		return views.filter((v) => v.name.toLowerCase().includes(q));
+	}
+
+	function filterRoutines(routines: DbExplorerRoutineDef[]): DbExplorerRoutineDef[] {
+		if (!q) return routines;
+		return routines.filter((r) => r.name.toLowerCase().includes(q));
 	}
 
 	let filteredCustomFroms = $derived.by((): DbExplorerCustomFrom[] => {
@@ -202,9 +246,6 @@
 							class="shrink-0 {conn.connected ? 'text-acc' : 'text-ink-muted'}"
 						/>
 						<span class="min-w-0 flex-1 truncate font-medium text-ink">{conn.name}</span>
-						<span class="shrink-0 font-mono text-method uppercase text-ink-muted">
-							{conn.engine === 'postgres' ? 'PG' : conn.engine === 'mysql' ? 'MY' : 'MS'}
-						</span>
 					</button>
 
 					<Button
@@ -336,6 +377,18 @@
 								{@const routinesKey = `folder:${conn.id}:${db.name}:routines`}
 								{@const matchedTables = filterTables(db.tables)}
 								{@const matchedViews = filterViews(db.views)}
+								{@const matchedRoutines = filterRoutines(db.routines)}
+								{@const cachedEntry = !db.objectsLoaded && q ? getCachedEntry(conn.id, db.name) : undefined}
+								{@const matchedCachedTables = cachedEntry
+									? cachedEntry.tables.filter(
+											(t) =>
+												t.name.toLowerCase().includes(q) ||
+												(t.columnNames?.some((c) => c.toLowerCase().includes(q)) ?? false)
+										)
+									: []}
+								{@const matchedCachedViews = cachedEntry
+									? cachedEntry.views.filter((v) => v.name.toLowerCase().includes(q))
+									: []}
 								<div>
 									<div
 										class="row-reveal flex items-center gap-1 rounded-r1 px-1.5 py-1 transition-colors hover:bg-hover"
@@ -455,6 +508,39 @@
 										<div class="ml-3 space-y-0.5">
 											{#if db.loadingObjects}
 												<div class="px-2 py-1 text-ink-muted">Loading tables & objects…</div>
+											{:else if !db.objectsLoaded && q && (matchedCachedTables.length > 0 || matchedCachedViews.length > 0)}
+												{#if matchedCachedTables.length > 0}
+													<div class="space-y-0.5">
+														{#each matchedCachedTables as ct (ct.name)}
+															<button
+																type="button"
+																class="flex w-full items-center gap-1.5 rounded-r1 px-1.5 py-1 text-left transition-colors hover:bg-hover"
+																onclick={() => explorer.openTableTab(conn.id, db.name, ct.name)}
+																data-tip={ct.name}
+																data-position="right"
+															>
+																<PhIcon name="table" size={13} class="shrink-0 text-ink-muted" />
+																<span class="min-w-0 flex-1 truncate text-ink">{ct.name}</span>
+															</button>
+														{/each}
+													</div>
+												{/if}
+												{#if matchedCachedViews.length > 0}
+													<div class="space-y-0.5">
+														{#each matchedCachedViews as cv (cv.name)}
+															<button
+																type="button"
+																class="flex w-full items-center gap-1.5 rounded-r1 px-1.5 py-1 text-left transition-colors hover:bg-hover"
+																onclick={() => explorer.openViewTab(conn.id, db.name, cv.name)}
+																data-tip={cv.name}
+																data-position="right"
+															>
+																<PhIcon name="eyeglasses" size={13} class="shrink-0 text-ink-muted" />
+																<span class="min-w-0 flex-1 truncate font-mono text-ink">{cv.name}</span>
+															</button>
+														{/each}
+													</div>
+												{/if}
 											{:else}
 											<!-- Tables folder -->
 											<div>
@@ -764,7 +850,7 @@
 											{/if}
 
 											<!-- Routines & Other Objects -->
-											{#if db.routines.length > 0}
+											{#if matchedRoutines.length > 0}
 												<div>
 													<button
 														type="button"
@@ -778,12 +864,12 @@
 														/>
 														<PhIcon name="function" size={12} class="shrink-0" />
 														<span class="flex-1 truncate">Routines & Objects</span>
-														<span class="font-mono text-method tabular-nums">{db.routines.length}</span>
+														<span class="font-mono text-method tabular-nums">{matchedRoutines.length}</span>
 													</button>
 
 													{#if isExpanded(routinesKey)}
 														<div class="ml-3 space-y-0.5">
-															{#each db.routines as rt (rt.name)}
+															{#each matchedRoutines as rt (rt.name)}
 																<button
 																	type="button"
 																	class="flex w-full items-center gap-1.5 rounded-r1 px-1.5 py-1 text-left hover:bg-hover"

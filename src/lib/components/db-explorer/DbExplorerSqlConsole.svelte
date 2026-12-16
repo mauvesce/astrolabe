@@ -605,113 +605,115 @@
 
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
   <!-- Icon-first Console Toolbar -->
-  <Toolbar borderBottom density="sm">
-    <div class="flex flex-wrap items-center gap-1">
-      <Button
-        variant="primary"
-        size="sm"
-        iconOnly={!hasSelection}
-        disabled={tab.loading || !tab.sql.trim()}
-        aria-label={hasSelection
-          ? "Execute selected SQL (Cmd+Enter)"
-          : "Execute SQL (Cmd+Enter)"}
-        tooltip={hasSelection
-          ? "Execute selected SQL (⌘↵)"
-          : "Execute SQL (⌘↵)"}
-        onclick={(e) => requestRunSql(e.currentTarget as HTMLElement)}
-      >
-        <PhIcon name="play" size={14} class="translate-x-[1px]" />
-        {#if hasSelection}
-          <span>Run selection</span>
-        {/if}
-      </Button>
+  <Toolbar borderBottom density="sm" class="gap-x-1.5 gap-y-1">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
+      <div class="flex shrink-0 items-center gap-0.5">
+        <Button
+          variant="primary"
+          size="sm"
+          iconOnly={!hasSelection}
+          disabled={tab.loading || !tab.sql.trim()}
+          aria-label={hasSelection
+            ? "Execute selected SQL (Cmd+Enter)"
+            : "Execute SQL (Cmd+Enter)"}
+          tooltip={hasSelection
+            ? "Execute selected SQL (⌘↵)"
+            : "Execute SQL (⌘↵)"}
+          onclick={(e) => requestRunSql(e.currentTarget as HTMLElement)}
+        >
+          <PhIcon name="play" size={14} class="translate-x-[1px]" />
+          {#if hasSelection}
+            <span class="toolbar-label-md">Run selection</span>
+          {/if}
+        </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        disabled={!tab.loading}
-        aria-label="Stop query"
-        tooltip="Stop execution"
-        onclick={() => explorer.stopTabQuery(tab.id)}
-      >
-        <PhIcon name="stop" size={14} />
-      </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          disabled={!tab.loading}
+          aria-label="Stop query"
+          tooltip="Stop execution"
+          onclick={() => explorer.stopTabQuery(tab.id)}
+        >
+          <PhIcon name="stop" size={14} />
+        </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        active={Boolean(tab.explainOpen)}
-        disabled={tab.explainLoading || !tab.sql.trim()}
-        aria-label={hasSelection ? "Explain selected SQL" : "Explain query"}
-        tooltip={hasSelection ? "Explain selected SQL" : "Explain query"}
-        onclick={(e) => requestExplainSql(e.currentTarget as HTMLElement)}
-      >
-        <PhIcon
-          name={tab.explainLoading ? "arrows-clockwise" : "gauge"}
-          size={14}
-          class={tab.explainLoading ? "animate-spin text-acc" : ""}
-        />
-      </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          active={Boolean(tab.explainOpen)}
+          disabled={tab.explainLoading || !tab.sql.trim()}
+          aria-label={hasSelection ? "Explain selected SQL" : "Explain query"}
+          tooltip={hasSelection ? "Explain selected SQL" : "Explain query"}
+          onclick={(e) => requestExplainSql(e.currentTarget as HTMLElement)}
+        >
+          <PhIcon
+            name={tab.explainLoading ? "arrows-clockwise" : "gauge"}
+            size={14}
+            class={tab.explainLoading ? "animate-spin text-acc" : ""}
+          />
+        </Button>
+      </div>
 
-      <span class="mx-1 h-4 w-px bg-line"></span>
+      <span class="mx-0.5 h-4 w-px shrink-0 bg-line"></span>
 
       <!-- Unified Transaction Controls matching Table Explorer -->
       <DbExplorerTxControls {explorer} {tab} />
 
-      <span class="mx-1 h-4 w-px bg-line"></span>
+      <span class="mx-0.5 h-4 w-px shrink-0 bg-line"></span>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        aria-label="Format SQL"
-        tooltip="Format SQL"
-        onclick={formatSqlBasic}
-      >
-        <PhIcon name="magic-wand" size={14} />
-      </Button>
+      <div class="flex shrink-0 items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          aria-label="Format SQL"
+          tooltip="Format SQL"
+          onclick={formatSqlBasic}
+        >
+          <PhIcon name="magic-wand" size={14} />
+        </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        aria-label="Save query"
-        tooltip="Save query to sidebar"
-        onclick={() => explorer.openSaveQueryModal(tab.id)}
-      >
-        <PhIcon name="floppy-disk" size={14} />
-      </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          aria-label="Save query"
+          tooltip="Save query to sidebar"
+          onclick={() => explorer.openSaveQueryModal(tab.id)}
+        >
+          <PhIcon name="floppy-disk" size={14} />
+        </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        aria-label="Clear editor"
-        tooltip="Clear SQL"
-        onclick={() => (tab.sql = "")}
-      >
-        <PhIcon name="eraser" size={14} />
-      </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          aria-label="Clear editor"
+          tooltip="Clear SQL"
+          onclick={() => (tab.sql = "")}
+        >
+          <PhIcon name="eraser" size={14} />
+        </Button>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        active={showParamsPanel}
-        aria-label="Query parameters"
-        tooltip="Manage :param placeholders"
-        onclick={toggleParamsPanel}
-      >
-        <PhIcon name="sliders-horizontal" size={14} />
-        <span class="text-xs tabular-nums">
-          {consoleParams.length > 0
-            ? `:args (${consoleParams.length})`
-            : ":args"}
-        </span>
-      </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          active={showParamsPanel}
+          aria-label="Query parameters"
+          tooltip="Manage :param placeholders"
+          onclick={toggleParamsPanel}
+        >
+          <PhIcon name="sliders-horizontal" size={14} />
+          <span class="text-xs tabular-nums">
+            <span class="toolbar-label-lg">:args</span>{#if consoleParams.length > 0}<span class="toolbar-label-lg">&nbsp;</span>({consoleParams.length}){/if}
+          </span>
+        </Button>
+      </div>
 
-      <span class="mx-1 h-4 w-px bg-line"></span>
+      <span class="mx-0.5 h-4 w-px shrink-0 bg-line"></span>
 
       <DbExplorerExportControls
         {store}
@@ -722,11 +724,11 @@
       />
     </div>
 
-    <div class="flex flex-wrap items-center gap-1.5">
+    <div class="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
       <Select
         size="sm"
         searchable
-        class="w-40"
+        class="w-32 min-w-0 xl:w-40"
         aria-label="Console connection"
         options={connOptions}
         value={tab.connectionId}
@@ -751,7 +753,7 @@
       <Select
         size="sm"
         searchable
-        class="w-36"
+        class="w-28 min-w-0 xl:w-36"
         aria-label="Console database"
         options={dbOptions}
         value={tab.database}
@@ -780,7 +782,7 @@
               ? "text-method-get"
               : "text-ink-muted"}
         />
-        <span class="text-xs tabular-nums">
+        <span class="toolbar-label-lg text-xs tabular-nums">
           {#if introspecting}
             Introspecting…
           {:else if cachedSqlEntry}
@@ -1075,9 +1077,9 @@
       <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Results Toolbar matching DbExplorerView -->
         <div
-          class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line"
+          class="toolbar-adaptive flex flex-none flex-wrap items-center justify-between gap-x-1.5 gap-y-1 px-2.5 py-1.5 shadow-inset-line"
         >
-          <div class="flex flex-wrap items-center gap-1">
+          <div class="flex min-w-0 flex-wrap items-center gap-1">
             <DbExplorerPaginationControls
               page={tab.page}
               pageSize={tab.pageSize}
@@ -1114,7 +1116,7 @@
             </Button>
           </div>
 
-          <div class="flex items-center gap-1">
+          <div class="ml-auto flex min-w-0 flex-wrap items-center gap-1">
             {#if tab.result}
               <button
                 type="button"

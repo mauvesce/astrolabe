@@ -352,26 +352,26 @@
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
 	<!-- Schema modal header toolbar -->
 	<Toolbar borderBottom density="md" class="px-4">
-		<div class="flex min-w-0 items-center gap-2">
-			<span class="font-mono text-xs text-ink-muted">
+		<div class="flex min-w-0 flex-1 items-center gap-2">
+			<span class="min-w-0 truncate font-mono text-xs text-ink-muted">
 				{conn?.name} / {modal.database} /
 			</span>
 			<Input
 				size="sm"
 				mono
-				class="w-48 font-semibold"
+				class="w-36 shrink-0 font-semibold sm:w-48"
 				aria-label="Table name"
 				placeholder="table_name"
 				bind:value={draft.name}
 			/>
 			{#if modal.isNew}
-				<span class="font-mono text-method font-semibold text-acc">NEW TABLE</span>
+				<span class="shrink-0 font-mono text-method font-semibold text-acc">NEW TABLE</span>
 			{:else if hasChanges}
-				<span class="font-mono text-method font-semibold text-method-put">MODIFIED</span>
+				<span class="shrink-0 font-mono text-method font-semibold text-method-put">MODIFIED</span>
 			{/if}
 		</div>
 
-		<div class="flex items-center gap-1.5">
+		<div class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
 			{#if !modal.isNew}
 				<Button
 					variant="ghost"

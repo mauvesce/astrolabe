@@ -170,7 +170,7 @@
 					<Input
 						variant="title"
 						mono
-						class="-ml-1.5 h-8 flex-1 text-sm font-semibold"
+						class="-ml-1.5 h-8 min-w-28 flex-1 text-sm font-semibold"
 						aria-label="Script filename"
 						value={script.filename}
 						oninput={(e: Event) => {
@@ -181,44 +181,46 @@
 						}}
 					/>
 
-					<Button
-						variant="ghost"
-						iconOnly={true}
-						active={showContextRef}
-						aria-label="Toggle runtime context reference"
-						tooltip="Runtime context reference"
-						onclick={() => (showContextRef = !showContextRef)}
-					>
-						<PhIcon name="question-mark" />
-					</Button>
+					<div class="ml-auto flex shrink-0 items-center gap-1.5">
+						<Button
+							variant="ghost"
+							iconOnly={true}
+							active={showContextRef}
+							aria-label="Toggle runtime context reference"
+							tooltip="Runtime context reference"
+							onclick={() => (showContextRef = !showContextRef)}
+						>
+							<PhIcon name="question-mark" />
+						</Button>
 
-					{#if script.kind === 'command'}
-						{#if store.commandRunning}
-							<Button danger onclick={() => store.stopCommand()}>
-								<PhIcon name="stop" size={14} />
-								<span>Stop</span>
+						{#if script.kind === 'command'}
+							{#if store.commandRunning}
+								<Button danger onclick={() => store.stopCommand()}>
+									<PhIcon name="stop" size={14} />
+									<span>Stop</span>
+								</Button>
+							{/if}
+							<Button
+								variant="primary"
+								disabled={store.commandRunning}
+								onclick={() => store.runCommand()}
+							>
+								<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
+								<span>{store.commandRunning ? 'Running…' : 'Run'}</span>
 							</Button>
 						{/if}
-						<Button
-							variant="primary"
-							disabled={store.commandRunning}
-							onclick={() => store.runCommand()}
-						>
-							<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
-							<span>{store.commandRunning ? 'Running…' : 'Run'}</span>
-						</Button>
-					{/if}
 
-					<Button
-						variant="ghost"
-						iconOnly
-						danger
-						aria-label="Delete script"
-						tooltip="Delete script"
-						onclick={() => store.deleteScript(script)}
-					>
-						<PhIcon name="trash" />
-					</Button>
+						<Button
+							variant="ghost"
+							iconOnly
+							danger
+							aria-label="Delete script"
+							tooltip="Delete script"
+							onclick={() => store.deleteScript(script)}
+						>
+							<PhIcon name="trash" />
+						</Button>
+					</div>
 				</Toolbar>
 
 				{#if showContextRef}

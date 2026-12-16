@@ -95,6 +95,29 @@
 		const targetCols = effectiveSelectedColumns.length > 0 ? effectiveSelectedColumns : orderedColumns;
 		if (targetRows.length === 0 || targetCols.length === 0) return;
 
+		if (targetRows.length === 1 && targetCols.length === 1) {
+			try {
+				const val = getEffectiveValue(targetRows[0], targetCols[0].name);
+				const text =
+					val === null || val === undefined
+						? 'NULL'
+						: typeof val === 'object'
+							? JSON.stringify(val)
+							: String(val);
+				await navigator.clipboard?.writeText(text);
+				copied = true;
+				if (copiedTimer) clearTimeout(copiedTimer);
+				copiedTimer = setTimeout(() => (copied = false), 1200);
+				explorer.showToast('Copied value', 'info');
+			} catch (err) {
+				explorer.showToast(
+					err instanceof Error ? err.message : 'Failed to copy value',
+					'error'
+				);
+			}
+			return;
+		}
+
 		const colNames = targetCols.map((c) => c.name);
 		const projectedRows = targetRows.map((row) => {
 			const obj: Record<string, unknown> = {};
@@ -146,14 +169,10 @@
 	}
 </script>
 
-<div class="flex h-8 min-w-0 items-center justify-between gap-2 px-2.5 text-xs {extraClass}">
-	<span
-		class="shrink-0 font-mono tabular-nums {selectedRowCount > 0 ? 'text-ink' : 'text-ink-muted'}"
-	>
-		{selectedRowCount} {selectedRowCount === 1 ? 'row' : 'rows'}
-	</span>
+<div class="flex h-8 min-w-0 items-center justify-between gap-2 text-xs {extraClass}">
 
 	<div class="flex min-w-0 items-center gap-1">
+	
 		<input
 			bind:this={scriptFileInput}
 			type="file"
@@ -165,13 +184,30 @@
 		<Select
 			variant="ghost"
 			size="sm"
-			class="w-36"
+			class="w-28 min-w-0 xl:w-36"
 			aria-label="Copy format"
 			tooltip="Copy format"
 			options={copyFormatOptions}
 			value={explorer.selectedCopyFormat}
-			onChange={(val) => (explorer.selectedCopyFormat = val)}
+			onChange={(val) => explorer.setCopyFormat(val)}
 		/>
+		<Button
+			variant="ghost"
+			size="sm"
+			iconOnly
+			disabled={displayRows.length === 0}
+			aria-label="Copy selection"
+			tooltip={selectedRowCount > 0 ? 'Copy selected rows (⌘C)' : 'Copy all visible rows'}
+			onclick={() => void copySelection()}
+		>
+			<PhIcon
+				name="copy"
+				activeName="check"
+				active={copied}
+				size={14}
+				class={copied ? 'text-method-get' : ''}
+			/>
+		</Button>
 		<Button
 			variant="ghost"
 			size="sm"
@@ -195,22 +231,5 @@
 				<PhIcon name="trash" size={13} />
 			</Button>
 		{/if}
-		<Button
-			variant="ghost"
-			size="sm"
-			iconOnly
-			disabled={displayRows.length === 0}
-			aria-label="Copy selection"
-			tooltip={selectedRowCount > 0 ? 'Copy selected rows (⌘C)' : 'Copy all visible rows'}
-			onclick={() => void copySelection()}
-		>
-			<PhIcon
-				name="copy"
-				activeName="check"
-				active={copied}
-				size={14}
-				class={copied ? 'text-method-get' : ''}
-			/>
-		</Button>
 	</div>
 </div>

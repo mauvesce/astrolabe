@@ -22,6 +22,6 @@
 	let borderClass = $derived(borderBottom ? 'shadow-inset-line' : '');
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-2 {padClass} {bgClass} {borderClass} {extraClass}">
+<div class="toolbar-adaptive flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 {padClass} {bgClass} {borderClass} {extraClass}">
 	{@render children?.()}
 </div>

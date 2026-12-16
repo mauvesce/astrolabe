@@ -179,6 +179,7 @@ export interface WorkspaceSettings {
 	dataDir: string;
 	defaultApi: string;
 	sidebarWidths?: Record<string, number>;
+	dbExplorerCopyFormat?: string;
 }
 
 export type SyncTargetType = 'ssh' | 'local';

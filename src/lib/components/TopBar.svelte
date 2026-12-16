@@ -150,7 +150,7 @@
 
     {#if activeMasterTarget}
       <form
-        class="flex h-8 min-w-0 flex-1 items-center rounded-r1 bg-sheet pl-2 pr-1 shadow-elev-s transition-shadow focus-within:shadow-inset-focus"
+        class="flex h-8 min-w-52 flex-1 items-center rounded-r1 bg-sheet pl-2 pr-1 shadow-elev-s transition-shadow focus-within:shadow-inset-focus"
         onsubmit={(e: SubmitEvent) => {
           e.preventDefault();
           void submitSyncPath();

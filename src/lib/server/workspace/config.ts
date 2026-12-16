@@ -66,11 +66,16 @@ function normalizeSidebarWidths(raw: unknown): Record<string, number> | undefine
 
 function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): WorkspaceSettings {
 	const sidebarWidths = normalizeSidebarWidths(raw?.sidebarWidths);
+	const dbExplorerCopyFormat =
+		typeof raw?.dbExplorerCopyFormat === 'string' && raw.dbExplorerCopyFormat.trim()
+			? raw.dbExplorerCopyFormat.trim()
+			: undefined;
 	return {
 		theme: raw?.theme === 'light' || raw?.theme === 'dark' || raw?.theme === 'system' ? raw.theme : 'system',
 		dataDir: typeof raw?.dataDir === 'string' ? raw.dataDir.trim() : '',
 		defaultApi: typeof raw?.defaultApi === 'string' ? raw.defaultApi : '',
-		...(sidebarWidths ? { sidebarWidths } : {})
+		...(sidebarWidths ? { sidebarWidths } : {}),
+		...(dbExplorerCopyFormat ? { dbExplorerCopyFormat } : {})
 	};
 }
 

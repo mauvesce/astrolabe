@@ -150,6 +150,7 @@
 	.bench-textarea {
 		font: inherit;
 		color: inherit;
+		min-width: 0;
 		width: 100%;
 		height: 32px;
 		padding: 0 10px;
@@ -280,6 +281,7 @@
 	}
 
 	.bench-plain-title {
+		min-width: 0;
 		background: none;
 		box-shadow: none;
 		border: 0;
@@ -544,6 +546,30 @@
 		}
 		100% {
 			transform: translateX(310%);
+		}
+	}
+
+	/* Container-aware adaptive toolbars for unmaximized windows and narrow panes */
+	.toolbar-adaptive {
+		container-type: inline-size;
+		container-name: toolbar;
+	}
+
+	@container toolbar (max-width: 880px) {
+		.toolbar-label-lg {
+			display: none;
+		}
+	}
+
+	@container toolbar (max-width: 680px) {
+		.toolbar-label-md {
+			display: none;
+		}
+	}
+
+	@container toolbar (max-width: 460px) {
+		.toolbar-label-sm {
+			display: none;
 		}
 	}
 }

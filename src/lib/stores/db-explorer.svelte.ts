@@ -161,6 +161,7 @@ export class DbExplorerStore {
 	savedQueries = $state<DbExplorerSavedQuery[]>([]);
 	copyScripts = $state<DbExplorerCopyScript[]>([]);
 	selectedCopyFormat = $state<string>('csv');
+	onCopyFormatChange?: (format: string) => void;
 	history = $state<DbExplorerQueryHistoryEntry[]>([]);
 
 	// Sidebar tree expansion state (no connections auto-expanded on launch — strictly lazy)
@@ -276,12 +277,14 @@ export class DbExplorerStore {
 	}
 
 	private async postExplorer<T extends { ok?: boolean; error?: string }>(
-		body: Record<string, unknown>
+		body: Record<string, unknown>,
+		opts?: { signal?: AbortSignal }
 	): Promise<T> {
 		const res = await fetch('/api/db/explorer', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(body)
+			body: JSON.stringify(body),
+			signal: opts?.signal
 		});
 		const data = (await res.json().catch(() => ({}))) as T;
 		if (!res.ok || !data.ok) {
@@ -376,6 +379,49 @@ export class DbExplorerStore {
 		);
 	}
 
+	private upsertCachedCatalogFromSqlCatalog(catalog: DbExplorerCachedSqlCatalog) {
+		const { connectionId, database, tables } = catalog;
+		if (!connectionId || !database || !tables) return;
+		const idx = this.cachedCatalog.findIndex(
+			(e) => e.connectionId === connectionId && e.database === database
+		);
+		const existing = idx >= 0 ? this.cachedCatalog[idx] : null;
+		const tableMap = new Map(
+			(existing?.tables ?? []).map((t) => [t.name, { ...t }])
+		);
+		for (const [tableName, meta] of Object.entries(tables)) {
+			if (!tableName) continue;
+			const colNames = Array.isArray(meta?.columns)
+				? meta.columns.map((c) => c.name).filter(Boolean)
+				: [];
+			const prev = tableMap.get(tableName);
+			if (prev) {
+				if (colNames.length > 0) {
+					prev.columnNames = colNames;
+					prev.columnCount = colNames.length;
+				}
+			} else {
+				tableMap.set(tableName, {
+					name: tableName,
+					columnCount: colNames.length > 0 ? colNames.length : undefined,
+					columnNames: colNames.length > 0 ? colNames : undefined
+				});
+			}
+		}
+		const nextEntry: DbExplorerCachedCatalogEntry = {
+			connectionId,
+			database,
+			tables: Array.from(tableMap.values()),
+			views: existing?.views ?? []
+		};
+		if (nextEntry.tables.length === 0 && nextEntry.views.length === 0) return;
+		if (idx >= 0) {
+			this.cachedCatalog[idx] = nextEntry;
+		} else {
+			this.cachedCatalog = [...this.cachedCatalog, nextEntry];
+		}
+	}
+
 	async introspectDatabaseCatalog(
 		connectionId: string,
 		database: string,
@@ -391,15 +437,22 @@ export class DbExplorerStore {
 		if (this.introspectingCatalogs[key]) return null;
 		this.introspectingCatalogs = { ...this.introspectingCatalogs, [key]: true };
 		try {
+			const signal =
+				typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+					? AbortSignal.timeout(45_000)
+					: undefined;
 			const res = await this.postExplorer<{
 				ok: boolean;
 				catalog: DbExplorerCachedSqlCatalog;
-			}>({
-				action: 'introspect_catalog',
-				connectionId,
-				database: targetDb,
-				refresh
-			});
+			}>(
+				{
+					action: 'introspect_catalog',
+					connectionId,
+					database: targetDb,
+					refresh
+				},
+				{ signal }
+			);
 			const idx = this.sqlCatalogs.findIndex(
 				(e) => e.connectionId === connectionId && e.database === targetDb
 			);
@@ -408,6 +461,7 @@ export class DbExplorerStore {
 			} else {
 				this.sqlCatalogs = [...this.sqlCatalogs, res.catalog];
 			}
+			this.upsertCachedCatalogFromSqlCatalog(res.catalog);
 			if (!opts?.silent) {
 				const tblCount = Object.keys(res.catalog.tables).length;
 				this.showToast(
@@ -450,15 +504,21 @@ export class DbExplorerStore {
 
 			let okCount = 0;
 			let totalTables = 0;
-			for (const db of targets) {
-				const cat = await this.introspectDatabaseCatalog(connectionId, db.name, refresh, {
-					silent: true
-				});
-				if (cat) {
-					okCount += 1;
-					totalTables += Object.keys(cat.tables).length;
+			const concurrency = Math.min(3, targets.length);
+			let cursor = 0;
+			const worker = async () => {
+				while (cursor < targets.length) {
+					const db = targets[cursor++];
+					const cat = await this.introspectDatabaseCatalog(connectionId, db.name, refresh, {
+						silent: true
+					});
+					if (cat) {
+						okCount += 1;
+						totalTables += Object.keys(cat.tables).length;
+					}
 				}
-			}
+			};
+			await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
 			if (okCount === 0) {
 				this.showToast(`Failed to introspect databases on ${conn.name}`, 'error');
@@ -1567,6 +1627,55 @@ export class DbExplorerStore {
 		this.showToast('Query cancellation requested', 'info');
 	}
 
+	async countTabRows(tabId: string): Promise<void> {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || !tab.result || tab.countingRows) return;
+		if (tab.kind !== 'table' && tab.kind !== 'view' && tab.kind !== 'custom_from') return;
+
+		tab.countingRows = true;
+		try {
+			let customFromSql: string | undefined;
+			if (tab.kind === 'custom_from') {
+				const cf = this.customFroms.find((c) => c.id === tab.customFromId);
+				if (!cf) throw new Error(`Custom From "${tab.objectName}" not found.`);
+				customFromSql = cf.sql;
+			}
+			const res = await this.postExplorer<{
+				ok: boolean;
+				totalRows: number;
+				totalPages: number;
+				durationMs: number;
+			}>({
+				action: 'count_data',
+				connectionId: tab.connectionId,
+				database: tab.database,
+				kind: tab.kind,
+				objectName: tab.objectName,
+				customFromSql,
+				whereClause: tab.whereClause,
+				page: tab.page,
+				pageSize: tab.pageSize,
+				txSessionId: tab.txSessionId || null
+			});
+			if (tab.result) {
+				tab.result = {
+					...tab.result,
+					totalRows: res.totalRows,
+					totalPages: res.totalPages,
+					exactCount: true,
+					hasMore: tab.page < res.totalPages
+				};
+			}
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to count rows',
+				'error'
+			);
+		} finally {
+			tab.countingRows = false;
+		}
+	}
+
 	async runTabQuery(tabId: string, resetPage = false) {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || (tab.kind !== 'table' && tab.kind !== 'view' && tab.kind !== 'custom_from')) return;
@@ -2532,7 +2641,7 @@ export class DbExplorerStore {
 			} else {
 				this.copyScripts = [...this.copyScripts, item].sort((a, b) => a.name.localeCompare(b.name));
 			}
-			this.selectedCopyFormat = toCustomCopyFormatId(item.filename);
+			this.setCopyFormat(toCustomCopyFormatId(item.filename));
 			this.showToast(`Uploaded copy script "${item.name}"`, 'success');
 			return item;
 		} catch (err) {
@@ -2544,13 +2653,19 @@ export class DbExplorerStore {
 		}
 	}
 
+	setCopyFormat(format: string): void {
+		const next = format.trim() || 'csv';
+		this.selectedCopyFormat = next;
+		this.onCopyFormatChange?.(next);
+	}
+
 	async deleteCopyScript(filename: string): Promise<void> {
 		try {
 			await this.postExplorer({ action: 'delete_copy_script', filename });
 			const removed = this.copyScripts.find((s) => s.filename === filename);
 			this.copyScripts = this.copyScripts.filter((s) => s.filename !== filename);
 			if (this.selectedCopyFormat === toCustomCopyFormatId(filename)) {
-				this.selectedCopyFormat = 'csv';
+				this.setCopyFormat('csv');
 			}
 			this.showToast(`Removed copy script "${removed?.name ?? filename}"`, 'info');
 		} catch (err) {

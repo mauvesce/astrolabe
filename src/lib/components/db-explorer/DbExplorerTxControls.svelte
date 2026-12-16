@@ -12,7 +12,7 @@
 	let { explorer, tab }: Props = $props();
 </script>
 
-<div class="flex items-center gap-0.5">
+<div class="flex shrink-0 items-center gap-0.5">
 	<Button
 		variant="ghost"
 		size="sm"
@@ -32,11 +32,11 @@
 			class={tab.autoCommit ? 'text-method-get' : 'text-method-put'}
 		/>
 		<span class="tabular-nums">
-			{tab.autoCommit
-				? 'Tx: Auto'
+			<span class="toolbar-label-lg">Tx: </span>{tab.autoCommit
+				? 'Auto'
 				: tab.inTransaction
-					? `Tx: Active${tab.txStatementsCount > 0 ? ` (${tab.txStatementsCount})` : ''}`
-					: 'Tx: Manual'}
+					? `Active${tab.txStatementsCount > 0 ? ` (${tab.txStatementsCount})` : ''}`
+					: 'Manual'}
 		</span>
 	</Button>
 

@@ -1444,26 +1444,21 @@ export async function queryExplorerData(
 	const orderSql = safeOrderBy ? `\nORDER BY ${safeOrderBy}` : '';
 
 	const selectProjection = safeGroupBy ? `${safeGroupBy}, COUNT(*) AS row_count` : '*';
-	const countSql = safeGroupBy
-		? `SELECT COUNT(*) AS total FROM (SELECT 1 FROM ${fromTarget}${whereSql}${groupSql}) AS _grp_count`
-		: `SELECT COUNT(*) AS total FROM ${fromTarget}${whereSql}`;
+	const page = requestedPage;
+	const offset = (page - 1) * pageSize;
 
 	const execute = async (session: DbSession): Promise<DbExplorerGridResult> => {
-		const countOutcome = await runRawStatement(session, countSql, undefined, {
-			queryId: req.queryId,
-			database: req.database
-		});
-		const totalRaw = countOutcome.rows[0]?.total ?? countOutcome.rows[0]?.TOTAL ?? 0;
-		const totalRows = Math.max(0, Number(totalRaw) || 0);
-		const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
-		const page = Math.min(requestedPage, totalPages);
-		const offset = (page - 1) * pageSize;
-
-		const dataSql = `SELECT ${selectProjection}\nFROM ${fromTarget}${whereSql}${groupSql}${orderSql}\nLIMIT ${pageSize} OFFSET ${offset}`;
+		const dataSql = `SELECT ${selectProjection}\nFROM ${fromTarget}${whereSql}${groupSql}${orderSql}\nLIMIT ${pageSize + 1} OFFSET ${offset}`;
 		const dataOutcome = await runRawStatement(session, dataSql, undefined, {
 			queryId: req.queryId,
 			database: req.database
 		});
+
+		const hasMore = dataOutcome.rows.length > pageSize;
+		const slicedRows = hasMore ? dataOutcome.rows.slice(0, pageSize) : dataOutcome.rows;
+		const totalRows = offset + slicedRows.length;
+		const exactCount = !hasMore;
+		const totalPages = hasMore ? page + 1 : Math.max(1, Math.ceil(totalRows / pageSize));
 
 		const pkCols =
 			!safeGroupBy && tableSchema
@@ -1476,7 +1471,7 @@ export async function queryExplorerData(
 				? tableSchema.columns
 				: dataOutcome.columns;
 
-		const rows = normalizeRowRecords(dataOutcome.rows, pkCols, offset);
+		const rows = normalizeRowRecords(slicedRows, pkCols, offset);
 
 		let editable = false;
 		let readOnlyReason: string | undefined;
@@ -1492,6 +1487,8 @@ export async function queryExplorerData(
 			editable = true;
 		}
 
+		const displaySql = `SELECT ${selectProjection}\nFROM ${fromTarget}${whereSql}${groupSql}${orderSql}\nLIMIT ${pageSize} OFFSET ${offset};`;
+
 		return {
 			columns,
 			rows,
@@ -1499,12 +1496,79 @@ export async function queryExplorerData(
 			page,
 			pageSize,
 			totalPages,
+			hasMore,
+			exactCount,
 			durationMs: Date.now() - startedAt,
-			generatedSql: `${dataSql};`,
+			generatedSql: displaySql,
 			editable,
 			readOnlyReason,
 			primaryKeyColumns: pkCols,
 			grouped: Boolean(safeGroupBy)
+		};
+	};
+
+	if (req.txSessionId) {
+		const session = getActiveTxSession(req.txSessionId, req.connectionId, req.database);
+		return execute(session);
+	}
+	return withDbConnection(workspace, req.connectionId, execute, req.database);
+}
+
+export async function countExplorerData(
+	workspace: WorkspaceData,
+	req: ExplorerDataQueryRequest
+): Promise<{ totalRows: number; totalPages: number; durationMs: number }> {
+	const startedAt = Date.now();
+	const connDef = workspace.connections.find(
+		(c): c is DbConnection => c.type === 'db' && c.id === req.connectionId
+	);
+	if (!connDef) {
+		throw new Error(`Database connection "${req.connectionId}" not found.`);
+	}
+	if (connDef.engine === 'mssql') {
+		throw new Error('SQL Server (mssql) driver is not yet available. Use PostgreSQL or MySQL.');
+	}
+
+	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
+	const pageSize = Math.max(1, Math.min(1000, Math.floor(Number(req.pageSize) || 25)));
+
+	const safeWhere = validateSafeWhereClause(req.whereClause || '');
+	const safeGroupBy = validateSafeClauseExpression(
+		buildGroupByPrefixStrip(req.groupByClause || ''),
+		'GROUP BY'
+	);
+
+	let fromTarget: string;
+	if (req.kind === 'custom_from') {
+		const cfSql = (req.customFromSql || '').trim().replace(/;\s*$/, '');
+		if (!cfSql) throw new Error('Custom From SQL definition is empty.');
+		const stmts = splitSqlStatements(cfSql, dialect);
+		if (stmts.length !== 1 || !/^(SELECT|WITH)\b/i.test(stmts[0])) {
+			throw new Error('Custom From definition must be a single read-only SELECT or WITH query.');
+		}
+		fromTarget = `(${stmts[0]}) AS ${quoteIdentifier('_cf', dialect)}`;
+	} else {
+		fromTarget = quoteIdentifier(req.objectName, dialect);
+	}
+
+	const whereSql = safeWhere ? `\nWHERE ${safeWhere}` : '';
+	const groupSql = safeGroupBy ? `\nGROUP BY ${safeGroupBy}` : '';
+	const countSql = safeGroupBy
+		? `SELECT COUNT(*) AS total FROM (SELECT 1 FROM ${fromTarget}${whereSql}${groupSql}) AS _grp_count`
+		: `SELECT COUNT(*) AS total FROM ${fromTarget}${whereSql}`;
+
+	const execute = async (session: DbSession) => {
+		const countOutcome = await runRawStatement(session, countSql, undefined, {
+			queryId: req.queryId,
+			database: req.database
+		});
+		const totalRaw = countOutcome.rows[0]?.total ?? countOutcome.rows[0]?.TOTAL ?? 0;
+		const totalRows = Math.max(0, Number(totalRaw) || 0);
+		const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+		return {
+			totalRows,
+			totalPages,
+			durationMs: Date.now() - startedAt
 		};
 	};
 

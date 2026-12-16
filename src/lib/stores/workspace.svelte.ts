@@ -348,6 +348,10 @@ export class WorkspaceStore {
 		if (uiState) {
 			this.persistedUiState = uiState;
 		}
+		this.dbExplorer.selectedCopyFormat = initial.settings.dbExplorerCopyFormat?.trim() || 'csv';
+		this.dbExplorer.onCopyFormatChange = (format: string) => {
+			this.setDbExplorerCopyFormat(format);
+		};
 		this.activeApiId =
 			initial.apis.find((a) => a.id === initial.settings.defaultApi)?.id ||
 			initial.apis[0]?.id ||
@@ -663,6 +667,15 @@ export class WorkspaceStore {
 			next[key] = Math.round(width);
 		}
 		this.data.settings.sidebarWidths = Object.keys(next).length > 0 ? next : undefined;
+		this.debouncePersist(async () => {
+			await this.persistSettings();
+		});
+	}
+
+	setDbExplorerCopyFormat(format: string): void {
+		const trimmed = format.trim() || 'csv';
+		if (this.data.settings.dbExplorerCopyFormat === trimmed) return;
+		this.data.settings.dbExplorerCopyFormat = trimmed;
 		this.debouncePersist(async () => {
 			await this.persistSettings();
 		});

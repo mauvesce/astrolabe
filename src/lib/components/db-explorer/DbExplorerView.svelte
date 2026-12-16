@@ -594,14 +594,17 @@
 			{@const editable = Boolean(res?.editable)}
 
 			<!-- ROW 2: Pagination controls (merged range + page size), query controls, transaction mode, SQL preview & DDL -->
-			<div class="flex flex-none flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 shadow-inset-line">
-				<div class="flex flex-wrap items-center gap-1">
+			<div class="toolbar-adaptive flex flex-none flex-wrap items-center justify-between gap-x-1.5 gap-y-1 px-2.5 py-1.5 shadow-inset-line">
+				<div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
 					<!-- Pagination controls -->
 					<DbExplorerPaginationControls
 						page={tab.page}
 						pageSize={tab.pageSize}
 						totalRows={res?.totalRows ?? 0}
 						totalPages={res?.totalPages ?? 1}
+						hasMore={res?.hasMore}
+						exactCount={res?.exactCount}
+						counting={tab.countingRows}
 						hasResult={Boolean(res)}
 						loading={tab.loading}
 						{pageSizeOptions}
@@ -613,116 +616,122 @@
 							tab.pageSize = nextSize;
 							void explorer.runTabQuery(tab.id, true);
 						}}
+						onCountClick={() => void explorer.countTabRows(tab.id)}
 					/>
 
-					<span class="mx-1 h-4 w-px bg-line"></span>
+					<span class="mx-0.5 h-4 w-px shrink-0 bg-line"></span>
 
-					<!-- Query & Row Controls (icon-only) -->
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={tab.loading}
-						aria-label="Run query"
-						tooltip="Apply clauses & run query"
-						onclick={() => explorer.runTabQuery(tab.id, true)}
-					>
-						<PhIcon name="play" size={14} class="translate-x-[1px] text-acc" />
-					</Button>
+					<!-- Query Controls (icon-only) -->
+					<div class="flex shrink-0 items-center gap-0.5">
+						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							disabled={tab.loading}
+							aria-label="Run query"
+							tooltip="Apply clauses & run query"
+							onclick={() => explorer.runTabQuery(tab.id, true)}
+						>
+							<PhIcon name="play" size={14} class="translate-x-[1px] text-acc" />
+						</Button>
 
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={!tab.loading}
-						aria-label="Stop query"
-						tooltip="Stop query"
-						onclick={() => explorer.stopTabQuery(tab.id)}
-					>
-						<PhIcon name="stop" size={14} class={tab.loading ? 'text-danger' : ''} />
-					</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							disabled={!tab.loading}
+							aria-label="Stop query"
+							tooltip="Stop query"
+							onclick={() => explorer.stopTabQuery(tab.id)}
+						>
+							<PhIcon name="stop" size={14} class={tab.loading ? 'text-danger' : ''} />
+						</Button>
 
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={tab.loading}
-						aria-label="Reload data"
-						tooltip="Reload current page"
-						onclick={() => explorer.runTabQuery(tab.id)}
-					>
-						<PhIcon name="arrows-clockwise" size={14} />
-					</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							disabled={tab.loading}
+							aria-label="Reload data"
+							tooltip="Reload current page"
+							onclick={() => explorer.runTabQuery(tab.id)}
+						>
+							<PhIcon name="arrows-clockwise" size={14} />
+						</Button>
+					</div>
 
-					<span class="mx-1 h-4 w-px bg-line"></span>
+					<span class="mx-0.5 h-4 w-px shrink-0 bg-line"></span>
 
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={!editable}
-						aria-label="Add row"
-						tooltip={editable ? 'Insert new row' : res?.readOnlyReason || 'Read-only'}
-						onclick={() => explorer.addBlankRow(tab.id)}
-					>
-						<PhIcon name="plus" size={14} />
-					</Button>
+					<!-- Row Controls (icon-only) -->
+					<div class="flex shrink-0 items-center gap-0.5">
+						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							disabled={!editable}
+							aria-label="Add row"
+							tooltip={editable ? 'Insert new row' : res?.readOnlyReason || 'Read-only'}
+							onclick={() => explorer.addBlankRow(tab.id)}
+						>
+							<PhIcon name="plus" size={14} />
+						</Button>
 
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						danger={tab.selectedRowKeys.length > 0 || Boolean(tab.selectedCell)}
-						disabled={!editable}
-						aria-label="Delete selected rows"
-						tooltip={editable ? 'Delete selected row(s)' : res?.readOnlyReason || 'Read-only'}
-						onclick={() => explorer.toggleDeleteSelectedRows(tab.id)}
-					>
-						<PhIcon name="trash" size={14} />
-					</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							danger={tab.selectedRowKeys.length > 0 || Boolean(tab.selectedCell)}
+							disabled={!editable}
+							aria-label="Delete selected rows"
+							tooltip={editable ? 'Delete selected row(s)' : res?.readOnlyReason || 'Read-only'}
+							onclick={() => explorer.toggleDeleteSelectedRows(tab.id)}
+						>
+							<PhIcon name="trash" size={14} />
+						</Button>
 
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						disabled={activePendingCount === 0 && !tab.inTransaction}
-						aria-label="Rollback / revert changes"
-						tooltip={tab.inTransaction ? 'Rollback transaction & discard edits' : 'Revert pending edits'}
-						onclick={() => explorer.revertTabChanges(tab.id)}
-					>
-						<PhIcon name="arrow-u-up-left" size={14} />
-					</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							disabled={activePendingCount === 0 && !tab.inTransaction}
+							aria-label="Rollback / revert changes"
+							tooltip={tab.inTransaction ? 'Rollback transaction & discard edits' : 'Revert pending edits'}
+							onclick={() => explorer.revertTabChanges(tab.id)}
+						>
+							<PhIcon name="arrow-u-up-left" size={14} />
+						</Button>
 
-					<Button
-						variant={activePendingCount > 0 ? 'primary' : 'ghost'}
-						size="sm"
-						iconOnly={activePendingCount === 0}
-						disabled={activePendingCount === 0 && !tab.inTransaction}
-						aria-label="Save / commit changes"
-						tooltip={
-							tab.inTransaction
-								? `Commit transaction (${activePendingCount + tab.txStatementsCount} pending)`
-								: `Save ${activePendingCount} pending edit(s)`
-						}
-						onclick={() =>
-							tab.inTransaction
-								? explorer.commitTransaction(tab.id)
-								: explorer.commitTabChanges(tab.id)}
-					>
-						<PhIcon name="floppy-disk" size={14} />
-						{#if activePendingCount > 0}
-							<span class="font-mono text-method tabular-nums">{activePendingCount}</span>
-						{/if}
-					</Button>
+						<Button
+							variant={activePendingCount > 0 ? 'primary' : 'ghost'}
+							size="sm"
+							iconOnly={activePendingCount === 0}
+							disabled={activePendingCount === 0 && !tab.inTransaction}
+							aria-label="Save / commit changes"
+							tooltip={
+								tab.inTransaction
+									? `Commit transaction (${activePendingCount + tab.txStatementsCount} pending)`
+									: `Save ${activePendingCount} pending edit(s)`
+							}
+							onclick={() =>
+								tab.inTransaction
+									? explorer.commitTransaction(tab.id)
+									: explorer.commitTabChanges(tab.id)}
+						>
+							<PhIcon name="floppy-disk" size={14} />
+							{#if activePendingCount > 0}
+								<span class="font-mono text-method tabular-nums">{activePendingCount}</span>
+							{/if}
+						</Button>
+					</div>
 
-					<span class="mx-1 h-4 w-px bg-line"></span>
+					<span class="mx-0.5 h-4 w-px shrink-0 bg-line"></span>
 
 					<!-- Transaction mode toggle + Begin / Commit / Rollback -->
 					<DbExplorerTxControls {explorer} {tab} />
 				</div>
 
 				<!-- Right side: context metadata + View DDL + Modify Schema + Record Inspector -->
-				<div class="flex items-center gap-1">
+				<div class="ml-auto flex shrink-0 flex-wrap items-center gap-1">
 					{#if tab.kind === 'table'}
 						<Button
 							variant="ghost"
@@ -832,7 +841,7 @@
 			</div>
 
 			<!-- ROW 3: WHERE, ORDER BY, Copy Options (flush transparent 3-column bar separated by hairline dividers) -->
-			<div class="grid flex-none grid-cols-1 divide-y divide-line shadow-inset-line md:grid-cols-[2fr_1fr_auto] md:divide-x md:divide-y-0">
+			<div class="grid flex-none grid-cols-1 divide-y divide-line shadow-inset-line md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto] md:divide-x md:divide-y-0 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
 				<SqlClauseInput
 					variant="flush"
 					prefix="WHERE"

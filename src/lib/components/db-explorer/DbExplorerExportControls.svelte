@@ -26,7 +26,6 @@
 
 	let menuOpen = $state<boolean>(false);
 	let menuPos = $state<{ top: number; left: number }>({ top: 0, left: 0 });
-	let exportBtn = $state<HTMLButtonElement | null>(null);
 	let triggerBtn = $state<HTMLButtonElement | null>(null);
 
 	const formatOptions: Array<{ value: ExportFormat; label: string; icon: string }> = [
@@ -37,14 +36,6 @@
 	];
 
 	let activeFormat = $derived<ExportFormat>(tab.exportConfig?.format ?? 'xlsx');
-	let formatShortLabel = $derived(activeFormat.toUpperCase());
-
-	let formatIcon = $derived.by(() => {
-		if (activeFormat === 'csv') return 'file-csv';
-		if (activeFormat === 'json') return 'brackets-curly';
-		if (activeFormat === 'zip') return 'file-zip';
-		return 'file-xls';
-	});
 
 	let isDisabled = $derived(
 		disabled ||
@@ -61,7 +52,7 @@
 			void explorer.persistSavedQueryFromTab(tab.id);
 		}
 		menuOpen = false;
-		onRequestExport({ format: targetFormat, anchorEl: anchor ?? exportBtn });
+		onRequestExport({ format: targetFormat, anchorEl: anchor ?? triggerBtn });
 	}
 
 	function toggleMenu() {
@@ -82,42 +73,26 @@
 	}
 </script>
 
-<div class="inline-flex h-7 shrink-0 items-center rounded-r1 bg-transparent">
-	<button
-		bind:this={exportBtn}
-		type="button"
-		disabled={isDisabled}
-		class="inline-flex h-7 items-center gap-1 rounded-l-r1 border-0 px-2 text-xs font-medium text-ink transition-[background-color,color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45"
-		aria-label="Export as {formatShortLabel}"
-		data-tip="Export as {formatShortLabel}"
-		onclick={(e) => handleExportTrigger(undefined, e.currentTarget as HTMLElement)}
-	>
-		<PhIcon
-			name={store.exportRunning ? 'arrows-clockwise' : formatIcon}
-			size={14}
-			class={store.exportRunning ? 'animate-spin text-acc' : 'text-ink-muted'}
-		/>
-		<span>Export</span>
-		<span class="font-mono text-[10px] font-normal text-ink-muted">{formatShortLabel}</span>
-	</button>
-
-	<span class="my-1.5 h-3.5 w-px shrink-0 bg-line" aria-hidden="true"></span>
-
-	<button
-		bind:this={triggerBtn}
-		type="button"
-		disabled={isDisabled}
-		data-export-menu-trigger
-		aria-haspopup="menu"
-		aria-expanded={menuOpen}
-		aria-label="Export format & settings"
-		data-tip="Export format & settings"
-		class="grid h-7 w-7 shrink-0 place-items-center rounded-r-r1 border-0 text-ink-muted transition-[background-color,color,transform] duration-100 ease-ui hover:bg-hover hover:text-ink active:scale-[0.95] disabled:pointer-events-none disabled:opacity-45"
-		onclick={toggleMenu}
-	>
-		<PhIcon name="caret-down" size={11} />
-	</button>
-</div>
+<button
+	bind:this={triggerBtn}
+	type="button"
+	disabled={isDisabled}
+	data-export-menu-trigger
+	aria-haspopup="menu"
+	aria-expanded={menuOpen}
+	aria-label="Export data"
+	data-tip={store.exportRunning ? 'Exporting…' : 'Export data'}
+	class="bench-btn bench-btn-gh !h-7 !w-7 shrink-0 !p-0 text-xs after:!-inset-y-1.5 after:!inset-x-0 {menuOpen
+		? 'bg-sel text-ink'
+		: ''}"
+	onclick={toggleMenu}
+>
+	<PhIcon
+		name={store.exportRunning ? 'arrows-clockwise' : 'download-simple'}
+		size={14}
+		class={store.exportRunning ? 'animate-spin text-acc' : ''}
+	/>
+</button>
 
 <PopoverMenu
 	bind:open={menuOpen}
@@ -139,7 +114,7 @@
 			class="flex h-8 w-full items-center gap-2 rounded-r1 px-2 text-left text-xs transition-[background-color,color,transform] duration-100 ease-ui active:scale-[0.985] {isSelected
 				? 'bg-sel font-medium text-ink'
 				: 'text-ink-muted hover:bg-hover hover:text-ink'}"
-			onclick={() => handleExportTrigger(opt.value, exportBtn)}
+			onclick={() => handleExportTrigger(opt.value, triggerBtn)}
 		>
 			<PhIcon name={opt.icon} size={14} class="shrink-0" />
 			<span class="flex-1 truncate">{opt.label}</span>

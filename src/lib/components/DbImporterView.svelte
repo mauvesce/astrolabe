@@ -1115,45 +1115,45 @@
 					<PhIcon name="arrows-clockwise" size={14} class={refreshingTargets ? 'animate-spin' : ''} />
 				</Button>
 
-				<span class="min-w-0 flex-1"></span>
-
-				<Button
-					variant="ghost"
-					iconOnly
-					class={savedFeedback ? 'text-method-get' : ''}
-					aria-label={store.activeImporterPreset ? 'Save preset changes' : 'Save as preset'}
-					tooltip={savedFeedback
-						? 'Saved'
-						: store.activeImporterPreset
-							? 'Save preset changes'
-							: 'Save as preset'}
-					onclick={() => openSavePrompt(false)}
-				>
-					<PhIcon
-						name="floppy-disk"
-						activeName="check"
-						active={savedFeedback}
+				<div class="ml-auto flex shrink-0 items-center gap-1.5">
+					<Button
+						variant="ghost"
+						iconOnly
 						class={savedFeedback ? 'text-method-get' : ''}
-					/>
-				</Button>
+						aria-label={store.activeImporterPreset ? 'Save preset changes' : 'Save as preset'}
+						tooltip={savedFeedback
+							? 'Saved'
+							: store.activeImporterPreset
+								? 'Save preset changes'
+								: 'Save as preset'}
+						onclick={() => openSavePrompt(false)}
+					>
+						<PhIcon
+							name="floppy-disk"
+							activeName="check"
+							active={savedFeedback}
+							class={savedFeedback ? 'text-method-get' : ''}
+						/>
+					</Button>
 
-				<Button
-					variant="primary"
-					class="text-xs"
-					disabled={store.impRunning || includedRunnablePlans.length === 0}
-					onclick={() => startImport()}
-				>
-					<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
-					<span class="tabular-nums">
-						{#if store.impRunning}
-							Importing…
-						{:else if store.impDatasetPlans.length > 1}
-							Run import ({includedRunnablePlans.length})
-						{:else}
-							Run import
-						{/if}
-					</span>
-				</Button>
+					<Button
+						variant="primary"
+						class="text-xs"
+						disabled={store.impRunning || includedRunnablePlans.length === 0}
+						onclick={() => startImport()}
+					>
+						<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
+						<span class="tabular-nums">
+							{#if store.impRunning}
+								Importing…
+							{:else if store.impDatasetPlans.length > 1}
+								Run import ({includedRunnablePlans.length})
+							{:else}
+								Run import
+							{/if}
+						</span>
+					</Button>
+				</div>
 			</Toolbar>
 
 			<!-- 2nd row: Custom select for data sources (with checkbox enable/disable) + Mapping / Preview tabs -->
@@ -1370,7 +1370,7 @@
 							mono: true
 						}))
 					]}
-					<div class="flex flex-wrap items-center justify-end gap-1.5">
+					<div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
 						<span class="text-ink-muted" aria-hidden="true">→</span>
 						<Select
 							variant="sheet"

@@ -227,6 +227,8 @@ export interface DbExplorerGridResult {
 	page: number;
 	pageSize: number;
 	totalPages: number;
+	hasMore?: boolean;
+	exactCount?: boolean;
 	durationMs: number;
 	generatedSql: string;
 	editable: boolean;
@@ -275,6 +277,7 @@ export interface DbExplorerTab {
 	pageSize: number;
 	// Data state
 	loading: boolean;
+	countingRows?: boolean;
 	result: DbExplorerGridResult | null;
 	error: string | null;
 	// Grid UX state

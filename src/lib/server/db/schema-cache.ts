@@ -416,12 +416,38 @@ export async function listCachedCatalogObjects(
 		}
 	};
 
-	// 1. Scan disk cache files (exp-objs first so richer metadata takes priority over tbl-list)
+	const mergeSqlCatalog = (data: DbExplorerCachedSqlCatalog | null | undefined) => {
+		if (!data?.connectionId || !data?.database || !data.tables) return;
+		if (allowed && !allowed.has(data.connectionId)) return;
+		const entry = ensureEntry(data.connectionId, data.database);
+		for (const [tableName, meta] of Object.entries(data.tables)) {
+			if (!tableName) continue;
+			const colNames = Array.isArray(meta?.columns)
+				? meta.columns.map((c) => c.name).filter(Boolean)
+				: [];
+			const existing = entry.tables.get(tableName);
+			if (existing) {
+				if (!existing.columnNames?.length && colNames.length > 0) {
+					existing.columnNames = colNames;
+					existing.columnCount = colNames.length;
+				}
+			} else {
+				entry.tables.set(tableName, {
+					name: tableName,
+					columnCount: colNames.length > 0 ? colNames.length : undefined,
+					columnNames: colNames.length > 0 ? colNames : undefined
+				});
+			}
+		}
+	};
+
+	// 1. Scan disk cache files (exp-objs first so richer metadata takes priority over tbl-list and sql-cat)
 	try {
 		const dir = getCacheDir(dataDir);
 		const files = await fs.readdir(dir).catch(() => [] as string[]);
 		const expObjFiles = files.filter((f) => f.startsWith('exp-objs-') && f.endsWith('.json.gz'));
 		const tblListFiles = files.filter((f) => f.startsWith('tbl-list-') && f.endsWith('.json.gz'));
+		const sqlCatFiles = files.filter((f) => f.startsWith('sql-cat-') && f.endsWith('.json.gz'));
 
 		for (const file of expObjFiles) {
 			try {
@@ -453,6 +479,20 @@ export async function listCachedCatalogObjects(
 				// skip unreadable/corrupt file
 			}
 		}
+
+		for (const file of sqlCatFiles) {
+			try {
+				const fullPath = path.resolve(dir, path.basename(file));
+				const gz = await fs.readFile(fullPath);
+				const buf = await gunzipAsync(gz);
+				const parsed = JSON.parse(buf.toString('utf-8')) as CacheEnvelope<DbExplorerCachedSqlCatalog>;
+				if (parsed?.version === CACHE_VERSION && parsed.data) {
+					mergeSqlCatalog(parsed.data);
+				}
+			} catch {
+				// skip unreadable/corrupt file
+			}
+		}
 	} catch {
 		// ignore missing cache dir
 	}
@@ -461,6 +501,7 @@ export async function listCachedCatalogObjects(
 	const rootPrefix = `${resolveWorkspaceRoot(dataDir)}::`;
 	const expObjsMemPrefix = `${rootPrefix}exp-objs::`;
 	const tblListMemPrefix = `${rootPrefix}tbl-list::`;
+	const sqlCatMemPrefix = `${rootPrefix}sql-cat::`;
 	for (const [memKey, env] of memoryCache.entries()) {
 		if (!env || env.version !== CACHE_VERSION) continue;
 		if (memKey.startsWith(expObjsMemPrefix)) {
@@ -470,6 +511,8 @@ export async function listCachedCatalogObjects(
 			);
 		} else if (memKey.startsWith(tblListMemPrefix)) {
 			mergeTableSummaries(env.key, env.data as DbMigrationTableSummary[]);
+		} else if (memKey.startsWith(sqlCatMemPrefix)) {
+			mergeSqlCatalog(env.data as DbExplorerCachedSqlCatalog);
 		}
 	}
 

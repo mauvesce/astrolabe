@@ -10,14 +10,23 @@
 		hasResult: boolean;
 		loading?: boolean;
 		/**
-		 * When true/false (defined), indicates open-ended LIMIT+1 pagination where
-		 * exact total row count is unknown (e.g. SQL Console auto-LIMIT).
+		 * When defined, indicates whether more pages exist beyond the current page
+		 * (e.g. LIMIT+1 pagination).
 		 */
 		hasMore?: boolean;
+		/**
+		 * Whether totalRows represents an exact COUNT(*) rather than a LIMIT+1 estimate.
+		 */
+		exactCount?: boolean;
+		/**
+		 * True while an explicit COUNT(*) query is in flight.
+		 */
+		counting?: boolean;
 		disabled?: boolean;
 		pageSizeOptions?: SelectOption[];
 		onPageChange: (nextPage: number) => void;
 		onPageSizeChange: (nextPageSize: number) => void;
+		onCountClick?: () => void;
 	}
 
 	const defaultPageSizeOptions: SelectOption[] = [25, 50, 100, 250].map((n) => ({
@@ -34,32 +43,52 @@
 		hasResult,
 		loading = false,
 		hasMore,
+		exactCount,
+		counting = false,
 		disabled = false,
 		pageSizeOptions = defaultPageSizeOptions,
 		onPageChange,
-		onPageSizeChange
+		onPageSizeChange,
+		onCountClick
 	}: Props = $props();
 
-	let isOpenEnded = $derived(hasMore !== undefined);
+	let isExact = $derived(exactCount ?? hasMore === false);
+
+	let pageRange = $derived.by(() => {
+		if (!hasResult || totalRows === 0) return { start: 0, end: 0 };
+		const start = (page - 1) * pageSize + 1;
+		const end = Math.min(page * pageSize, totalRows);
+		return { start, end };
+	});
 
 	let rangeLabel = $derived.by(() => {
 		if (!hasResult) return '—';
 		if (totalRows === 0) return '0 rows';
-		const start = (page - 1) * pageSize + 1;
-		const end = Math.min(page * pageSize, totalRows);
-		if (isOpenEnded) {
-			return hasMore ? `${start}–${end}+` : `${start}–${end}`;
+		return `${pageRange.start}–${pageRange.end}`;
+	});
+
+	let countLabel = $derived.by(() => {
+		if (!hasResult || totalRows === 0) return '';
+		if (isExact) {
+			return totalRows.toLocaleString('en-US');
 		}
-		return `${start}–${end} of ${totalRows}`;
+		if (hasMore) {
+			return `${(pageRange.end + 1).toLocaleString('en-US')}+`;
+		}
+		return totalRows.toLocaleString('en-US');
 	});
 
 	let canGoPrev = $derived(hasResult && page > 1 && !loading && !disabled);
 	let canGoNext = $derived(
-		hasResult && !loading && !disabled && (isOpenEnded ? Boolean(hasMore) : page < totalPages)
+		hasResult &&
+			!loading &&
+			!disabled &&
+			(hasMore !== undefined ? Boolean(hasMore) : page < totalPages)
 	);
+	let canGoLast = $derived(canGoNext && isExact);
 </script>
 
-<div class="flex items-center gap-0.5">
+<div class="flex shrink-0 items-center gap-0.5">
 	<Button
 		variant="ghost"
 		size="sm"
@@ -87,13 +116,40 @@
 		size="sm"
 		mono
 		disabled={loading || disabled}
-		class="w-auto min-w-20"
+		class="w-auto min-w-16"
 		aria-label="Rows per page"
 		triggerLabel={rangeLabel}
 		options={pageSizeOptions}
 		value={pageSize}
 		onChange={(val) => onPageSizeChange(Number(val))}
 	/>
+	{#if countLabel}
+		{#if onCountClick}
+			<button
+				type="button"
+				disabled={loading || counting || disabled}
+				class="inline-flex h-7 items-center gap-1 rounded-r1 px-1.5 font-mono text-xs tabular-nums text-ink-muted transition-[background-color,color,transform] duration-100 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+				aria-label={isExact ? `Total ${countLabel} rows. Click to recount` : `At least ${countLabel} rows. Click to count exact total`}
+				data-tip={counting
+					? 'Counting rows…'
+					: isExact
+						? 'Click to refresh exact row count'
+						: 'Click to count exact total rows'}
+				onclick={() => onCountClick?.()}
+			>
+				<span>of</span>
+				{#if counting}
+					<PhIcon name="arrows-clockwise" size={12} class="animate-spin text-acc" />
+				{:else}
+					<span class={isExact ? 'text-ink' : ''}>{countLabel}</span>
+				{/if}
+			</button>
+		{:else}
+			<span class="px-1 font-mono text-xs tabular-nums text-ink-muted">
+				of {countLabel}
+			</span>
+		{/if}
+	{/if}
 	<Button
 		variant="ghost"
 		size="sm"
@@ -101,18 +157,18 @@
 		disabled={!canGoNext}
 		aria-label="Next page"
 		tooltip="Next page"
-		onclick={() => onPageChange(isOpenEnded ? page + 1 : Math.min(totalPages, page + 1))}
+		onclick={() => onPageChange(isExact ? Math.min(totalPages, page + 1) : page + 1)}
 	>
 		<PhIcon name="caret-right" size={13} />
 	</Button>
-	{#if !isOpenEnded}
+	{#if onCountClick || isExact}
 		<Button
 			variant="ghost"
 			size="sm"
 			iconOnly
-			disabled={!canGoNext}
+			disabled={!canGoLast}
 			aria-label="Last page"
-			tooltip="Last page"
+			tooltip={canGoNext && !isExact ? 'Click row count to enable last page' : 'Last page'}
 			onclick={() => onPageChange(totalPages)}
 		>
 			<PhIcon name="caret-double-right" size={13} />

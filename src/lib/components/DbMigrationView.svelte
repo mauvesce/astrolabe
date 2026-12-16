@@ -303,7 +303,7 @@
 					{/if}
 				</div>
 
-				<div class="flex items-center gap-1.5">
+				<div class="ml-auto flex flex-wrap items-center gap-1.5">
 					{#if store.migSection === 'schema'}
 						<Button
 							variant="primary"

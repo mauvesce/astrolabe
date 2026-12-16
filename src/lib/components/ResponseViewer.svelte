@@ -213,104 +213,110 @@
 		</Toolbar>
 	{:else}
 		<Toolbar class="!p-2">
-			<div class="flex min-w-0 flex-1 items-center gap-1.5">
-				<Button
-					variant="ghost"
-					iconOnly
-					active={Boolean(filter.trim())}
-					class={filter.trim() ? 'text-acc' : ''}
-					aria-label="Filter response"
-					tooltip={filter.trim() ? `Filtering: "${filter}"` : 'Search / filter response'}
-					disabled={!response || loading}
-					onclick={openSearchBar}
-				>
-					<PhIcon name="magnifying-glass" />
-				</Button>
-
-				{#if detailTab === 'body'}
-					<SegmentedControl
-						items={[
-							{ id: 'tree', label: 'Tree' },
-							{ id: 'raw', label: 'Raw' }
-						]}
-						value={rawView ? 'raw' : 'tree'}
-						size="md"
-						ariaLabel="View"
-						onChange={(id) => onRawToggle?.(id === 'raw')}
-					/>
-				{/if}
-
-				<span class="min-w-0 flex-1"></span>
-
-				{#if detailTab === 'body'}
+			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+				<div class="flex shrink-0 items-center gap-1.5">
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label="Expand all"
-						tooltip="Expand all"
-						disabled={!response || loading || rawView}
-						onclick={handleExpandAll}
-					>
-						<PhIcon name="caret-double-down" />
-					</Button>
-
-					<Button
-						variant="ghost"
-						iconOnly
-						aria-label="Collapse all"
-						tooltip="Collapse all"
-						disabled={!response || loading || rawView}
-						onclick={handleCollapseAll}
-					>
-						<PhIcon name="caret-double-up" />
-					</Button>
-				{/if}
-
-				<Button
-					variant="ghost"
-					iconOnly
-					aria-label={detailTab === 'body' ? 'Copy response body' : detailTab === 'headers' ? 'Copy response headers' : 'Copy request details'}
-					tooltip={detailTab === 'body' ? 'Copy body' : detailTab === 'headers' ? 'Copy headers JSON' : 'Copy request details'}
-					disabled={!response || loading}
-					onclick={handleCopyCurrentTab}
-				>
-					<PhIcon
-						name="copy"
-						activeName="check"
-						active={copiedAll}
-						class={copiedAll ? 'text-method-get' : ''}
-					/>
-				</Button>
-
-				{#if !isPopout}
-					<Button
-						variant="ghost"
-						iconOnly
-						aria-label="Pop out full-size viewer"
-						tooltip="Pop out full-size viewer"
+						active={Boolean(filter.trim())}
+						class={filter.trim() ? 'text-acc' : ''}
+						aria-label="Filter response"
+						tooltip={filter.trim() ? `Filtering: "${filter}"` : 'Search / filter response'}
 						disabled={!response || loading}
-						onclick={() => (popoutOpen = true)}
+						onclick={openSearchBar}
 					>
-						<PhIcon name="arrows-out" />
+						<PhIcon name="magnifying-glass" />
 					</Button>
-				{:else}
+
+					{#if detailTab === 'body'}
+						<SegmentedControl
+							items={[
+								{ id: 'tree', label: 'Tree' },
+								{ id: 'raw', label: 'Raw' }
+							]}
+							value={rawView ? 'raw' : 'tree'}
+							size="md"
+							ariaLabel="View"
+							onChange={(id) => onRawToggle?.(id === 'raw')}
+						/>
+					{/if}
+				</div>
+
+				<div class="ml-auto flex shrink-0 items-center gap-1">
+					{#if detailTab === 'body'}
+						<Button
+							variant="ghost"
+							iconOnly
+							aria-label="Expand all"
+							tooltip="Expand all"
+							disabled={!response || loading || rawView}
+							onclick={handleExpandAll}
+						>
+							<PhIcon name="caret-double-down" />
+						</Button>
+
+						<Button
+							variant="ghost"
+							iconOnly
+							aria-label="Collapse all"
+							tooltip="Collapse all"
+							disabled={!response || loading || rawView}
+							onclick={handleCollapseAll}
+						>
+							<PhIcon name="caret-double-up" />
+						</Button>
+					{/if}
+
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label="Close full-size viewer"
-						tooltip="Close full-size viewer"
-						onclick={() => onClosePopout?.()}
+						aria-label={detailTab === 'body' ? 'Copy response body' : detailTab === 'headers' ? 'Copy response headers' : 'Copy request details'}
+						tooltip={detailTab === 'body' ? 'Copy body' : detailTab === 'headers' ? 'Copy headers JSON' : 'Copy request details'}
+						disabled={!response || loading}
+						onclick={handleCopyCurrentTab}
 					>
-						<PhIcon name="arrows-in" />
+						<PhIcon
+							name="copy"
+							activeName="check"
+							active={copiedAll}
+							class={copiedAll ? 'text-method-get' : ''}
+						/>
 					</Button>
-				{/if}
 
-				{#if showImport}
-					<Button onclick={() => onOpenImport?.()}>
-						<PhIcon name="upload-simple" />
-						<span>Import</span>
-					</Button>
-				{/if}
+					{#if !isPopout}
+						<Button
+							variant="ghost"
+							iconOnly
+							aria-label="Pop out full-size viewer"
+							tooltip="Pop out full-size viewer"
+							disabled={!response || loading}
+							onclick={() => (popoutOpen = true)}
+						>
+							<PhIcon name="arrows-out" />
+						</Button>
+					{:else}
+						<Button
+							variant="ghost"
+							iconOnly
+							aria-label="Close full-size viewer"
+							tooltip="Close full-size viewer"
+							onclick={() => onClosePopout?.()}
+						>
+							<PhIcon name="arrows-in" />
+						</Button>
+					{/if}
+
+					{#if showImport}
+						<Button
+							aria-label="Import response"
+							tooltip="Import response"
+							onclick={() => onOpenImport?.()}
+						>
+							<PhIcon name="upload-simple" />
+							<span class="toolbar-label-sm">Import</span>
+						</Button>
+					{/if}
+				</div>
 			</div>
 		</Toolbar>
 	{/if}

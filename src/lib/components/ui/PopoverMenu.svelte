@@ -34,6 +34,19 @@
 
 	let menuEl = $state<HTMLDivElement | null>(null);
 
+	function portalFixed(node: HTMLElement, enabled: boolean) {
+		if (enabled && typeof document !== 'undefined') {
+			document.body.appendChild(node);
+		}
+		return {
+			destroy() {
+				if (node.parentElement === document.body) {
+					node.remove();
+				}
+			}
+		};
+	}
+
 	function handleWindowPointerDown(e: PointerEvent) {
 		if (!open || !menuEl) return;
 		const target = e.target;
@@ -65,6 +78,7 @@
 
 {#if open}
 	<div
+		use:portalFixed={Boolean(position)}
 		bind:this={menuEl}
 		in:subtleShift={MENU_IN}
 		out:subtleShift={MENU_OUT}

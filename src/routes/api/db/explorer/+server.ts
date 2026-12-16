@@ -4,6 +4,7 @@ import { loadWorkspace } from '$lib/server/workspace/fs-store';
 import { updateDbExplorerWorkspaceTabs } from '$lib/server/workspace/state-store';
 import {
 	bootstrapExplorer,
+	countExplorerData,
 	fetchExplorerTableDetail,
 	introspectExplorerSqlCatalog,
 	listExplorerDatabaseObjects,
@@ -146,6 +147,33 @@ export const POST: RequestHandler = async ({ request }) => {
 				queryId: typeof body.queryId === 'string' && body.queryId ? body.queryId : undefined
 			});
 			return json({ ok: true, result });
+		}
+
+		if (action === 'count_data') {
+			const connectionId = String(body.connectionId || '').trim();
+			const database = String(body.database || '').trim();
+			const kind = body.kind === 'view' || body.kind === 'custom_from' ? body.kind : 'table';
+			const objectName = String(body.objectName || '').trim();
+			if (!connectionId || !database || !objectName) {
+				return json(
+					{ ok: false, error: 'connectionId, database, and objectName are required.' },
+					{ status: 400 }
+				);
+			}
+			const countResult = await countExplorerData(workspace, {
+				connectionId,
+				database,
+				kind,
+				objectName,
+				customFromSql: typeof body.customFromSql === 'string' ? body.customFromSql : undefined,
+				whereClause: typeof body.whereClause === 'string' ? body.whereClause : undefined,
+				groupByClause: typeof body.groupByClause === 'string' ? body.groupByClause : undefined,
+				page: Number(body.page || 1),
+				pageSize: Number(body.pageSize || 25),
+				txSessionId: typeof body.txSessionId === 'string' && body.txSessionId ? body.txSessionId : null,
+				queryId: typeof body.queryId === 'string' && body.queryId ? body.queryId : undefined
+			});
+			return json({ ok: true, ...countResult });
 		}
 
 		if (action === 'mutate_rows') {
