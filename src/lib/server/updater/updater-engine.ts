@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { APP_VERSION } from '$lib/app-version';
 import { getAppConfigDir } from '$lib/server/workspace/config';
-import type { UpdaterReleaseInfo, UpdaterState } from '$lib/types/updater';
+import type { UpdaterInstallMethod, UpdaterReleaseInfo, UpdaterState } from '$lib/types/updater';
 
 const DEFAULT_REPO = process.env.ASTROLABE_REPO?.trim() || 'mauvesce/astrolabe';
 const APP_NAME = 'Astrolabe';
@@ -39,6 +39,37 @@ function isDesktopRuntime(): boolean {
 	return Boolean(process.env.APP_SESSION_TOKEN?.trim() || process.env.ASTROLABE_CONFIG_DIR?.trim());
 }
 
+function hasDirEntryWithPrefix(dirPath: string, prefixes: string[]): boolean {
+	try {
+		const entries = fsSync.readdirSync(dirPath);
+		return entries.some((name) => prefixes.some((p) => name.startsWith(p)));
+	} catch {
+		return false;
+	}
+}
+
+function detectInstallMethod(): UpdaterInstallMethod {
+	if (!isDesktopRuntime()) return 'server';
+	if (process.platform === 'darwin') return 'macos-dmg';
+	if (process.platform === 'win32') return 'windows-installer';
+
+	// Linux: check AppImage first, then pacman (Arch PKGBUILD), Portage (Gentoo ebuild), or .deb
+	if (process.env.APPIMAGE?.trim()) {
+		return 'linux-appimage';
+	}
+	if (hasDirEntryWithPrefix('/var/lib/pacman/local', ['astrolabe-bin-', 'astrolabe-'])) {
+		return 'arch-pkgbuild';
+	}
+	if (hasDirEntryWithPrefix('/var/db/pkg/app-misc', ['astrolabe-bin-', 'astrolabe-'])) {
+		return 'gentoo-ebuild';
+	}
+	return 'linux-deb';
+}
+
+function isPackageManagedMethod(method: UpdaterInstallMethod): boolean {
+	return method === 'arch-pkgbuild' || method === 'gentoo-ebuild' || method === 'linux-deb';
+}
+
 /**
  * Compares two semver strings (e.g. "0.2.5" vs "0.2.4").
  * Returns > 0 if `a > b`, < 0 if `a < b`, 0 if equal.
@@ -61,7 +92,7 @@ export function compareSemver(a: string, b: string): number {
 	return 0;
 }
 
-function selectPlatformAsset(assets: GitHubAsset[]): GitHubAsset | null {
+function selectPlatformAsset(assets: GitHubAsset[], installMethod: UpdaterInstallMethod): GitHubAsset | null {
 	const platform = process.platform;
 	const arch = process.arch;
 
@@ -80,6 +111,9 @@ function selectPlatformAsset(assets: GitHubAsset[]): GitHubAsset | null {
 
 	if (platform === 'linux') {
 		const pkgArch = arch === 'arm64' ? 'arm64' : 'amd64';
+		if (isPackageManagedMethod(installMethod)) {
+			return findMatch(new RegExp(`_${pkgArch}\\.deb$`, 'i')) ?? findMatch(/\.deb$/i);
+		}
 		const exactAppImage = findMatch(new RegExp(`_${pkgArch}\\.AppImage$`, 'i'));
 		if (exactAppImage) return exactAppImage;
 		const anyAppImage = findMatch(/\.AppImage$/i);
@@ -393,12 +427,16 @@ try {
 `;
 }
 
+const detectedInstallMethod = detectInstallMethod();
+
 let state: UpdaterState = {
 	phase: 'idle',
 	currentVersion: APP_VERSION,
 	platform: process.platform,
 	arch: process.arch,
 	isDesktopApp: isDesktopRuntime(),
+	packageManaged: isPackageManagedMethod(detectedInstallMethod),
+	installMethod: detectedInstallMethod,
 	repo: DEFAULT_REPO,
 	release: null,
 	downloadedBytes: 0,
@@ -455,7 +493,7 @@ export async function checkForUpdates(): Promise<UpdaterState> {
 
 		const version = tag.replace(/^v/i, '');
 		const assets = Array.isArray(data.assets) ? data.assets : [];
-		const asset = selectPlatformAsset(assets);
+		const asset = selectPlatformAsset(assets, state.installMethod);
 
 		const release: UpdaterReleaseInfo = {
 			tag,
@@ -525,6 +563,15 @@ export async function checkForUpdates(): Promise<UpdaterState> {
 }
 
 export async function downloadUpdate(): Promise<UpdaterState> {
+	if (state.packageManaged) {
+		const hint =
+			state.installMethod === 'arch-pkgbuild'
+				? 'Update via the Arch PKGBUILD (makepkg -si).'
+				: state.installMethod === 'gentoo-ebuild'
+					? 'Update via the Gentoo ebuild (emerge -av app-misc/astrolabe-bin).'
+					: 'Update via the .deb installer (install.sh --deb).';
+		throw new Error(`Astrolabe is managed by your system package manager. ${hint}`);
+	}
 	if (activeDownloadPromise) return activeDownloadPromise;
 
 	if (!state.release) {

@@ -57,6 +57,16 @@ curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/ins
 irm https://raw.githubusercontent.com/mauvesce/astrolabe/main/scripts/install.ps1 | iex
 ```
 
+***Arch Linux***
+```bash
+tmpdir=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/packaging/aur/PKGBUILD -o "$tmpdir/PKGBUILD" && (cd "$tmpdir" && makepkg -si) && rm -rf "$tmpdir"
+```
+
+***Gentoo***
+```bash
+sudo mkdir -p /var/db/repos/local/app-misc/astrolabe-bin && sudo curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/packaging/gentoo/app-misc/astrolabe-bin/astrolabe-bin-0.2.6.ebuild -o /var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-0.2.6.ebuild && sudo ebuild /var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-0.2.6.ebuild manifest && sudo emerge -av app-misc/astrolabe-bin
+```
+
 To install a specific release tag (e.g. `v0.1.8`):
 
 ```bash

@@ -13,11 +13,35 @@
 	let rel = $derived(st.release);
 	let copiedCmd = $state<boolean>(false);
 
-	let cliCommand = $derived(
-		st.platform === 'win32'
+	let cliCommand = $derived.by(() => {
+		if (st.installMethod === 'arch-pkgbuild') {
+			return `tmpdir=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/${st.repo}/main/packaging/aur/PKGBUILD -o "$tmpdir/PKGBUILD" && (cd "$tmpdir" && makepkg -si) && rm -rf "$tmpdir"`;
+		}
+		if (st.installMethod === 'gentoo-ebuild') {
+			const ver = rel?.version || st.currentVersion;
+			const ebuild = `astrolabe-bin-${ver}.ebuild`;
+			return `sudo mkdir -p /var/db/repos/local/app-misc/astrolabe-bin && sudo curl -fsSL https://raw.githubusercontent.com/${st.repo}/main/packaging/gentoo/app-misc/astrolabe-bin/${ebuild} -o /var/db/repos/local/app-misc/astrolabe-bin/${ebuild} && sudo ebuild /var/db/repos/local/app-misc/astrolabe-bin/${ebuild} manifest && sudo emerge -av app-misc/astrolabe-bin`;
+		}
+		if (st.installMethod === 'linux-deb') {
+			return `curl -fsSL https://raw.githubusercontent.com/${st.repo}/main/scripts/install.sh | bash -- --deb`;
+		}
+		return st.platform === 'win32'
 			? `irm https://raw.githubusercontent.com/${st.repo}/main/scripts/install.ps1 | iex`
-			: `curl -fsSL https://raw.githubusercontent.com/${st.repo}/main/scripts/install.sh | bash`
-	);
+			: `curl -fsSL https://raw.githubusercontent.com/${st.repo}/main/scripts/install.sh | bash`;
+	});
+
+	let cliCommandLabel = $derived.by(() => {
+		if (st.installMethod === 'arch-pkgbuild') {
+			return 'Installed via Arch PKGBUILD — run to update:';
+		}
+		if (st.installMethod === 'gentoo-ebuild') {
+			return 'Installed via Gentoo ebuild — run to update:';
+		}
+		if (st.installMethod === 'linux-deb') {
+			return 'Installed via .deb package — run to update:';
+		}
+		return 'Server/dev mode — install desktop release via CLI:';
+	});
 
 	function formatSize(bytes?: number | null): string {
 		if (!bytes || bytes <= 0) return '';
@@ -147,10 +171,10 @@
 			</div>
 		{/if}
 
-		{#if !st.isDesktopApp && updater.hasUpdate}
+		{#if (st.packageManaged || !st.isDesktopApp) && updater.hasUpdate}
 			<section class="space-y-2">
 				<div class="text-xs font-medium text-ink-muted">
-					Server/dev mode — install desktop release via CLI
+					{cliCommandLabel}
 				</div>
 				<div class="flex items-center gap-1.5 rounded-r1 bg-field py-1.5 pl-3 pr-1.5">
 					<code class="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink">
@@ -203,7 +227,7 @@
 					Close
 				</Button>
 
-				{#if (st.phase === 'available' || st.phase === 'error') && rel?.downloadUrl}
+				{#if !st.packageManaged && (st.phase === 'available' || st.phase === 'error') && rel?.downloadUrl}
 					<Button
 						variant="primary"
 						size="sm"

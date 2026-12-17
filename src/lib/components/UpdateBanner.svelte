@@ -131,7 +131,7 @@
 					</div>
 				{:else}
 					<div class="mt-3 flex items-center gap-1.5">
-						{#if rel.downloadUrl}
+						{#if !st.packageManaged && rel.downloadUrl}
 							<Button
 								variant="primary"
 								size="xs"
@@ -142,8 +142,12 @@
 								<span>Download</span>
 							</Button>
 						{/if}
-						<Button variant="ghost" size="xs" onclick={() => updater.openModal()}>
-							<span>Release notes</span>
+						<Button
+							variant={st.packageManaged ? 'primary' : 'ghost'}
+							size="xs"
+							onclick={() => updater.openModal()}
+						>
+							<span>{st.packageManaged ? 'How to update' : 'Release notes'}</span>
 						</Button>
 					</div>
 				{/if}

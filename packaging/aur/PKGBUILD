@@ -1,0 +1,44 @@
+# Maintainer: Christian Belmonte <mauvesce@users.noreply.github.com>
+
+pkgname=astrolabe-bin
+pkgver=0.2.6
+pkgrel=1
+pkgdesc="Desktop utility suite for testing REST/SOAP APIs, exploring & migrating databases, running scripts, and syncing remote files"
+arch=('x86_64')
+url="https://github.com/mauvesce/astrolabe"
+license=('MIT')
+depends=(
+  'gtk3'
+  'libayatana-appindicator'
+  'librsvg'
+  'webkit2gtk-4.1'
+)
+optdepends=(
+  'zenity: native folder picker dialog'
+  'kdialog: native folder picker dialog (KDE)'
+)
+provides=('astrolabe')
+conflicts=('astrolabe')
+# CRITICAL: Do not strip! astrolabe-server is a Bun standalone binary with an
+# appended JS bundle that `strip` would corrupt.
+options=('!strip')
+
+source_x86_64=(
+  "${pkgname}-${pkgver}-amd64.deb::https://github.com/mauvesce/astrolabe/releases/download/v${pkgver}/Astrolabe_${pkgver}_amd64.deb"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/mauvesce/astrolabe/v${pkgver}/LICENSE"
+)
+sha256sums_x86_64=(
+  'SKIP'
+  'SKIP'
+)
+
+package() {
+  bsdtar -xf "${srcdir}/data.tar."* -C "${pkgdir}"
+
+  # Ensure binaries are executable
+  if [ -d "${pkgdir}/usr/bin" ]; then
+    chmod 755 "${pkgdir}/usr/bin/"*
+  fi
+
+  install -Dm644 "${srcdir}/LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

@@ -1,0 +1,22 @@
+pkgbase = astrolabe-bin
+	pkgdesc = Desktop utility suite for testing REST/SOAP APIs, exploring & migrating databases, running scripts, and syncing remote files
+	pkgver = 0.2.6
+	pkgrel = 1
+	url = https://github.com/mauvesce/astrolabe
+	arch = x86_64
+	license = MIT
+	depends = gtk3
+	depends = libayatana-appindicator
+	depends = librsvg
+	depends = webkit2gtk-4.1
+	optdepends = zenity: native folder picker dialog
+	optdepends = kdialog: native folder picker dialog (KDE)
+	provides = astrolabe
+	conflicts = astrolabe
+	options = !strip
+	source_x86_64 = astrolabe-bin-0.2.6-amd64.deb::https://github.com/mauvesce/astrolabe/releases/download/v0.2.6/Astrolabe_0.2.6_amd64.deb
+	source_x86_64 = LICENSE-0.2.6::https://raw.githubusercontent.com/mauvesce/astrolabe/v0.2.6/LICENSE
+	sha256sums_x86_64 = SKIP
+	sha256sums_x86_64 = SKIP
+
+pkgname = astrolabe-bin

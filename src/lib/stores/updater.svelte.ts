@@ -32,6 +32,8 @@ export class UpdaterStore {
 		platform: '',
 		arch: '',
 		isDesktopApp: false,
+		packageManaged: false,
+		installMethod: 'server',
 		repo: 'mauvesce/astrolabe',
 		release: null,
 		downloadedBytes: 0,
