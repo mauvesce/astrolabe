@@ -1611,6 +1611,16 @@ export class DbExplorerStore {
 		doClose();
 	}
 
+	reorderTab(fromTabId: string, toIndex: number): void {
+		const fromIdx = this.tabs.findIndex((t) => t.id === fromTabId);
+		if (fromIdx < 0) return;
+		const clampedTo = Math.max(0, Math.min(this.tabs.length - 1, toIndex));
+		if (fromIdx === clampedTo) return;
+		const [moved] = this.tabs.splice(fromIdx, 1);
+		this.tabs.splice(clampedTo, 0, moved);
+		this.persistTabsToStorage();
+	}
+
 	stopTabQuery(tabId: string) {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || !tab.loading) return;

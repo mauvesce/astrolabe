@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, Checkbox, Field, Input, Modal, SearchInput } from './ui';
@@ -67,6 +68,29 @@
 		}
 	}
 
+	let modalRef = $state<Modal | null>(null);
+	let initialSnapshot = $state<string>('');
+
+	$effect(() => {
+		const m = store.dbWorkspaceModal;
+		if (m?.open) {
+			initialSnapshot = untrack(() =>
+				JSON.stringify({ name: m.name, connectionIds: [...m.connectionIds].sort() })
+			);
+		} else {
+			initialSnapshot = '';
+		}
+	});
+
+	let isDirty = $derived.by(() => {
+		const m = store.dbWorkspaceModal;
+		if (!m?.open) return false;
+		return (
+			JSON.stringify({ name: m.name, connectionIds: [...m.connectionIds].sort() }) !==
+			initialSnapshot
+		);
+	});
+
 	function close() {
 		connFilter = '';
 		store.dbWorkspaceModal = null;
@@ -76,9 +100,11 @@
 {#if store.dbWorkspaceModal?.open}
 	{@const wm = store.dbWorkspaceModal}
 	<Modal
+		bind:this={modalRef}
 		open={true}
 		title={wm.mode === 'create' ? 'New database workspace' : wm.name || 'Edit workspace'}
 		size="sm"
+		dirty={isDirty}
 		onClose={close}
 	>
 		<div class="space-y-3 p-5">
@@ -164,7 +190,7 @@
 					{/if}
 				</div>
 				<div class="flex items-center gap-2">
-					<Button onclick={close}>Cancel</Button>
+					<Button onclick={() => modalRef?.requestClose()}>Cancel</Button>
 					<Button
 						variant="primary"
 						disabled={!wm.name.trim()}

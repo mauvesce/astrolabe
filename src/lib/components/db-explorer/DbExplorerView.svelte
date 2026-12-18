@@ -45,6 +45,94 @@
   let tabListEl = $state<HTMLDivElement | null>(null);
   let canScrollLeft = $state<boolean>(false);
   let canScrollRight = $state<boolean>(false);
+  let draggingTabId = $state<string | null>(null);
+  let dropTarget = $state<{ tabId: string; side: 'left' | 'right' } | null>(null);
+  let suppressNextTabClick = false;
+
+  function startTabPointerDrag(e: PointerEvent, tabId: string) {
+    if (e.button !== 0 || explorer.tabs.length <= 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-tab-close]')) return;
+
+    const startX = e.clientX;
+    let started = false;
+
+    const resolveDropTarget = (clientX: number): { tabId: string; side: 'left' | 'right' } | null => {
+      if (!tabListEl) return null;
+      const tabEls = Array.from(tabListEl.querySelectorAll<HTMLElement>('[data-tab-id]'));
+      if (tabEls.length === 0) return null;
+
+      for (const el of tabEls) {
+        const rect = el.getBoundingClientRect();
+        if (clientX <= rect.right) {
+          const id = el.dataset.tabId || '';
+          const side: 'left' | 'right' = clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+          return id ? { tabId: id, side } : null;
+        }
+      }
+      const last = tabEls[tabEls.length - 1];
+      const lastId = last?.dataset.tabId || '';
+      return lastId ? { tabId: lastId, side: 'right' } : null;
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.abs(ev.clientX - startX) < 4) return;
+        started = true;
+        draggingTabId = tabId;
+        document.body.style.userSelect = 'none';
+      }
+
+      if (tabListEl) {
+        const stripRect = tabListEl.getBoundingClientRect();
+        const edgeZone = 36;
+        if (ev.clientX < stripRect.left + edgeZone) {
+          tabListEl.scrollLeft -= 10;
+        } else if (ev.clientX > stripRect.right - edgeZone) {
+          tabListEl.scrollLeft += 10;
+        }
+      }
+
+      const nextTarget = resolveDropTarget(ev.clientX);
+      if (nextTarget && nextTarget.tabId === tabId) {
+        dropTarget = null;
+      } else {
+        dropTarget = nextTarget;
+      }
+    };
+
+    const finish = (commit: boolean) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      document.body.style.userSelect = '';
+
+      if (started) {
+        if (commit && dropTarget && dropTarget.tabId !== tabId) {
+          const fromIdx = explorer.tabs.findIndex((t) => t.id === tabId);
+          const targetIdx = explorer.tabs.findIndex((t) => t.id === dropTarget!.tabId);
+          if (fromIdx >= 0 && targetIdx >= 0) {
+            let insertIdx = dropTarget.side === 'right' ? targetIdx + 1 : targetIdx;
+            if (fromIdx < insertIdx) insertIdx -= 1;
+            explorer.reorderTab(tabId, insertIdx);
+          }
+        }
+        suppressNextTabClick = true;
+        requestAnimationFrame(() => {
+          suppressNextTabClick = false;
+        });
+      }
+      draggingTabId = null;
+      dropTarget = null;
+    };
+
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  }
 
   function updateTabScrollFades() {
     if (!tabListEl) {
@@ -501,18 +589,41 @@
             {@const isActive = activeTab?.id === tab.id}
             {@const dirty = explorer.hasUnsavedChanges(tab)}
             {@const displayLabel = getTabDisplayLabel(tab)}
+            {@const isDragging = draggingTabId === tab.id}
+            {@const isDropLeft = dropTarget?.tabId === tab.id && dropTarget.side === 'left'}
+            {@const isDropRight = dropTarget?.tabId === tab.id && dropTarget.side === 'right'}
             <div
               data-tab-id={tab.id}
-              class="group relative flex h-full shrink-0 items-stretch text-xs transition-[background-color,color] duration-150 ease-ui {isActive
+              class="group relative flex h-full shrink-0 select-none items-stretch text-xs transition-[background-color,color,opacity] duration-150 ease-ui {isActive
                 ? 'bg-tab-active font-medium text-ink-strong shadow-inset-tab'
-                : 'bg-transparent text-ink-muted hover:bg-hover hover:text-ink'}"
+                : 'bg-transparent text-ink-muted hover:bg-hover hover:text-ink'} {isDragging
+                ? 'opacity-45'
+                : ''}"
             >
+              {#if isDropLeft}
+                <span
+                  aria-hidden="true"
+                  class="pointer-events-none absolute bottom-1 left-0 top-1 z-20 w-[2px] rounded-full bg-acc"
+                ></span>
+              {/if}
+              {#if isDropRight}
+                <span
+                  aria-hidden="true"
+                  class="pointer-events-none absolute bottom-1 right-0 top-1 z-20 w-[2px] rounded-full bg-acc"
+                ></span>
+              {/if}
               <button
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                class="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 pr-8 text-left transition-transform duration-100 ease-ui active:scale-[0.985]"
-                onclick={() => explorer.selectTab(tab.id)}
+                class="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 pr-8 text-left transition-transform duration-100 ease-ui active:scale-[0.985] {draggingTabId
+                  ? 'cursor-grabbing'
+                  : ''}"
+                onpointerdown={(e) => startTabPointerDrag(e, tab.id)}
+                onclick={() => {
+                  if (suppressNextTabClick) return;
+                  explorer.selectTab(tab.id);
+                }}
                 onauxclick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
@@ -538,6 +649,7 @@
               </button>
               <button
                 type="button"
+                data-tab-close
                 class="absolute right-1.5 top-1/2 flex h-[22px] w-[22px] -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-muted transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink-strong active:scale-[0.95] {isActive
                   ? 'opacity-75 hover:opacity-100'
                   : 'opacity-0 group-hover:opacity-75 hover:!opacity-100'}"

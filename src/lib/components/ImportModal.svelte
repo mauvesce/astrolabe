@@ -12,6 +12,7 @@
 	let rawText = $state<string>('');
 	let errorMessage = $state<string>('');
 	let parsing = $state<boolean>(false);
+	let modalRef = $state<Modal | null>(null);
 
 	async function handleFileSelect(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
@@ -71,7 +72,7 @@
 	}
 </script>
 
-<Modal open={true} {onClose} title="Import JSON / XML" size="sm">
+<Modal bind:this={modalRef} open={true} {onClose} title="Import JSON / XML" size="sm" dirty={Boolean(rawText.trim())}>
 	<div class="p-5">
 		<CodeMirror
 			language="auto"
@@ -100,7 +101,7 @@
 	</div>
 
 	{#snippet footer()}
-		<Button onclick={onClose}>Cancel</Button>
+		<Button onclick={() => modalRef?.requestClose()}>Cancel</Button>
 		<Button variant="primary" disabled={parsing} onclick={handleSubmit}>
 			{parsing ? 'Parsing…' : 'View response'}
 		</Button>

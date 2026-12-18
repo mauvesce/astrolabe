@@ -35,9 +35,10 @@
 	interface Props {
 		explorer: DbExplorerStore;
 		modal: DbExplorerSchemaModalState;
+		onRequestClose?: (afterClose?: () => void) => void;
 	}
 
-	let { explorer, modal }: Props = $props();
+	let { explorer, modal, onRequestClose }: Props = $props();
 
 	let conn = $derived(explorer.getConnection(modal.connectionId));
 	let engine = $derived(conn?.engine ?? 'postgres');
@@ -381,8 +382,13 @@
 					tooltip="Open data grid"
 					onclick={() => {
 						const { connectionId, database, objectName } = modal;
-						explorer.closeSchemaModal();
-						void explorer.openTableTab(connectionId, database, objectName);
+						const openGrid = () => void explorer.openTableTab(connectionId, database, objectName);
+						if (onRequestClose) {
+							onRequestClose(openGrid);
+						} else {
+							explorer.closeSchemaModal();
+							openGrid();
+						}
 					}}
 				>
 					<PhIcon name="table" size={15} />
@@ -428,7 +434,7 @@
 				iconOnly
 				aria-label="Close schema editor"
 				tooltip="Close"
-				onclick={() => explorer.closeSchemaModal()}
+				onclick={() => (onRequestClose ? onRequestClose() : explorer.closeSchemaModal())}
 			>
 				<PhIcon name="x" size={16} />
 			</Button>

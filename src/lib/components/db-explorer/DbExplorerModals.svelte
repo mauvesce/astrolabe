@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { EditorView } from 'codemirror';
 	import {
 		buildSqlSchemaCatalog,
@@ -120,17 +121,98 @@
 		view.dispatch({ effects: setSqlSchemaEffect.of(catalog) });
 	});
 
+	let schemaModalRef = $state<Modal | null>(null);
+	let dbModalRef = $state<Modal | null>(null);
+	let cfModalRef = $state<Modal | null>(null);
+	let sqModalRef = $state<Modal | null>(null);
+
+	let schemaInitialSnapshot = $state<string>('');
+	$effect(() => {
+		const m = explorer.schemaModal;
+		if (m?.open) {
+			schemaInitialSnapshot = untrack(() => JSON.stringify($state.snapshot(m.draft)));
+		} else {
+			schemaInitialSnapshot = '';
+		}
+	});
+
+	let schemaModalDirty = $derived.by(() => {
+		const m = explorer.schemaModal;
+		if (!m?.open) return false;
+		if (m.isNew) {
+			return JSON.stringify($state.snapshot(m.draft)) !== schemaInitialSnapshot;
+		}
+		return explorer.hasUnsavedSchemaChanges();
+	});
+
+	let dbModalDirty = $derived.by(() => {
+		const m = explorer.dbModal;
+		if (!m?.open) return false;
+		if (m.mode === 'create') {
+			return Boolean(m.name.trim() || m.owner.trim());
+		}
+		return (
+			m.name !== (m.originalName ?? '') ||
+			m.encoding !== (m.originalEncoding ?? '') ||
+			m.collation !== (m.originalCollation ?? '') ||
+			m.owner !== (m.originalOwner ?? '')
+		);
+	});
+
+	let cfInitialSnapshot = $state<string>('');
+	$effect(() => {
+		const cf = explorer.customFromModal;
+		if (cf?.open) {
+			cfInitialSnapshot = untrack(() =>
+				JSON.stringify({
+					name: cf.name,
+					connectionId: cf.connectionId,
+					database: cf.database,
+					description: cf.description,
+					sql: cf.sql
+				})
+			);
+		} else {
+			cfInitialSnapshot = '';
+		}
+	});
+
+	let cfModalDirty = $derived.by(() => {
+		const cf = explorer.customFromModal;
+		if (!cf?.open) return false;
+		return (
+			JSON.stringify({
+				name: cf.name,
+				connectionId: cf.connectionId,
+				database: cf.database,
+				description: cf.description,
+				sql: cf.sql
+			}) !== cfInitialSnapshot
+		);
+	});
+
 </script>
 
 <!-- Big Schema Editor Modal (tables & queries stay in tabs; schema opens in modal) -->
 {#if explorer.schemaModal?.open}
 	<Modal
+		bind:this={schemaModalRef}
 		open={true}
 		size="full"
 		showClose={false}
-		onClose={() => explorer.closeSchemaModal()}
+		dirty={schemaModalDirty}
+		confirmDiscardTitle={explorer.schemaModal.isNew ? 'Discard new table?' : 'Discard schema changes?'}
+		confirmDiscardMessage={explorer.schemaModal.isNew
+			? 'Closing the table creator will discard your unsaved table definition.'
+			: `"${explorer.schemaModal.draft.name}" has unapplied schema edits that will be lost if you close.`}
+		confirmDiscardLabel="Discard & Close"
+		onClose={() => explorer.closeSchemaModal(true)}
 	>
-		<DbExplorerSchemaView {explorer} modal={explorer.schemaModal} />
+		<DbExplorerSchemaView
+			{explorer}
+			modal={explorer.schemaModal}
+			onRequestClose={(afterClose) => schemaModalRef?.requestClose(afterClose)}
+		/>
 	</Modal>
 {/if}
 
@@ -186,9 +268,11 @@
 {#if explorer.dbModal?.open}
 	{@const m = explorer.dbModal}
 	<Modal
+		bind:this={dbModalRef}
 		open={true}
 		title={m.mode === 'create' ? 'Create database' : `Edit database · ${m.originalName}`}
 		size="sm"
+		dirty={dbModalDirty}
 		onClose={() => (explorer.dbModal = null)}
 	>
 		<div class="space-y-3 p-5">
@@ -212,7 +296,7 @@
 			</div>
 		</div>
 		{#snippet footer()}
-			<Button onclick={() => (explorer.dbModal = null)}>Cancel</Button>
+			<Button onclick={() => dbModalRef?.requestClose()}>Cancel</Button>
 			<Button
 				variant="primary"
 				disabled={!m.name.trim()}
@@ -308,9 +392,11 @@
 {#if explorer.customFromModal?.open}
 	{@const cf = explorer.customFromModal}
 	<Modal
+		bind:this={cfModalRef}
 		open={true}
 		title={cf.mode === 'create' ? 'New Custom From' : `Edit Custom From · ${cf.name}`}
 		size="md"
+		dirty={cfModalDirty}
 		onClose={() => (explorer.customFromModal = null)}
 	>
 		<div class="space-y-3 p-5">
@@ -367,7 +453,7 @@
 			</div>
 		</div>
 		{#snippet footer()}
-			<Button onclick={() => (explorer.customFromModal = null)}>Cancel</Button>
+			<Button onclick={() => cfModalRef?.requestClose()}>Cancel</Button>
 			<Button
 				variant="primary"
 				disabled={!cf.name.trim() || !cf.sql.trim()}
@@ -383,9 +469,11 @@
 {#if explorer.saveQueryModal?.open}
 	{@const sq = explorer.saveQueryModal}
 	<Modal
+		bind:this={sqModalRef}
 		open={true}
 		title="Save SQL query"
 		size="xs"
+		dirty={Boolean(sq.name.trim())}
 		onClose={() => (explorer.saveQueryModal = null)}
 	>
 		<form
@@ -399,7 +487,7 @@
 				<Input placeholder="e.g. Active enterprise accounts" bind:value={sq.name} />
 			</Field>
 			<div class="mt-4 flex justify-end gap-2">
-				<Button onclick={() => (explorer.saveQueryModal = null)}>Cancel</Button>
+				<Button onclick={() => sqModalRef?.requestClose()}>Cancel</Button>
 				<Button type="submit" variant="primary" disabled={!sq.name.trim()}>Save</Button>
 			</div>
 		</form>

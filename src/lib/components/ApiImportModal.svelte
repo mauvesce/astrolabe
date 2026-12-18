@@ -36,6 +36,17 @@
 
 	let importing = $state<boolean>(false);
 	let errorMessage = $state<string>('');
+	let modalRef = $state<Modal | null>(null);
+
+	let isDirty = $derived(
+		Boolean(
+			specUrl.trim() ||
+				rawContent.trim() ||
+				apiName.trim() ||
+				basicUser.trim() ||
+				basicPass
+		)
+	);
 
 	let sshOptions = $derived(store.sshConnections);
 	let sshSelectOptions = $derived<SelectOption[]>([
@@ -111,7 +122,7 @@
 	}
 </script>
 
-<Modal open={true} {onClose} title="Import API" size="sm">
+<Modal bind:this={modalRef} open={true} {onClose} title="Import API" size="sm" dirty={isDirty}>
 	<div class="overflow-auto px-5 py-4">
 		<!-- Protocol & source selectors -->
 		<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -251,7 +262,7 @@
 	</div>
 
 	{#snippet footer()}
-		<Button onclick={onClose}>Cancel</Button>
+		<Button onclick={() => modalRef?.requestClose()}>Cancel</Button>
 		<Button variant="primary" disabled={importing} onclick={handleImport}>
 			<PhIcon name="cloud-arrow-down" size={15} />
 			<span>
