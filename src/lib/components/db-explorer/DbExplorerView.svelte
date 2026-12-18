@@ -655,6 +655,22 @@
 						</Button>
 
 						<Button
+							variant="ghost"
+							size="sm"
+							iconOnly
+							disabled={activePendingCount === 0}
+							aria-label="Preview pending changes"
+							tooltip={
+								activePendingCount > 0
+									? `Preview ${activePendingCount} pending change(s)`
+									: 'No pending changes to preview'
+							}
+							onclick={() => explorer.openSqlPreviewModal(tab.id)}
+						>
+							<PhIcon name="eye" size={14} />
+						</Button>
+
+						<Button
 							variant={activePendingCount > 0 ? 'primary' : 'ghost'}
 							size="sm"
 							iconOnly={activePendingCount === 0}

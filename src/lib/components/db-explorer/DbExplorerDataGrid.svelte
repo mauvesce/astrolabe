@@ -1148,6 +1148,16 @@
 			return;
 		}
 
+		if (
+			(e.key === 'Delete' || (e.key === 'Backspace' && (e.metaKey || e.ctrlKey))) &&
+			editable &&
+			(tab.selectedRowKeys.length > 0 || tab.selectedCell)
+		) {
+			e.preventDefault();
+			explorer.toggleDeleteSelectedRows(tab.id);
+			return;
+		}
+
 		if (!tab.selectedCell) return;
 
 		const rowIdx = displayRows.findIndex((r) => r.__rowKey === tab.selectedCell?.rowKey);

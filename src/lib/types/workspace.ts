@@ -1023,6 +1023,7 @@ export interface WorkspaceUiState {
 		export?: string | null;
 	};
 	exportSheetTipDismissed?: boolean;
+	dbExplorerCopyFormat?: string;
 }
 
 

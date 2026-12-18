@@ -365,7 +365,10 @@ export class WorkspaceStore {
 		if (uiState) {
 			this.persistedUiState = uiState;
 		}
-		this.dbExplorer.selectedCopyFormat = initial.settings.dbExplorerCopyFormat?.trim() || 'csv';
+		this.dbExplorer.selectedCopyFormat =
+			uiState?.dbExplorerCopyFormat?.trim() ||
+			initial.settings.dbExplorerCopyFormat?.trim() ||
+			'csv';
 		this.dbExplorer.onCopyFormatChange = (format: string) => {
 			this.setDbExplorerCopyFormat(format);
 		};
@@ -709,11 +712,9 @@ export class WorkspaceStore {
 
 	setDbExplorerCopyFormat(format: string): void {
 		const trimmed = format.trim() || 'csv';
-		if (this.data.settings.dbExplorerCopyFormat === trimmed) return;
-		this.data.settings.dbExplorerCopyFormat = trimmed;
-		this.debouncePersist(async () => {
-			await this.persistSettings();
-		});
+		if (this.persistedUiState.dbExplorerCopyFormat === trimmed) return;
+		this.persistedUiState = { ...this.persistedUiState, dbExplorerCopyFormat: trimmed };
+		this.patchUiState({ dbExplorerCopyFormat: trimmed });
 	}
 
 	toggleScenarioBreakpoint(scenarioId: string, stepIndex: number): void {

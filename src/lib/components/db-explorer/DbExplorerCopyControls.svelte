@@ -1,18 +1,13 @@
 <script lang="ts">
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
-	import type {
-		DbExplorerColumn,
-		DbExplorerRowRecord,
-		DbExplorerTab
-	} from '$lib/types/db-explorer';
+	import type { DbExplorerTab } from '$lib/types/db-explorer';
 	import {
 		BUILTIN_COPY_FORMATS,
-		formatGridSelection,
 		parseCustomCopyFormatFilename,
 		toCustomCopyFormatId
 	} from '$lib/utils/db-explorer-copy';
 	import PhIcon from '../PhIcon.svelte';
-	import { Button, Select, type SelectOption } from '../ui';
+	import { PopoverMenu } from '../ui';
 
 	interface Props {
 		explorer: DbExplorerStore;
@@ -23,136 +18,18 @@
 	let { explorer, tab, class: extraClass = '' }: Props = $props();
 
 	let scriptFileInput = $state<HTMLInputElement | null>(null);
-	let copied = $state<boolean>(false);
-	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+	let menuOpen = $state<boolean>(false);
 
-	let result = $derived(tab.result);
-
-	let orderedColumns = $derived.by((): DbExplorerColumn[] => {
-		if (!result) return [];
-		if (tab.columnOrder.length === 0) return result.columns;
-		const byName = new Map(result.columns.map((c) => [c.name, c]));
-		const ordered: DbExplorerColumn[] = [];
-		for (const name of tab.columnOrder) {
-			const c = byName.get(name);
-			if (c) ordered.push(c);
-		}
-		for (const c of result.columns) {
-			if (!ordered.some((x) => x.name === c.name)) ordered.push(c);
-		}
-		return ordered;
-	});
-
-	let displayRows = $derived.by((): DbExplorerRowRecord[] => {
-		const fetched = result?.rows ?? [];
-		if (tab.insertedRows.length === 0) return fetched;
-		return [...tab.insertedRows, ...fetched];
-	});
-
-	let selectedRowKeySet = $derived(new Set(tab.selectedRowKeys));
-	let selectedColumnSet = $derived(new Set(tab.selectedColumns));
-
-	let effectiveSelectedRows = $derived.by((): DbExplorerRowRecord[] => {
-		if (tab.selectedRowKeys.length === 0) return [];
-		return displayRows.filter((r) => selectedRowKeySet.has(r.__rowKey));
-	});
-
-	let effectiveSelectedColumns = $derived.by((): DbExplorerColumn[] => {
-		if (tab.selectedColumns.length === 0) return orderedColumns;
-		return orderedColumns.filter((c) => selectedColumnSet.has(c.name));
-	});
-
-	let selectedRowCount = $derived(effectiveSelectedRows.length);
-
-	let copyFormatOptions = $derived.by((): SelectOption[] => {
-		const builtins: SelectOption[] = BUILTIN_COPY_FORMATS.map((opt) => ({
-			value: opt.id,
-			label: opt.label
-		}));
-		const customs: SelectOption[] = explorer.copyScripts.map((script) => ({
-			value: toCustomCopyFormatId(script.filename),
-			label: script.name,
-			meta: 'MJS',
-			keywords: `${script.name} ${script.filename}`
-		}));
-		return [...builtins, ...customs];
-	});
-
-	let activeCustomScript = $derived.by(() => {
+	let activeLabel = $derived.by(() => {
+		const builtin = BUILTIN_COPY_FORMATS.find((f) => f.id === explorer.selectedCopyFormat);
+		if (builtin) return builtin.label;
 		const fn = parseCustomCopyFormatFilename(explorer.selectedCopyFormat);
-		if (!fn) return null;
-		return explorer.copyScripts.find((s) => s.filename === fn) ?? null;
+		if (fn) {
+			const custom = explorer.copyScripts.find((s) => s.filename === fn);
+			if (custom) return custom.name;
+		}
+		return 'CSV';
 	});
-
-	function getEffectiveValue(row: DbExplorerRowRecord, colName: string): unknown {
-		const staged = tab.cellEdits[row.__rowKey]?.[colName];
-		if (staged !== undefined) return staged.newValue;
-		return row[colName];
-	}
-
-	async function copySelection() {
-		const targetRows = effectiveSelectedRows.length > 0 ? effectiveSelectedRows : displayRows;
-		const targetCols = effectiveSelectedColumns.length > 0 ? effectiveSelectedColumns : orderedColumns;
-		if (targetRows.length === 0 || targetCols.length === 0) return;
-
-		if (targetRows.length === 1 && targetCols.length === 1) {
-			try {
-				const val = getEffectiveValue(targetRows[0], targetCols[0].name);
-				const text =
-					val === null || val === undefined
-						? 'NULL'
-						: typeof val === 'object'
-							? JSON.stringify(val)
-							: String(val);
-				await navigator.clipboard?.writeText(text);
-				copied = true;
-				if (copiedTimer) clearTimeout(copiedTimer);
-				copiedTimer = setTimeout(() => (copied = false), 1200);
-				explorer.showToast('Copied value', 'info');
-			} catch (err) {
-				explorer.showToast(
-					err instanceof Error ? err.message : 'Failed to copy value',
-					'error'
-				);
-			}
-			return;
-		}
-
-		const colNames = targetCols.map((c) => c.name);
-		const projectedRows = targetRows.map((row) => {
-			const obj: Record<string, unknown> = {};
-			for (const colName of colNames) {
-				obj[colName] = getEffectiveValue(row, colName);
-			}
-			return obj;
-		});
-
-		try {
-			const { text, label } = await formatGridSelection(
-				explorer.selectedCopyFormat,
-				{
-					columns: colNames,
-					rows: projectedRows,
-					tableName: tab.objectName || tab.title,
-					database: tab.database
-				},
-				explorer.copyScripts
-			);
-			await navigator.clipboard?.writeText(text);
-			copied = true;
-			if (copiedTimer) clearTimeout(copiedTimer);
-			copiedTimer = setTimeout(() => (copied = false), 1200);
-			explorer.showToast(
-				`Copied ${targetRows.length} row${targetRows.length === 1 ? '' : 's'} as ${label}`,
-				'info'
-			);
-		} catch (err) {
-			explorer.showToast(
-				err instanceof Error ? err.message : 'Failed to copy selection',
-				'error'
-			);
-		}
-	}
 
 	async function handleScriptFileUpload(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
@@ -169,67 +46,127 @@
 	}
 </script>
 
-<div class="flex h-8 min-w-0 items-center justify-between gap-2 text-xs {extraClass}">
+<div class="relative flex h-8 min-w-0 items-center px-1 text-xs {extraClass}">
+	<input
+		bind:this={scriptFileInput}
+		type="file"
+		accept=".mjs"
+		multiple
+		class="hidden"
+		onchange={handleScriptFileUpload}
+	/>
 
-	<div class="flex min-w-0 items-center gap-1">
-	
-		<input
-			bind:this={scriptFileInput}
-			type="file"
-			accept=".mjs"
-			multiple
-			class="hidden"
-			onchange={handleScriptFileUpload}
-		/>
-		<Select
-			variant="ghost"
-			size="sm"
-			class="w-28 min-w-0 xl:w-36"
-			aria-label="Copy format"
-			tooltip="Copy format"
-			options={copyFormatOptions}
-			value={explorer.selectedCopyFormat}
-			onChange={(val) => explorer.setCopyFormat(val)}
-		/>
-		<Button
-			variant="ghost"
-			size="sm"
-			iconOnly
-			disabled={displayRows.length === 0}
-			aria-label="Copy selection"
-			tooltip={selectedRowCount > 0 ? 'Copy selected rows (⌘C)' : 'Copy all visible rows'}
-			onclick={() => void copySelection()}
+	<button
+		type="button"
+		data-extractor-trigger
+		aria-haspopup="menu"
+		aria-expanded={menuOpen}
+		aria-label="Data extractor format"
+		data-tip={`Data extractor: ${activeLabel} (⌘C)`}
+		class="flex h-7 max-w-[138px] items-center gap-1.5 rounded-r1 px-2 text-xs text-ink-muted transition-[background-color,color,transform] duration-100 ease-ui hover:bg-hover hover:text-ink-strong active:scale-[0.98] {menuOpen
+			? 'bg-hover text-ink-strong'
+			: ''}"
+		onclick={() => (menuOpen = !menuOpen)}
+	>
+		<span class="min-w-0 flex-1 truncate font-medium">{activeLabel}</span>
+		<svg
+			width="8"
+			height="6"
+			viewBox="0 0 8 6"
+			fill="currentColor"
+			aria-hidden="true"
+			class="shrink-0 opacity-65 transition-transform duration-150 ease-ui {menuOpen
+				? 'rotate-180'
+				: ''}"
 		>
-			<PhIcon
-				name="copy"
-				activeName="check"
-				active={copied}
-				size={14}
-				class={copied ? 'text-method-get' : ''}
-			/>
-		</Button>
-		<Button
-			variant="ghost"
-			size="sm"
-			iconOnly
-			aria-label="Upload copy script (.mjs)"
-			tooltip="Upload global copy script (.mjs)"
-			onclick={() => scriptFileInput?.click()}
+			<path d="M4 6L0 0h8L4 6z" />
+		</svg>
+	</button>
+
+	<PopoverMenu
+		bind:open={menuOpen}
+		align="right"
+		widthClass="w-52"
+		triggerAttr="data-extractor-trigger"
+		ariaLabel="Data extractors"
+	>
+		<div class="px-2 pb-1 pt-0.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+			Data extractor
+		</div>
+
+		{#each BUILTIN_COPY_FORMATS as opt (opt.id)}
+			{@const isSelected = explorer.selectedCopyFormat === opt.id}
+			<button
+				type="button"
+				class="flex w-full items-center justify-between gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover {isSelected
+					? 'text-acc'
+					: 'text-ink'}"
+				onclick={() => {
+					explorer.setCopyFormat(opt.id);
+					menuOpen = false;
+				}}
+			>
+				<span class="truncate">{opt.label}</span>
+				{#if isSelected}
+					<PhIcon name="check" size={13} weight="bold" class="shrink-0 text-acc" />
+				{/if}
+			</button>
+		{/each}
+
+		{#if explorer.copyScripts.length > 0}
+			<div class="my-1 h-px bg-line"></div>
+			<div class="px-2 pb-1 pt-0.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+				Custom
+			</div>
+			{#each explorer.copyScripts as script (script.filename)}
+				{@const customId = toCustomCopyFormatId(script.filename)}
+				{@const isSelected = explorer.selectedCopyFormat === customId}
+				<div
+					class="group/ext flex items-center gap-1 rounded-r1 px-2 py-1 transition-colors duration-100 ease-ui hover:bg-hover"
+				>
+					<button
+						type="button"
+						class="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs {isSelected
+							? 'text-acc'
+							: 'text-ink'}"
+						onclick={() => {
+							explorer.setCopyFormat(customId);
+							menuOpen = false;
+						}}
+					>
+						<span class="min-w-0 flex-1 truncate">{script.name}</span>
+						<span class="shrink-0 font-mono text-[10px] text-ink-subtle">MJS</span>
+						{#if isSelected}
+							<PhIcon name="check" size={13} weight="bold" class="shrink-0 text-acc" />
+						{/if}
+					</button>
+					<button
+						type="button"
+						class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-subtle opacity-0 transition-[background-color,color,opacity] duration-100 ease-ui hover:bg-sheet-hover hover:text-danger group-hover/ext:opacity-100 focus-visible:opacity-100"
+						aria-label={`Remove ${script.name}`}
+						data-tip={`Remove "${script.name}"`}
+						onclick={(e) => {
+							e.stopPropagation();
+							void explorer.deleteCopyScript(script.filename);
+						}}
+					>
+						<PhIcon name="trash" size={12} />
+					</button>
+				</div>
+			{/each}
+		{/if}
+
+		<div class="my-1 h-px bg-line"></div>
+		<button
+			type="button"
+			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-ink-muted transition-colors duration-100 ease-ui hover:bg-hover hover:text-ink-strong"
+			onclick={() => {
+				menuOpen = false;
+				scriptFileInput?.click();
+			}}
 		>
 			<PhIcon name="upload-simple" size={14} />
-		</Button>
-		{#if activeCustomScript}
-			<Button
-				variant="ghost"
-				size="sm"
-				iconOnly
-				danger
-				aria-label={`Delete ${activeCustomScript.name} copy script`}
-				tooltip={`Remove "${activeCustomScript.name}"`}
-				onclick={() => activeCustomScript && void explorer.deleteCopyScript(activeCustomScript.filename)}
-			>
-				<PhIcon name="trash" size={13} />
-			</Button>
-		{/if}
-	</div>
+			<span>Upload extractor</span>
+		</button>
+	</PopoverMenu>
 </div>

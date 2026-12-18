@@ -111,6 +111,19 @@
 			});
 		}
 
+		for (const sq of explorer.workspaceSavedQueries) {
+			const connName = explorer.getConnection(sq.connectionId)?.name ?? sq.connectionId;
+			list.push({
+				id: `saved_query::${sq.id}`,
+				label: sq.name,
+				pathSegments: ['query', connName, sq.database, sq.name].filter(Boolean) as string[],
+				category: 'Saved Query',
+				icon: 'file-sql',
+				meta: sq.database || connName,
+				keywords: 'sql query saved console'
+			});
+		}
+
 		return list;
 	});
 
@@ -656,6 +669,13 @@
 			store.mode = 'export';
 			store.dbTab = 'explorer';
 			void explorer.openCustomFromTab(parts[1]);
+		} else if (kind === 'saved_query') {
+			const sq = explorer.workspaceSavedQueries.find((q) => q.id === parts[1]);
+			if (sq) {
+				store.mode = 'export';
+				store.dbTab = 'explorer';
+				explorer.openConsoleTab({ savedQuery: sq });
+			}
 		}
 	}
 </script>
@@ -664,7 +684,7 @@
 	open={isOpen}
 	items={isTableMode ? tableItems : commandItems}
 	placeholder={isTableMode
-		? 'Jump to table, view, or custom from…'
+		? 'Jump to table, view, custom from, or saved query…'
 		: 'Search actions, modes, workspaces, endpoints…'}
 	emptyText={isTableMode ? 'No matching tables or views.' : 'No matching actions or destinations.'}
 	hintText={isTableMode

@@ -74,7 +74,11 @@ export async function readUiState(dataDir?: string): Promise<WorkspaceUiState> {
 					}
 				: undefined,
 		exportSheetTipDismissed:
-			typeof raw.exportSheetTipDismissed === 'boolean' ? raw.exportSheetTipDismissed : undefined
+			typeof raw.exportSheetTipDismissed === 'boolean' ? raw.exportSheetTipDismissed : undefined,
+		dbExplorerCopyFormat:
+			typeof raw.dbExplorerCopyFormat === 'string' && raw.dbExplorerCopyFormat.trim()
+				? raw.dbExplorerCopyFormat.trim()
+				: undefined
 	};
 }
 
@@ -90,6 +94,9 @@ export async function updateUiState(
 			...current,
 			...(patch.exportSheetTipDismissed !== undefined
 				? { exportSheetTipDismissed: Boolean(patch.exportSheetTipDismissed) }
+				: {}),
+			...(typeof patch.dbExplorerCopyFormat === 'string' && patch.dbExplorerCopyFormat.trim()
+				? { dbExplorerCopyFormat: patch.dbExplorerCopyFormat.trim() }
 				: {}),
 			...(patch.lastWorkspaces
 				? {

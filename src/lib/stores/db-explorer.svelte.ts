@@ -1884,50 +1884,73 @@ export class DbExplorerStore {
 			return;
 		}
 
-		const performDelete = () => {
-			for (const rk of keys) {
-				const newIdx = tab.insertedRows.findIndex((r) => r.__rowKey === rk);
-				if (newIdx >= 0) {
-					tab.insertedRows.splice(newIdx, 1);
-					continue;
-				}
-				if (tab.deletedRowKeys.includes(rk)) {
-					tab.deletedRowKeys = tab.deletedRowKeys.filter((k) => k !== rk);
-				} else {
-					tab.deletedRowKeys = [...tab.deletedRowKeys, rk];
-				}
+		// DataGrip-style: stage/toggle deletion in red and wait for explicit Save
+		for (const rk of keys) {
+			const newIdx = tab.insertedRows.findIndex((r) => r.__rowKey === rk);
+			if (newIdx >= 0) {
+				tab.insertedRows.splice(newIdx, 1);
+				continue;
 			}
-			if (tab.autoCommit && tab.deletedRowKeys.length > 0) {
-				void this.commitTabChanges(tabId);
+			if (tab.deletedRowKeys.includes(rk)) {
+				tab.deletedRowKeys = tab.deletedRowKeys.filter((k) => k !== rk);
+			} else {
+				tab.deletedRowKeys = [...tab.deletedRowKeys, rk];
 			}
-		};
-
-		const existingToDelete = keys.filter(
-			(k) => !tab.insertedRows.some((r) => r.__rowKey === k) && !tab.deletedRowKeys.includes(k)
-		);
-		if (tab.autoCommit && existingToDelete.length > 0) {
-			const pkCols = tab.result.primaryKeyColumns;
-			const snippet =
-				pkCols.length === 1
-					? `DELETE FROM ${tab.objectName} WHERE ${pkCols[0]} IN (${existingToDelete.map(formatSqlLiteral).join(', ')});`
-					: `DELETE FROM ${tab.objectName} WHERE ... (${existingToDelete.length} row${existingToDelete.length === 1 ? '' : 's'});`;
-			this.confirmModal = {
-				title: `Delete ${existingToDelete.length} row${existingToDelete.length === 1 ? '' : 's'}?`,
-				message: `Auto-commit is enabled. Deleting will immediately execute DELETE statements on ${tab.objectName}.`,
-				codeSnippet: snippet,
-				confirmLabel: 'Delete',
-				danger: true,
-				onConfirm: () => {
-					performDelete();
-					this.confirmModal = null;
-				}
-			};
-		} else {
-			performDelete();
 		}
 	}
 
-	async commitTabChanges(tabId: string): Promise<boolean> {
+	buildStagedStatements(tab: DbExplorerTab): string[] {
+		if (tab.kind !== 'table' || !tab.result) return [];
+		const pkCols = tab.result.primaryKeyColumns;
+		const pageRows = tab.result.rows;
+		const pendingStmts: string[] = [];
+
+		const buildWhere = (row: DbExplorerRowRecord | undefined, fallbackKey: string): string => {
+			if (row && pkCols.length > 0) {
+				return pkCols.map((pk) => `${pk} = ${formatSqlLiteral(row[pk])}`).join(' AND ');
+			}
+			return `${pkCols[0] || 'id'} = ${formatSqlLiteral(fallbackKey)}`;
+		};
+
+		for (const [rowKey, edits] of Object.entries(tab.cellEdits)) {
+			if (tab.deletedRowKeys.includes(rowKey)) continue;
+			const target = pageRows.find((r) => r.__rowKey === rowKey);
+			const sets = Object.entries(edits).map(
+				([colName, change]) => `${colName} = ${formatSqlLiteral(change.newValue)}`
+			);
+			if (sets.length > 0) {
+				pendingStmts.push(
+					`UPDATE ${tab.objectName} SET ${sets.join(', ')} WHERE ${buildWhere(target, rowKey)};`
+				);
+			}
+		}
+
+		for (const ins of tab.insertedRows) {
+			const cols = tab.result.columns.filter(
+				(c) =>
+					!(
+						c.autoIncrement &&
+						(ins[c.name] === null || ins[c.name] === undefined || ins[c.name] === '')
+					)
+			);
+			const colNames = cols.map((c) => c.name);
+			pendingStmts.push(
+				`INSERT INTO ${tab.objectName} (${colNames.join(', ')}) VALUES (${colNames.map((c) => formatSqlLiteral(ins[c])).join(', ')});`
+			);
+		}
+
+		for (const rk of tab.deletedRowKeys) {
+			const target = pageRows.find((r) => r.__rowKey === rk);
+			pendingStmts.push(`DELETE FROM ${tab.objectName} WHERE ${buildWhere(target, rk)};`);
+		}
+
+		return pendingStmts;
+	}
+
+	async commitTabChanges(
+		tabId: string,
+		opts?: { skipDeleteConfirm?: boolean; commitTxAfter?: boolean }
+	): Promise<boolean> {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || tab.kind !== 'table' || !tab.result) return false;
 
@@ -1936,6 +1959,7 @@ export class DbExplorerStore {
 
 		const updates: Array<{ pkValues: Record<string, unknown>; changes: Record<string, unknown> }> = [];
 		for (const [rowKey, edits] of Object.entries(tab.cellEdits)) {
+			if (tab.deletedRowKeys.includes(rowKey)) continue;
 			const target = pageRows.find((r) => r.__rowKey === rowKey);
 			if (!target) continue;
 			const pkValues: Record<string, unknown> = {};
@@ -1969,9 +1993,31 @@ export class DbExplorerStore {
 
 		if (updates.length === 0 && inserts.length === 0 && deletes.length === 0) {
 			if (tab.inTransaction) {
-				await this.commitTransaction(tabId);
+				await this.commitTransaction(tabId, { skipDeleteConfirm: true });
 			}
 			return true;
+		}
+
+		if (deletes.length > 0 && !opts?.skipDeleteConfirm) {
+			const stmts = this.buildStagedStatements(tab);
+			const totalCount = updates.length + inserts.length + deletes.length;
+			const body = !tab.autoCommit ? `BEGIN;\n${stmts.join('\n')}\nCOMMIT;` : stmts.join('\n');
+			this.confirmModal = {
+				title: `Save changes (${deletes.length} delete${deletes.length === 1 ? '' : 's'})?`,
+				message: `This will execute ${totalCount} staged change${totalCount === 1 ? '' : 's'} on ${tab.objectName}, including ${deletes.length} row deletion${deletes.length === 1 ? '' : 's'}.`,
+				codeSnippet: body,
+				confirmLabel: 'Save & Delete',
+				danger: true,
+				onConfirm: () => {
+					this.confirmModal = null;
+					if (opts?.commitTxAfter) {
+						void this.commitTransaction(tabId, { skipDeleteConfirm: true });
+					} else {
+						void this.commitTabChanges(tabId, { skipDeleteConfirm: true });
+					}
+				}
+			};
+			return false;
 		}
 
 		const conn = this.getConnection(tab.connectionId);
@@ -2125,11 +2171,14 @@ export class DbExplorerStore {
 		}
 	}
 
-	async commitTransaction(tabId: string) {
+	async commitTransaction(tabId: string, opts?: { skipDeleteConfirm?: boolean }) {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab) return;
 		if (this.getPendingCount(tab) > 0) {
-			const ok = await this.commitTabChanges(tabId);
+			const ok = await this.commitTabChanges(tabId, {
+				skipDeleteConfirm: opts?.skipDeleteConfirm,
+				commitTxAfter: true
+			});
 			if (!ok) return;
 		}
 		const conn = this.getConnection(tab.connectionId);
@@ -2471,44 +2520,7 @@ export class DbExplorerStore {
 		}
 
 		if (tab.kind === 'table' && tab.result) {
-			const pkCols = tab.result.primaryKeyColumns;
-			const pageRows = tab.result.rows;
-			const pendingStmts: string[] = [];
-
-			const buildWhere = (row: DbExplorerRowRecord | undefined, fallbackKey: string): string => {
-				if (row && pkCols.length > 0) {
-					return pkCols.map((pk) => `${pk} = ${formatSqlLiteral(row[pk])}`).join(' AND ');
-				}
-				return `${pkCols[0] || 'id'} = ${formatSqlLiteral(fallbackKey)}`;
-			};
-
-			for (const [rowKey, edits] of Object.entries(tab.cellEdits)) {
-				const target = pageRows.find((r) => r.__rowKey === rowKey);
-				const sets = Object.entries(edits).map(
-					([colName, change]) => `${colName} = ${formatSqlLiteral(change.newValue)}`
-				);
-				if (sets.length > 0) {
-					pendingStmts.push(
-						`UPDATE ${tab.objectName} SET ${sets.join(', ')} WHERE ${buildWhere(target, rowKey)};`
-					);
-				}
-			}
-
-			for (const ins of tab.insertedRows) {
-				const cols = tab.result.columns.filter(
-					(c) => !(c.autoIncrement && (ins[c.name] === null || ins[c.name] === undefined || ins[c.name] === ''))
-				);
-				const colNames = cols.map((c) => c.name);
-				pendingStmts.push(
-					`INSERT INTO ${tab.objectName} (${colNames.join(', ')}) VALUES (${colNames.map((c) => formatSqlLiteral(ins[c])).join(', ')});`
-				);
-			}
-
-			for (const rk of tab.deletedRowKeys) {
-				const target = pageRows.find((r) => r.__rowKey === rk);
-				pendingStmts.push(`DELETE FROM ${tab.objectName} WHERE ${buildWhere(target, rk)};`);
-			}
-
+			const pendingStmts = this.buildStagedStatements(tab);
 			if (pendingStmts.length > 0) {
 				const body = !tab.autoCommit
 					? `BEGIN;\n${pendingStmts.join('\n')}\nCOMMIT;`
