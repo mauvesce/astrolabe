@@ -43,6 +43,17 @@
 	let activeIdx = $state<number>(0);
 	let inputEl = $state<HTMLInputElement | null>(null);
 	let listEl = $state<HTMLDivElement | null>(null);
+	let lastPointer: { x: number; y: number } | null = null;
+
+	function handleItemPointerMove(e: PointerEvent, idx: number) {
+		if (lastPointer && e.clientX === lastPointer.x && e.clientY === lastPointer.y) {
+			return;
+		}
+		lastPointer = { x: e.clientX, y: e.clientY };
+		if (activeIdx !== idx) {
+			activeIdx = idx;
+		}
+	}
 
 	function scoreSubstringMatch(haystack: string, needle: string): number {
 		if (!needle) return 1;
@@ -138,6 +149,7 @@
 		if (open) {
 			query = '';
 			activeIdx = 0;
+			lastPointer = null;
 			void tick().then(() => inputEl?.focus());
 		}
 	});
@@ -222,7 +234,7 @@
 					class="flex min-h-[36px] w-full items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left text-[13px] transition-colors duration-100 ease-ui {active
 						? 'bg-sel text-ink-strong'
 						: 'text-ink hover:bg-hover'}"
-					onmouseenter={() => (activeIdx = idx)}
+					onpointermove={(e) => handleItemPointerMove(e, idx)}
 					onclick={() => {
 						onSelect?.(item);
 						open = false;

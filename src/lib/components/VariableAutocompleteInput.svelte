@@ -23,6 +23,7 @@
 	let highlightIndex = $state<number>(0);
 	let anchorEl = $state<HTMLDivElement | null>(null);
 	let menuEl = $state<HTMLDivElement | null>(null);
+	let lastPointer: { x: number; y: number } | null = null;
 	let menuStyle = $state<{
 		left: number;
 		top?: number;
@@ -99,7 +100,25 @@
 		return suggestions.filter((s) => s.toLowerCase().includes(activeToken.query));
 	});
 
-	function applySuggestion(path: string) {
+	$effect(() => {
+		if (highlightIndex >= filteredSuggestions.length) {
+			highlightIndex = Math.max(0, filteredSuggestions.length - 1);
+		}
+	});
+
+	function scrollHighlightedIntoView() {
+		const el = menuEl?.querySelector<HTMLElement>(`[data-var-idx="${highlightIndex}"]`);
+		el?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function handleOptionPointerMove(e: PointerEvent, idx: number) {
+		if (lastPointer && e.clientX === lastPointer.x && e.clientY === lastPointer.y) return;
+		lastPointer = { x: e.clientX, y: e.clientY };
+		if (highlightIndex !== idx) highlightIndex = idx;
+	}
+
+	function applySuggestion(path: string | undefined) {
+		if (!path) return;
 		const token = `{{${path}}}`;
 		if (activeToken) {
 			const next = value.slice(0, activeToken.start) + token;
@@ -117,6 +136,7 @@
 		if (idx !== -1 && !next.slice(idx + 2).includes('}}')) {
 			open = true;
 			highlightIndex = 0;
+			lastPointer = null;
 		} else {
 			open = false;
 		}
@@ -127,14 +147,20 @@
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
 			highlightIndex = (highlightIndex + 1) % filteredSuggestions.length;
+			requestAnimationFrame(scrollHighlightedIntoView);
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault();
 			highlightIndex =
 				(highlightIndex - 1 + filteredSuggestions.length) % filteredSuggestions.length;
+			requestAnimationFrame(scrollHighlightedIntoView);
 		} else if (e.key === 'Enter' || e.key === 'Tab') {
 			e.preventDefault();
-			applySuggestion(filteredSuggestions[highlightIndex]);
+			e.stopPropagation();
+			const target = filteredSuggestions[highlightIndex] ?? filteredSuggestions[0];
+			applySuggestion(target);
 		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
 			open = false;
 		}
 	}
@@ -178,10 +204,12 @@
 				<button
 					type="button"
 					role="option"
+					data-var-idx={idx}
 					aria-selected={idx === highlightIndex}
 					class="flex w-full items-center justify-between gap-2 rounded-r1 px-2.5 py-1.5 text-left font-mono text-xs transition-colors duration-100 ease-ui {idx === highlightIndex
 						? 'bg-sel text-ink'
 						: 'text-ink-muted hover:bg-hover hover:text-ink'}"
+					onpointermove={(e) => handleOptionPointerMove(e, idx)}
 					onmousedown={(e) => {
 						e.preventDefault();
 						applySuggestion(item);

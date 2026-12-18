@@ -50,6 +50,7 @@
 	let open = $state<boolean>(false);
 	let activeIdx = $state<number>(0);
 	let cursorPos = $state<number>(0);
+	let suppressNextDocOpen = false;
 	let blurTimer: ReturnType<typeof setTimeout> | null = null;
 	let menuStyle = $state<{
 		left: number;
@@ -179,6 +180,7 @@
 		open = false;
 
 		if (view) {
+			suppressNextDocOpen = true;
 			view.dispatch({
 				changes: { from: start, to: end, insert: inserted },
 				selection: { anchor: nextCaret }
@@ -194,6 +196,13 @@
 				{
 					key: 'Enter',
 					run: () => {
+						if (open && filteredSuggestions.length > 0) {
+							const target = filteredSuggestions[activeIdx] ?? filteredSuggestions[0];
+							if (target) {
+								acceptSuggestion(target);
+								return true;
+							}
+						}
 						open = false;
 						onApply?.();
 						return true;
@@ -255,8 +264,11 @@
 					clearTimeout(blurTimer);
 					blurTimer = null;
 				}
+				const doc = v.state.doc.toString();
 				cursorPos = v.state.selection.main.head;
-				if (suggestions.length > 0) open = true;
+				if (suggestions.length > 0 && (doc.trim() === '' || getActiveToken(doc, cursorPos).token.length > 0)) {
+					open = true;
+				}
 			},
 			blur: () => {
 				blurTimer = setTimeout(() => {
@@ -269,8 +281,16 @@
 			if (update.selectionSet || update.docChanged) {
 				cursorPos = update.state.selection.main.head;
 			}
-			if (update.docChanged && update.view.hasFocus && suggestions.length > 0) {
-				open = true;
+			if (update.docChanged) {
+				if (suppressNextDocOpen) {
+					suppressNextDocOpen = false;
+					return;
+				}
+				if (update.view.hasFocus && suggestions.length > 0) {
+					const doc = update.state.doc.toString();
+					const { token } = getActiveToken(doc, update.state.selection.main.head);
+					open = token.length > 0 && !/^\d+$/.test(token);
+				}
 			}
 		})
 	];
