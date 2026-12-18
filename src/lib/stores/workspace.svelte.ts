@@ -2634,9 +2634,10 @@ export class WorkspaceStore {
 	async runExplorerTabExport(
 		tabId: string,
 		formatOverride?: ExportFormat,
-		sqlOverride?: string
+		sqlOverride?: string,
+		opts?: { includeAllColumns?: boolean }
 	): Promise<void> {
-		const built = this.dbExplorer.buildExportQueryForTab(tabId, sqlOverride);
+		const built = this.dbExplorer.buildExportQueryForTab(tabId, sqlOverride, opts);
 		if (!built) return;
 		const { query, paramValues } = built;
 		const effectiveFormat: ExportFormat = formatOverride ?? query.format ?? 'xlsx';

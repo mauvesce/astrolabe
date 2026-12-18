@@ -17,7 +17,7 @@
 		variant="ghost"
 		size="sm"
 		active={!tab.autoCommit}
-		class="gap-1 !px-2 font-mono text-xs"
+		class="gap-1 !px-2 text-xs"
 		aria-label="Toggle transaction mode"
 		tooltip={tab.autoCommit
 			? 'Auto-commit ON — click to switch to Manual Transaction mode'

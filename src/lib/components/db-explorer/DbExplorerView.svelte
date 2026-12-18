@@ -287,14 +287,23 @@
 		initialView: 'confirm' | 'settings';
 		promptZipExport: boolean;
 		sqlOverride?: string;
+		scopeLabelOverride?: string;
 		sourceContext: string;
 		scopeLabel: string;
 		isSavedQuery: boolean;
 		previewColumns: string[];
 		sampleRow: Record<string, unknown>;
+		includeAllColumns: boolean;
+		visibleColumnCount: number;
+		totalColumnCount: number;
+		canToggleColumnScope: boolean;
 	} | null>(null);
 
-	function buildTabScopeLabel(tab: DbExplorerTab, override?: string): string {
+	function buildTabScopeLabel(
+		tab: DbExplorerTab,
+		override?: string,
+		includeAllColumns = false
+	): string {
 		if (override) return override;
 		if (tab.kind === 'console') return 'Full query';
 		const kindLabel =
@@ -302,6 +311,10 @@
 		const modifiers: string[] = [];
 		if (tab.whereClause.trim()) modifiers.push('filtered');
 		if (tab.orderByClause.trim()) modifiers.push('sorted');
+		const colSummary = explorer.getTabColumnSummary(tab);
+		if (!includeAllColumns && colSummary.hiddenCount > 0) {
+			modifiers.push(`${colSummary.visible.length}/${colSummary.all.length} cols`);
+		}
 		const suffix = modifiers.length > 0 ? ` (${modifiers.join(', ')})` : '';
 		return `${kindLabel} ${tab.objectName}${suffix}`;
 	}
@@ -317,7 +330,9 @@
 		}
 	) {
 		const tab = explorer.tabs.find((t) => t.id === tabId);
-		const built = explorer.buildExportQueryForTab(tabId, opts?.sqlOverride);
+		const built = explorer.buildExportQueryForTab(tabId, opts?.sqlOverride, {
+			includeAllColumns: false
+		});
 		if (!tab || !built) {
 			explorer.showToast('No SQL query available to export', 'error');
 			return;
@@ -325,7 +340,12 @@
 		if (opts?.format) {
 			built.query.format = opts.format;
 		}
-		const previewColumns = (tab.result?.columns ?? []).map((c) => c.name);
+		const colSummary = explorer.getTabColumnSummary(tab);
+		const canToggleColumnScope = tab.kind !== 'console' && !opts?.sqlOverride && colSummary.hiddenCount > 0;
+		const previewColumns =
+			tab.kind !== 'console' && !opts?.sqlOverride && colSummary.visible.length > 0
+				? colSummary.visible
+				: (tab.result?.columns ?? []).map((c) => c.name);
 		const rawFirst = tab.result?.rows?.[0];
 		const sampleRow: Record<string, unknown> = {};
 		if (rawFirst) {
@@ -342,12 +362,34 @@
 			initialView: opts?.initialView ?? 'confirm',
 			promptZipExport: Boolean(opts?.promptZipExport),
 			sqlOverride: opts?.sqlOverride,
+			scopeLabelOverride: opts?.scopeLabel,
 			sourceContext: sourceParts.join(' · '),
-			scopeLabel: buildTabScopeLabel(tab, opts?.scopeLabel),
+			scopeLabel: buildTabScopeLabel(tab, opts?.scopeLabel, false),
 			isSavedQuery: Boolean(tab.consoleSavedQueryId),
 			previewColumns,
-			sampleRow
+			sampleRow,
+			includeAllColumns: false,
+			visibleColumnCount: colSummary.visible.length,
+			totalColumnCount: colSummary.all.length,
+			canToggleColumnScope
 		};
+	}
+
+	function setExportColumnScope(mode: 'visible' | 'all') {
+		const state = exportModalState;
+		if (!state) return;
+		const tab = explorer.tabs.find((t) => t.id === state.tabId);
+		if (!tab) return;
+		const includeAllColumns = mode === 'all';
+		const rebuilt = explorer.buildExportQueryForTab(state.tabId, state.sqlOverride, {
+			includeAllColumns
+		});
+		if (!rebuilt) return;
+		const colSummary = explorer.getTabColumnSummary(tab);
+		state.includeAllColumns = includeAllColumns;
+		state.query.sql = rebuilt.query.sql;
+		state.scopeLabel = buildTabScopeLabel(tab, state.scopeLabelOverride, includeAllColumns);
+		state.previewColumns = includeAllColumns ? colSummary.all : colSummary.visible;
 	}
 
 	function syncExportSettingsToTab() {
@@ -1101,6 +1143,14 @@
 		isSavedQuery={exportModalState.isSavedQuery}
 		previewColumns={exportModalState.previewColumns}
 		sampleRow={exportModalState.sampleRow}
+		columnScope={exportModalState.canToggleColumnScope
+			? {
+					mode: exportModalState.includeAllColumns ? 'all' : 'visible',
+					visibleCount: exportModalState.visibleColumnCount,
+					totalCount: exportModalState.totalColumnCount
+				}
+			: null}
+		onChangeColumnScope={setExportColumnScope}
 		onPersist={syncExportSettingsToTab}
 		onClose={() => {
 			syncExportSettingsToTab();
@@ -1110,18 +1160,20 @@
 			syncExportSettingsToTab();
 			const tabId = exportModalState?.tabId;
 			const sqlOverride = exportModalState?.sqlOverride;
+			const includeAllColumns = exportModalState?.includeAllColumns ?? false;
 			exportModalState = null;
 			if (tabId) {
-				void store.runExplorerTabExport(tabId, fmt, sqlOverride);
+				void store.runExplorerTabExport(tabId, fmt, sqlOverride, { includeAllColumns });
 			}
 		}}
 		onExportZip={() => {
 			syncExportSettingsToTab();
 			const tabId = exportModalState?.tabId;
 			const sqlOverride = exportModalState?.sqlOverride;
+			const includeAllColumns = exportModalState?.includeAllColumns ?? false;
 			exportModalState = null;
 			if (tabId) {
-				void store.runExplorerTabExport(tabId, 'zip', sqlOverride);
+				void store.runExplorerTabExport(tabId, 'zip', sqlOverride, { includeAllColumns });
 			}
 		}}
 	/>

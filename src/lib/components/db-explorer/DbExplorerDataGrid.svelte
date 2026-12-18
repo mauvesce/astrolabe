@@ -13,7 +13,7 @@
 		isLongOrStructuredValue
 	} from '$lib/utils/db-explorer-engine';
 	import PhIcon from '../PhIcon.svelte';
-	import { Button, EmptyState, Input, PopoverMenu, StatusNotice } from '../ui';
+	import { Button, EmptyState, Input, PopoverMenu, SearchInput, StatusNotice } from '../ui';
 	import { MENU_IN, MENU_OUT, subtleShift } from '../ui/transitions';
 	import DbExplorerFkPopover, { type FkTargetInfo } from './DbExplorerFkPopover.svelte';
 
@@ -36,7 +36,7 @@
 	let result = $derived(tab.result);
 	let editable = $derived(!readOnlyOverride && Boolean(result?.editable));
 
-	let orderedColumns = $derived.by((): DbExplorerColumn[] => {
+	let allOrderedColumns = $derived.by((): DbExplorerColumn[] => {
 		if (!result) return [];
 		if (tab.columnOrder.length === 0) return result.columns;
 		const byName = new Map(result.columns.map((c) => [c.name, c]));
@@ -49,6 +49,14 @@
 			if (!ordered.some((x) => x.name === c.name)) ordered.push(c);
 		}
 		return ordered;
+	});
+
+	let hiddenColumnSet = $derived(new Set(tab.hiddenColumns ?? []));
+
+	let orderedColumns = $derived.by((): DbExplorerColumn[] => {
+		if (hiddenColumnSet.size === 0) return allOrderedColumns;
+		const visible = allOrderedColumns.filter((c) => !hiddenColumnSet.has(c.name));
+		return visible.length > 0 ? visible : allOrderedColumns;
 	});
 
 	let displayRows = $derived.by((): DbExplorerRowRecord[] => {
@@ -446,12 +454,37 @@
 	// Context menu state
 	let ctxMenu = $state<{
 		open: boolean;
-		kind: 'cell' | 'row';
+		kind: 'cell' | 'row' | 'column';
 		top: number;
 		left: number;
-		rowKey: string;
+		rowKey?: string;
 		column?: string;
 	} | null>(null);
+
+	// Corner column picker state
+	let colPickerOpen = $state(false);
+	let colPickerPos = $state<{ top: number; left: number }>({ top: 0, left: 0 });
+	let colPickerQuery = $state('');
+	let colPickerInputEl = $state<HTMLInputElement | null>(null);
+
+	let hiddenColumnCount = $derived(
+		allOrderedColumns.reduce((acc, c) => acc + (hiddenColumnSet.has(c.name) ? 1 : 0), 0)
+	);
+	let hasPrimaryKeyCols = $derived(allOrderedColumns.some((c) => c.primaryKey));
+	let filteredPickerColumns = $derived.by(() => {
+		const q = colPickerQuery.trim().toLowerCase();
+		if (!q) return allOrderedColumns;
+		return allOrderedColumns.filter(
+			(c) => c.name.toLowerCase().includes(q) || c.type.toLowerCase().includes(q)
+		);
+	});
+
+	$effect(() => {
+		const _tabId = tab.id;
+		void _tabId;
+		colPickerOpen = false;
+		colPickerQuery = '';
+	});
 
 	function getColumnWidth(col: DbExplorerColumn): number {
 		if (tab.columnWidths[col.name]) return tab.columnWidths[col.name];
@@ -666,33 +699,25 @@
 
 		if (isShift && anchorCell) {
 			e.preventDefault();
-			if (row.__rowKey === anchorCell.rowKey) {
-				// Shift+click on same row: select all columns between anchor and clicked column
-				const aColIdx = orderedColumns.findIndex((c) => c.name === anchorCell!.column);
-				const bColIdx = orderedColumns.findIndex((c) => c.name === col.name);
-				if (aColIdx >= 0 && bColIdx >= 0) {
-					const [lo, hi] = aColIdx <= bColIdx ? [aColIdx, bColIdx] : [bColIdx, aColIdx];
-					tab.selectedColumns = orderedColumns.slice(lo, hi + 1).map((c) => c.name);
-				} else {
-					tab.selectedColumns = [col.name];
-				}
-				if (!tab.selectedRowKeys.includes(row.__rowKey)) {
-					tab.selectedRowKeys = [...tab.selectedRowKeys, row.__rowKey];
-				}
+			// Shift+click: compute true 2D rectangular range from anchorCell to clicked cell
+			const aRowIdx = displayRows.findIndex((r) => r.__rowKey === anchorCell!.rowKey);
+			const bRowIdx = displayRows.findIndex((r) => r.__rowKey === row.__rowKey);
+			if (aRowIdx >= 0 && bRowIdx >= 0) {
+				const [loRow, hiRow] = aRowIdx <= bRowIdx ? [aRowIdx, bRowIdx] : [bRowIdx, aRowIdx];
+				tab.selectedRowKeys = displayRows.slice(loRow, hiRow + 1).map((r) => r.__rowKey);
 			} else {
-				// Shift+click on another row: select all rows from anchor row to clicked row, keeping selected fields
-				const aRowIdx = displayRows.findIndex((r) => r.__rowKey === anchorCell!.rowKey);
-				const bRowIdx = displayRows.findIndex((r) => r.__rowKey === row.__rowKey);
-				if (aRowIdx >= 0 && bRowIdx >= 0) {
-					const [lo, hi] = aRowIdx <= bRowIdx ? [aRowIdx, bRowIdx] : [bRowIdx, aRowIdx];
-					tab.selectedRowKeys = displayRows.slice(lo, hi + 1).map((r) => r.__rowKey);
-				} else {
-					tab.selectedRowKeys = [row.__rowKey];
-				}
-				if (tab.selectedColumns.length === 0) {
-					tab.selectedColumns = [col.name];
-				}
+				tab.selectedRowKeys = [row.__rowKey];
 			}
+
+			const aColIdx = orderedColumns.findIndex((c) => c.name === anchorCell!.column);
+			const bColIdx = orderedColumns.findIndex((c) => c.name === col.name);
+			if (aColIdx >= 0 && bColIdx >= 0) {
+				const [loCol, hiCol] = aColIdx <= bColIdx ? [aColIdx, bColIdx] : [bColIdx, aColIdx];
+				tab.selectedColumns = orderedColumns.slice(loCol, hiCol + 1).map((c) => c.name);
+			} else {
+				tab.selectedColumns = [col.name];
+			}
+
 			tab.selectedCell = { rowKey: row.__rowKey, column: col.name };
 			return;
 		}
@@ -783,6 +808,166 @@
 		tab.selectedCell = { rowKey: row.__rowKey, column: fallbackCol };
 	}
 
+	function selectWholeColumn(colName: string) {
+		const allRowKeys = displayRows.map((r) => r.__rowKey);
+		tab.selectedRowKeys = allRowKeys;
+		tab.selectedColumns = [colName];
+		const firstRowKey = allRowKeys[0];
+		if (firstRowKey) {
+			anchorCell = { rowKey: firstRowKey, column: colName };
+			tab.selectedCell = { rowKey: firstRowKey, column: colName };
+		} else {
+			anchorCell = null;
+			tab.selectedCell = null;
+		}
+	}
+
+	function handleColumnHeaderClick(e: MouseEvent, col: DbExplorerColumn) {
+		const isMod = e.metaKey || e.ctrlKey;
+		const isShift = e.shiftKey;
+		const allRowKeys = displayRows.map((r) => r.__rowKey);
+		const firstRowKey = allRowKeys[0];
+
+		if (isShift) {
+			e.preventDefault();
+			const anchorColName = anchorCell?.column || tab.selectedColumns[0] || col.name;
+			const aColIdx = orderedColumns.findIndex((c) => c.name === anchorColName);
+			const bColIdx = orderedColumns.findIndex((c) => c.name === col.name);
+			if (aColIdx >= 0 && bColIdx >= 0) {
+				const [lo, hi] = aColIdx <= bColIdx ? [aColIdx, bColIdx] : [bColIdx, aColIdx];
+				tab.selectedColumns = orderedColumns.slice(lo, hi + 1).map((c) => c.name);
+			} else {
+				tab.selectedColumns = [col.name];
+			}
+			tab.selectedRowKeys = allRowKeys;
+			if (firstRowKey) {
+				if (!anchorCell) anchorCell = { rowKey: firstRowKey, column: anchorColName };
+				tab.selectedCell = { rowKey: firstRowKey, column: col.name };
+			}
+			return;
+		}
+
+		if (isMod) {
+			e.preventDefault();
+			if (tab.selectedColumns.includes(col.name)) {
+				const nextCols = tab.selectedColumns.filter((c) => c !== col.name);
+				tab.selectedColumns = nextCols;
+				if (nextCols.length === 0) {
+					clearSelection();
+					return;
+				}
+			} else {
+				if (tab.selectedRowKeys.length === 0) {
+					tab.selectedRowKeys = allRowKeys;
+				}
+				tab.selectedColumns = [...tab.selectedColumns, col.name];
+			}
+			if (firstRowKey) {
+				anchorCell = { rowKey: anchorCell?.rowKey || firstRowKey, column: col.name };
+				tab.selectedCell = { rowKey: tab.selectedCell?.rowKey || firstRowKey, column: col.name };
+			}
+			return;
+		}
+
+		selectWholeColumn(col.name);
+	}
+
+	function hideColumn(colName: string) {
+		if (orderedColumns.length <= 1) {
+			explorer.showToast('At least one column must remain visible', 'info');
+			return;
+		}
+		const current = tab.hiddenColumns ?? [];
+		if (!current.includes(colName)) {
+			tab.hiddenColumns = [...current, colName];
+		}
+		if (tab.selectedColumns.includes(colName)) {
+			tab.selectedColumns = tab.selectedColumns.filter((c) => c !== colName);
+		}
+		if (tab.selectedCell?.column === colName) {
+			tab.selectedCell = null;
+		}
+		if (anchorCell?.column === colName) {
+			anchorCell = null;
+		}
+	}
+
+	function showAllColumns() {
+		tab.hiddenColumns = [];
+	}
+
+	function toggleColumnVisibility(colName: string) {
+		if (hiddenColumnSet.has(colName)) {
+			tab.hiddenColumns = (tab.hiddenColumns ?? []).filter((c) => c !== colName);
+		} else {
+			hideColumn(colName);
+		}
+	}
+
+	function showOnlyPrimaryKeys() {
+		const nonPk = allOrderedColumns.filter((c) => !c.primaryKey).map((c) => c.name);
+		if (nonPk.length === 0 || nonPk.length === allOrderedColumns.length) return;
+		tab.hiddenColumns = nonPk;
+		const nonPkSet = new Set(nonPk);
+		if (tab.selectedColumns.length > 0) {
+			tab.selectedColumns = tab.selectedColumns.filter((c) => !nonPkSet.has(c));
+		}
+		if (tab.selectedCell && nonPkSet.has(tab.selectedCell.column)) {
+			tab.selectedCell = null;
+		}
+		if (anchorCell && nonPkSet.has(anchorCell.column)) {
+			anchorCell = null;
+		}
+	}
+
+	function toggleColumnPicker(e: MouseEvent) {
+		e.stopPropagation();
+		ctxMenu = null;
+		fkPopover = null;
+		if (colPickerOpen) {
+			colPickerOpen = false;
+			return;
+		}
+		const btn = e.currentTarget as HTMLElement | null;
+		const rect = btn?.getBoundingClientRect();
+		const width = 288;
+		const estHeight = 390;
+		const top = rect ? Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - estHeight)) : 80;
+		const left = rect ? Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) : 16;
+		colPickerPos = { top, left };
+		colPickerQuery = '';
+		colPickerOpen = true;
+		requestAnimationFrame(() => colPickerInputEl?.focus());
+	}
+
+	function scrollColumnIntoView(colName: string) {
+		if (hiddenColumnSet.has(colName)) {
+			tab.hiddenColumns = (tab.hiddenColumns ?? []).filter((c) => c !== colName);
+		}
+		colPickerOpen = false;
+		requestAnimationFrame(() => {
+			const th = gridScrollEl?.querySelector<HTMLTableCellElement>(
+				`th[data-col-header="${CSS.escape(colName)}"]`
+			);
+			th?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+			selectWholeColumn(colName);
+		});
+	}
+
+	async function copyColumnValues(col: DbExplorerColumn) {
+		if (displayRows.length === 0) return;
+		const lines = displayRows.map((row) => {
+			const val = getEffectiveValue(row, col.name);
+			if (val === null || val === undefined) return 'NULL';
+			if (typeof val === 'object') return JSON.stringify(val);
+			return String(val);
+		});
+		await copyText(
+			lines.join('\n'),
+			`Copied ${lines.length} value${lines.length === 1 ? '' : 's'} from ${col.name}`
+		);
+	}
+
 	async function copySelection() {
 		const targetRows = effectiveSelectedRows.length > 0 ? effectiveSelectedRows : displayRows;
 		const targetCols = effectiveSelectedColumns.length > 0 ? effectiveSelectedColumns : orderedColumns;
@@ -857,7 +1042,7 @@
 			dragOverCol = null;
 			return;
 		}
-		const current = orderedColumns.map((c) => c.name);
+		const current = allOrderedColumns.map((c) => c.name);
 		const fromIdx = current.indexOf(draggingCol);
 		const toIdx = current.indexOf(targetCol);
 		if (fromIdx >= 0 && toIdx >= 0) {
@@ -885,8 +1070,8 @@
 		ctxMenu = {
 			open: true,
 			kind: 'cell',
-			top: Math.max(8, Math.min(rawTop, window.innerHeight - 320)),
-			left: Math.max(8, Math.min(rawLeft, window.innerWidth - 224)),
+			top: Math.max(8, Math.min(rawTop, window.innerHeight - 440)),
+			left: Math.max(8, Math.min(rawLeft, window.innerWidth - 236)),
 			rowKey,
 			column
 		};
@@ -901,6 +1086,19 @@
 			top: Math.min(e.clientY, window.innerHeight - 250),
 			left: Math.min(e.clientX, window.innerWidth - 220),
 			rowKey
+		};
+	}
+
+	function openColumnContextMenu(e: MouseEvent, column: string) {
+		e.preventDefault();
+		e.stopPropagation();
+		fkPopover = null;
+		ctxMenu = {
+			open: true,
+			kind: 'column',
+			top: Math.max(8, Math.min(e.clientY, window.innerHeight - 290)),
+			left: Math.max(8, Math.min(e.clientX, window.innerWidth - 236)),
+			column
 		};
 	}
 
@@ -1073,13 +1271,26 @@
 			<table class="w-max min-w-full border-collapse text-left text-[12.5px] tabular-nums">
 				<thead class="sticky top-0 z-20 border-b border-line bg-table-header">
 					<tr class="h-9">
-						<!-- Sticky row gutter header -->
+						<!-- Sticky row gutter header / Column picker -->
 						<th
-							class="sticky left-0 z-30 w-8 select-none border-r border-line bg-table-header px-1.5 py-1 text-ink-subtle"
+							class="sticky left-0 z-30 w-8 select-none border-r border-line bg-table-header p-0.5 text-ink-subtle"
 						>
-							<div class="flex items-center justify-between gap-1">
-								<span class="w-full text-center font-mono text-[11px]">#</span>
-							</div>
+							<button
+								type="button"
+								data-col-picker-trigger
+								aria-label="Manage visible columns"
+								aria-expanded={colPickerOpen}
+								data-tip={hiddenColumnCount > 0
+									? `Columns (${orderedColumns.length}/${allOrderedColumns.length} visible)`
+									: `Columns (${allOrderedColumns.length})`}
+								class="flex h-7 w-full items-center justify-center rounded-r1 transition-[background-color,color,transform] duration-100 ease-ui active:scale-[0.95] {colPickerOpen ||
+								hiddenColumnCount > 0
+									? 'bg-acc-soft text-acc'
+									: 'text-ink-subtle hover:bg-hover hover:text-ink-strong'}"
+								onclick={toggleColumnPicker}
+							>
+								<PhIcon name="funnel-simple" size={13} />
+							</button>
 						</th>
 
 						{#each orderedColumns as col (col.name)}
@@ -1087,6 +1298,7 @@
 							{@const w = getColumnWidth(col)}
 							{@const isColSelected = tab.selectedColumns.length > 0 && selectedColumnSet.has(col.name)}
 							<th
+								data-col-header={col.name}
 								draggable="true"
 								ondragstart={() => (draggingCol = col.name)}
 								ondragover={(e) => {
@@ -1104,7 +1316,8 @@
 									draggingCol = null;
 									dragOverCol = null;
 								}}
-								class="relative select-none border-r border-line px-2.5 py-1 text-[12px] font-medium {dragOverCol ===
+								oncontextmenu={(e) => openColumnContextMenu(e, col.name)}
+								class="group/th relative select-none border-r border-line px-2 py-1 text-[12px] font-medium {dragOverCol ===
 								col.name
 									? 'bg-acc-soft text-ink-strong'
 									: isColSelected
@@ -1114,26 +1327,53 @@
 								style:min-width="{w}px"
 								style:max-width="{w}px"
 							>
-								<button
-									type="button"
-									class="flex w-full items-center gap-1.5 pr-2 text-left hover:text-acc"
-									data-tip={`${col.name} · ${col.type}${col.length ? `(${col.length})` : ''}${col.nullable ? ' · NULL' : ' · NOT NULL'}${col.comment ? ` — ${col.comment}` : ''}`}
-									onclick={() => cycleSort(col.name)}
-								>
-									{#if col.primaryKey}
-										<PhIcon name="key" size={11} class="shrink-0 text-method-put" />
-									{:else if col.isForeignKey}
-										<PhIcon name="link-simple" size={11} class="shrink-0 text-acc" />
+								<div class="flex w-full items-center gap-1 pr-1">
+									<button
+										type="button"
+										class="flex min-w-0 flex-1 items-center gap-1.5 text-left transition-colors duration-100 ease-ui hover:text-ink-strong"
+										data-tip={`${col.name} · ${col.type}${col.length ? `(${col.length})` : ''}${col.nullable ? ' · NULL' : ' · NOT NULL'}${col.comment ? ` — ${col.comment}` : ''}`}
+										onclick={(e) => handleColumnHeaderClick(e, col)}
+									>
+										{#if col.primaryKey}
+											<PhIcon name="key" size={11} class="shrink-0 text-method-put" />
+										{:else if col.isForeignKey}
+											<PhIcon name="link-simple" size={11} class="shrink-0 text-acc" />
+										{/if}
+										<span class="min-w-0 flex-1 truncate">{col.name}</span>
+									</button>
+
+									{#if onSortColumn}
+										<button
+											type="button"
+											class="flex h-5 w-5 shrink-0 items-center justify-center rounded-r1 transition-[background-color,color,opacity] duration-100 ease-ui hover:bg-hover {sortDir
+												? 'text-acc opacity-100'
+												: 'text-ink-subtle opacity-0 hover:text-ink group-hover/th:opacity-100 focus-visible:opacity-100'}"
+											aria-label={sortDir === 'ASC'
+												? `Sort ${col.name} descending`
+												: sortDir === 'DESC'
+													? `Clear sort on ${col.name}`
+													: `Sort ${col.name} ascending`}
+											data-tip={sortDir === 'ASC'
+												? 'Sorted ASC (click for DESC)'
+												: sortDir === 'DESC'
+													? 'Sorted DESC (click to clear)'
+													: 'Sort column'}
+											onclick={(e) => {
+												e.stopPropagation();
+												cycleSort(col.name);
+											}}
+										>
+											<PhIcon
+												name={sortDir === 'ASC'
+													? 'arrow-up'
+													: sortDir === 'DESC'
+														? 'arrow-down'
+														: 'arrows-down-up'}
+												size={11}
+											/>
+										</button>
 									{/if}
-									<span class="min-w-0 flex-1 truncate">{col.name}</span>
-									{#if sortDir}
-										<PhIcon
-											name={sortDir === 'ASC' ? 'arrow-up' : 'arrow-down'}
-											size={11}
-											class="shrink-0 text-acc"
-										/>
-									{/if}
-								</button>
+								</div>
 
 								<!-- Resize handle -->
 								<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1552,18 +1792,137 @@
 		/>
 	{/if}
 
-	<!-- Context Menu (Cell or Row) -->
+	<!-- Context Menu (Cell, Row, or Column) -->
 	{#if ctxMenu && ctxMenu.open}
 		{@const activeCtx = ctxMenu}
-		{@const targetRow = activeCtx ? displayRows.find((r) => r.__rowKey === activeCtx.rowKey) : undefined}
-		{@const targetCol = activeCtx?.column ? orderedColumns.find((c) => c.name === activeCtx.column) : undefined}
+		{@const targetRow = activeCtx.rowKey ? displayRows.find((r) => r.__rowKey === activeCtx.rowKey) : undefined}
+		{@const targetCol = activeCtx.column ? orderedColumns.find((c) => c.name === activeCtx.column) : undefined}
 		<PopoverMenu
 			bind:open={ctxMenu.open}
 			position={{ top: activeCtx.top, left: activeCtx.left }}
 			widthClass="w-56"
-			ariaLabel={activeCtx.kind === 'cell' ? 'Cell context menu' : 'Row context menu'}
+			class="max-h-[calc(100vh-16px)] overflow-y-auto"
+			ariaLabel={activeCtx.kind === 'cell'
+				? 'Cell context menu'
+				: activeCtx.kind === 'column'
+					? 'Column context menu'
+					: 'Row context menu'}
 		>
-			{#if activeCtx.kind === 'cell' && targetRow && targetCol}
+			{#if activeCtx.kind === 'column' && targetCol}
+				{@const colSortDir = getSortDir(targetCol.name)}
+				{@const hiddenCount = tab.hiddenColumns?.length ?? 0}
+				<button
+					type="button"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+					onclick={() => {
+						const colName = targetCol.name;
+						ctxMenu = null;
+						selectWholeColumn(colName);
+					}}
+				>
+					<PhIcon name="columns" size={14} class="text-ink-muted" />
+					<span>Select column</span>
+				</button>
+				<button
+					type="button"
+					disabled={displayRows.length === 0}
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
+					onclick={() => {
+						const col = targetCol;
+						ctxMenu = null;
+						void copyColumnValues(col);
+					}}
+				>
+					<PhIcon name="copy" size={14} class="text-ink-muted" />
+					<span>Copy column values</span>
+				</button>
+				<button
+					type="button"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+					onclick={() => {
+						const colName = targetCol.name;
+						ctxMenu = null;
+						void copyText(colName, 'Copied column name');
+					}}
+				>
+					<PhIcon name="text-t" size={14} class="text-ink-muted" />
+					<span>Copy column name</span>
+				</button>
+
+				{#if onSortColumn}
+					<div class="my-1 h-px bg-line"></div>
+					<button
+						type="button"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98] {colSortDir === 'ASC'
+							? 'text-acc'
+							: ''}"
+						onclick={() => {
+							const colName = targetCol.name;
+							ctxMenu = null;
+							onSortColumn(colName, 'ASC');
+						}}
+					>
+						<PhIcon name="arrow-up" size={14} class={colSortDir === 'ASC' ? 'text-acc' : 'text-ink-muted'} />
+						<span>Sort ascending</span>
+					</button>
+					<button
+						type="button"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98] {colSortDir === 'DESC'
+							? 'text-acc'
+							: ''}"
+						onclick={() => {
+							const colName = targetCol.name;
+							ctxMenu = null;
+							onSortColumn(colName, 'DESC');
+						}}
+					>
+						<PhIcon name="arrow-down" size={14} class={colSortDir === 'DESC' ? 'text-acc' : 'text-ink-muted'} />
+						<span>Sort descending</span>
+					</button>
+					{#if colSortDir}
+						<button
+							type="button"
+							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+							onclick={() => {
+								const colName = targetCol.name;
+								ctxMenu = null;
+								onSortColumn(colName, null);
+							}}
+						>
+							<PhIcon name="x" size={14} class="text-ink-muted" />
+							<span>Clear sort</span>
+						</button>
+					{/if}
+				{/if}
+
+				<div class="my-1 h-px bg-line"></div>
+				<button
+					type="button"
+					disabled={orderedColumns.length <= 1}
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
+					onclick={() => {
+						const colName = targetCol.name;
+						ctxMenu = null;
+						hideColumn(colName);
+					}}
+				>
+					<PhIcon name="eye-slash" size={14} class="text-ink-muted" />
+					<span>Hide column</span>
+				</button>
+				{#if hiddenCount > 0}
+					<button
+						type="button"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-acc transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+						onclick={() => {
+							ctxMenu = null;
+							showAllColumns();
+						}}
+					>
+						<PhIcon name="eye" size={14} />
+						<span>Show all hidden ({hiddenCount})</span>
+					</button>
+				{/if}
+			{:else if activeCtx.kind === 'cell' && targetRow && targetCol}
 				{@const cellVal = getEffectiveValue(targetRow, targetCol.name)}
 				{@const cellIsDefault = isCellUsingDefault(targetRow, targetCol, cellVal)}
 				{@const fkTarget = targetCol.isForeignKey ? resolveForeignKeyTarget(targetCol) : null}
@@ -1743,6 +2102,71 @@
 						</button>
 					{/if}
 				{/if}
+
+				<!-- Row Actions (accessible from any cell right-click) -->
+				<div class="my-1 h-px bg-line"></div>
+				<div class="px-2 pb-0.5 pt-0.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
+					Row
+				</div>
+				<button
+					type="button"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+					onclick={() => {
+						const json = buildRowJson(targetRow);
+						ctxMenu = null;
+						void copyText(json, 'Copied row as JSON');
+					}}
+				>
+					<PhIcon name="brackets-curly" size={14} class="text-ink-muted" />
+					<span>Copy row as JSON</span>
+				</button>
+				<button
+					type="button"
+					class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+					onclick={() => {
+						const sql = buildRowInsertSql(targetRow);
+						ctxMenu = null;
+						void copyText(sql, 'Copied INSERT SQL');
+					}}
+				>
+					<PhIcon name="code" size={14} class="text-ink-muted" />
+					<span>Copy as INSERT SQL</span>
+				</button>
+				{#if editable}
+					{@const rowKeysToDelete =
+						tab.selectedRowKeys.length > 1 && tab.selectedRowKeys.includes(targetRow.__rowKey)
+							? [...tab.selectedRowKeys]
+							: [targetRow.__rowKey]}
+					<button
+						type="button"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+						onclick={() => {
+							const rowCopy = targetRow;
+							ctxMenu = null;
+							explorer.addBlankRow(tab.id, rowCopy);
+						}}
+					>
+						<PhIcon name="copy-simple" size={14} class="text-ink-muted" />
+						<span>Duplicate row</span>
+					</button>
+					<button
+						type="button"
+						class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.98]"
+						onclick={() => {
+							ctxMenu = null;
+							explorer.toggleDeleteSelectedRows(tab.id, rowKeysToDelete);
+						}}
+					>
+						<PhIcon name="trash" size={14} />
+						<span>
+							{rowKeysToDelete.length > 1
+								? `Delete ${rowKeysToDelete.length} selected rows`
+								: isRowDeleted(targetRow)
+									? 'Undo delete row'
+									: 'Delete row'}
+						</span>
+					</button>
+				{/if}
 			{:else if targetRow}
 				<button
 					type="button"
@@ -1812,6 +2236,114 @@
 					</button>
 				{/if}
 			{/if}
+		</PopoverMenu>
+	{/if}
+
+	<!-- Corner Column Picker Popover -->
+	{#if colPickerOpen}
+		<PopoverMenu
+			bind:open={colPickerOpen}
+			position={colPickerPos}
+			widthClass="w-72"
+			triggerAttr="data-col-picker-trigger"
+			ariaLabel="Manage visible columns"
+			class="!p-2"
+		>
+			<div class="mb-2 flex items-center justify-between gap-2 px-0.5">
+				<div class="flex items-center gap-1.5">
+					<span class="text-[11.5px] font-semibold text-ink-strong">Columns</span>
+					<span class="font-mono text-[11px] tabular-nums text-ink-subtle">
+						{orderedColumns.length}/{allOrderedColumns.length}
+					</span>
+				</div>
+				<div class="flex items-center gap-1">
+					{#if hasPrimaryKeyCols && orderedColumns.length > allOrderedColumns.filter((c) => c.primaryKey).length}
+						<button
+							type="button"
+							class="rounded-r1 px-1.5 py-0.5 text-[11px] text-ink-muted transition-colors duration-100 ease-ui hover:bg-hover hover:text-ink-strong"
+							onclick={showOnlyPrimaryKeys}
+						>
+							PK only
+						</button>
+					{/if}
+					{#if hiddenColumnCount > 0}
+						<button
+							type="button"
+							class="rounded-r1 px-1.5 py-0.5 text-[11px] font-medium text-acc transition-colors duration-100 ease-ui hover:bg-acc-soft"
+							onclick={showAllColumns}
+						>
+							Show all
+						</button>
+					{/if}
+				</div>
+			</div>
+
+			<SearchInput
+				bind:value={colPickerQuery}
+				bind:inputEl={colPickerInputEl}
+				size="sm"
+				placeholder="Filter columns…"
+				ariaLabel="Filter columns"
+				class="mb-1.5"
+			/>
+
+			<div class="max-h-[300px] overflow-y-auto pr-0.5">
+				{#if filteredPickerColumns.length === 0}
+					<div class="px-2 py-5 text-center text-xs text-ink-subtle">
+						No columns matching "{colPickerQuery.trim()}"
+					</div>
+				{:else}
+					<div class="flex flex-col gap-0.5">
+						{#each filteredPickerColumns as col (col.name)}
+							{@const isVisible = !hiddenColumnSet.has(col.name)}
+							{@const isLastVisible = isVisible && orderedColumns.length <= 1}
+							<div
+								class="group/colrow flex items-center gap-1 rounded-r1 px-1.5 py-1 transition-colors duration-100 ease-ui hover:bg-hover"
+							>
+								<button
+									type="button"
+									disabled={isLastVisible}
+									class="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed"
+									onclick={() => toggleColumnVisibility(col.name)}
+								>
+									<span
+										class="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors duration-100 ease-ui {isVisible
+											? 'border-acc-border bg-acc-soft text-acc'
+											: 'border-line bg-inset text-transparent'}"
+									>
+										<PhIcon name="check" size={11} weight="bold" />
+									</span>
+									{#if col.primaryKey}
+										<PhIcon name="key" size={11} class="shrink-0 text-method-put" />
+									{:else if col.isForeignKey}
+										<PhIcon name="link-simple" size={11} class="shrink-0 text-acc" />
+									{/if}
+									<span
+										class="min-w-0 flex-1 truncate text-xs {isVisible
+											? 'text-ink'
+											: 'text-ink-subtle line-through'}"
+									>
+										{col.name}
+									</span>
+									<span class="max-w-[74px] shrink-0 truncate font-mono text-[10.5px] text-ink-subtle">
+										{col.type}
+									</span>
+								</button>
+
+								<button
+									type="button"
+									class="flex h-5 w-5 shrink-0 items-center justify-center rounded-r1 text-ink-subtle opacity-0 transition-[background-color,color,opacity] duration-100 ease-ui hover:bg-sheet-hover hover:text-acc group-hover/colrow:opacity-100 focus-visible:opacity-100"
+									aria-label={`Jump to ${col.name}`}
+									data-tip="Jump to column"
+									onclick={() => scrollColumnIntoView(col.name)}
+								>
+									<PhIcon name="arrow-right" size={11} />
+								</button>
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		</PopoverMenu>
 	{/if}
 </div>

@@ -109,7 +109,16 @@ function quoteObjName(name: string, engine: 'postgres' | 'mysql' | 'mssql'): str
 	if (engine === 'mysql') {
 		return parts.map((p) => `\`${p.replace(/`/g, '``')}\``).join('.');
 	}
+	if (engine === 'mssql') {
+		return parts.map((p) => `[${p.replace(/\]/g, ']]')}]`).join('.');
+	}
 	return parts.map((p) => `"${p.replace(/"/g, '""')}"`).join('.');
+}
+
+function quoteColName(name: string, engine: 'postgres' | 'mysql' | 'mssql'): string {
+	if (engine === 'mysql') return `\`${name.replace(/`/g, '``')}\``;
+	if (engine === 'mssql') return `[${name.replace(/\]/g, ']]')}]`;
+	return `"${name.replace(/"/g, '""')}"`;
 }
 
 export interface DbExplorerConfirmState {
@@ -1001,6 +1010,7 @@ export class DbExplorerStore {
 			error: null,
 			columnOrder: [],
 			columnWidths: {},
+			hiddenColumns: [],
 			selectedCell: null,
 			selectedRowKeys: [],
 			selectedColumns: [],
@@ -2533,9 +2543,39 @@ export class DbExplorerStore {
 		return tab.exportConfig;
 	}
 
+	getTabColumnSummary(tab: DbExplorerTab): {
+		all: string[];
+		visible: string[];
+		hiddenCount: number;
+		hasCustomOrder: boolean;
+	} {
+		const rawCols = tab.result?.columns ?? [];
+		if (rawCols.length === 0) {
+			return { all: [], visible: [], hiddenCount: 0, hasCustomOrder: false };
+		}
+		const rawNames = rawCols.map((c) => c.name);
+		let ordered: string[];
+		if (tab.columnOrder.length === 0) {
+			ordered = rawNames;
+		} else {
+			const rawSet = new Set(rawNames);
+			ordered = tab.columnOrder.filter((n) => rawSet.has(n));
+			for (const n of rawNames) {
+				if (!ordered.includes(n)) ordered.push(n);
+			}
+		}
+		const hasCustomOrder = ordered.some((n, idx) => n !== rawNames[idx]);
+		const hiddenSet = new Set(tab.hiddenColumns ?? []);
+		const visible = hiddenSet.size > 0 ? ordered.filter((n) => !hiddenSet.has(n)) : ordered;
+		const effectiveVisible = visible.length > 0 ? visible : ordered;
+		const hiddenCount = ordered.length - effectiveVisible.length;
+		return { all: ordered, visible: effectiveVisible, hiddenCount, hasCustomOrder };
+	}
+
 	buildExportQueryForTab(
 		tabId: string,
-		sqlOverride?: string
+		sqlOverride?: string,
+		opts?: { includeAllColumns?: boolean }
 	): {
 		query: ExportQueryDefinition;
 		paramValues: Record<string, string>;
@@ -2583,21 +2623,34 @@ export class DbExplorerStore {
 			};
 		}
 
-		let sql = '';
+		const conn = this.getConnection(tab.connectionId);
+		const engine = conn?.engine ?? 'postgres';
+		let baseSql = '';
 		if (tab.result?.generatedSql) {
-			sql = tab.result.generatedSql
+			baseSql = tab.result.generatedSql
 				.trim()
 				.replace(/;\s*$/, '')
 				.replace(/\s+LIMIT\s+\d+(?:\s+OFFSET\s+\d+)?\s*$/i, '')
 				.trim();
 		} else {
-			const conn = this.getConnection(tab.connectionId);
-			const engine = conn?.engine ?? 'postgres';
 			const target = quoteObjName(tab.objectName, engine);
 			const clauses: string[] = [];
 			if (tab.whereClause.trim()) clauses.push(`WHERE ${tab.whereClause.trim()}`);
 			if (tab.orderByClause.trim()) clauses.push(`ORDER BY ${tab.orderByClause.trim()}`);
-			sql = `SELECT *\nFROM ${target}${clauses.length > 0 ? `\n${clauses.join('\n')}` : ''}`;
+			baseSql = `SELECT *\nFROM ${target}${clauses.length > 0 ? `\n${clauses.join('\n')}` : ''}`;
+		}
+
+		let sql = baseSql;
+		if (sql && !opts?.includeAllColumns && !sqlOverride) {
+			const { visible, hiddenCount, hasCustomOrder } = this.getTabColumnSummary(tab);
+			if (visible.length > 0 && (hiddenCount > 0 || hasCustomOrder)) {
+				const quotedCols = visible.map((c) => quoteColName(c, engine)).join(', ');
+				if (tab.kind !== 'custom_from' && /^SELECT\s+\*\s+FROM\b/i.test(baseSql)) {
+					sql = baseSql.replace(/^SELECT\s+\*/i, `SELECT ${quotedCols}`);
+				} else {
+					sql = `SELECT ${quotedCols}\nFROM (\n${baseSql}\n) AS _export_src`;
+				}
+			}
 		}
 
 		if (!sql) return null;

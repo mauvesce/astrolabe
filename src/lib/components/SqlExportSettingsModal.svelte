@@ -43,6 +43,12 @@
 		isSavedQuery?: boolean;
 		previewColumns?: string[];
 		sampleRow?: Record<string, unknown>;
+		columnScope?: {
+			mode: 'visible' | 'all';
+			visibleCount: number;
+			totalCount: number;
+		} | null;
+		onChangeColumnScope?: (mode: 'visible' | 'all') => void;
 		onPersist?: () => void;
 		onClose: () => void;
 		onConfirmExport?: (format: ExportFormat) => void;
@@ -59,6 +65,8 @@
 		isSavedQuery = false,
 		previewColumns: previewColumnsProp,
 		sampleRow: sampleRowProp,
+		columnScope = null,
+		onChangeColumnScope,
 		onPersist,
 		onClose,
 		onConfirmExport,
@@ -476,6 +484,21 @@
 					onChange={(id) => setFormat(id as ExportFormat)}
 				/>
 			</div>
+
+			{#if columnScope && onChangeColumnScope}
+				<div class="flex items-center justify-between gap-3">
+					<span class="text-xs font-medium text-ink-muted">Columns</span>
+					<SegmentedControl
+						items={[
+							{ id: 'visible', label: `Visible (${columnScope.visibleCount}/${columnScope.totalCount})` },
+							{ id: 'all', label: `All (${columnScope.totalCount})` }
+						]}
+						value={columnScope.mode}
+						size="sm"
+						onChange={(id) => onChangeColumnScope(id as 'visible' | 'all')}
+					/>
+				</div>
+			{/if}
 
 			<!-- Scannable Export Summary -->
 			<dl class="divide-y divide-line rounded-r2 bg-field px-3.5 text-xs">

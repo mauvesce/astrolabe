@@ -283,6 +283,7 @@ export interface DbExplorerTab {
 	// Grid UX state
 	columnOrder: string[];
 	columnWidths: Record<string, number>;
+	hiddenColumns?: string[];
 	selectedCell: { rowKey: string; column: string } | null;
 	selectedRowKeys: string[];
 	selectedColumns: string[];
