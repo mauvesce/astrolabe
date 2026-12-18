@@ -30,7 +30,8 @@
 		ToggleChip,
 		type SelectOption
 	} from './ui';
-	import { subtleShift } from './ui/transitions';
+	import { fade } from 'svelte/transition';
+	import { easeCriticallyDamped, subtleShift } from './ui/transitions';
 
 	interface Props {
 		store: WorkspaceStore;
@@ -364,13 +365,41 @@
 		query.columnWidths.splice(index, 1);
 		persist();
 	}
+
+	let bodyInnerEl = $state<HTMLDivElement | null>(null);
+	let bodyHeight = $state<number | null>(null);
+	let bodyHeightAnimated = $state<boolean>(false);
+
+	$effect(() => {
+		const el = bodyInnerEl;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		const measure = () => {
+			const chrome = view === 'settings' ? 196 : 148;
+			const maxH = Math.max(200, Math.round(window.innerHeight * 0.82 - chrome));
+			const nextH = Math.min(Math.ceil(el.offsetHeight), maxH);
+			if (nextH <= 0) return;
+			if (bodyHeight !== null && nextH !== bodyHeight) {
+				bodyHeightAnimated = true;
+			}
+			bodyHeight = nextH;
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		window.addEventListener('resize', measure);
+		return () => {
+			ro.disconnect();
+			window.removeEventListener('resize', measure);
+		};
+	});
 </script>
 
 <Modal
 	open={true}
 	{onClose}
+	align="top"
 	size={view === 'confirm' ? 'sm' : 'md'}
-	class="transition-[max-width] duration-200 ease-ui {view === 'confirm'
+	class="transition-[max-width] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] {view === 'confirm'
 		? 'max-w-[460px]'
 		: 'max-w-2xl'}"
 	ariaLabel={view === 'confirm' ? 'Confirm export' : 'Export settings'}
@@ -412,11 +441,30 @@
 		</div>
 	{/snippet}
 
+	{#if view === 'settings'}
+		<Tabs
+			class="flex-none px-5 pt-2"
+			items={[
+				{ id: 'general', label: 'General' },
+				{ id: 'columns', label: 'Columns', count: query.columnWidths.length },
+				{ id: 'zip', label: 'ZIP archive' }
+			]}
+			value={activeTab}
+			onChange={(id) => (activeTab = id as typeof activeTab)}
+		/>
+	{/if}
+
+	<div
+		class="modal-body-resize min-h-0 overflow-y-auto"
+		data-animated={bodyHeightAnimated ? '' : undefined}
+		style:height={bodyHeight !== null ? `${bodyHeight}px` : undefined}
+	>
+	<div bind:this={bodyInnerEl} class="flex flex-col">
 	{#if view === 'confirm'}
 		<!-- Lightweight Confirmation Summary -->
 		<div
 			in:subtleShift={{ y: 4, duration: 140 }}
-			class="min-h-0 flex-1 space-y-4 overflow-auto p-5"
+			class="space-y-4 p-5"
 		>
 			<!-- Quick Format Switcher -->
 			<div class="flex items-center justify-between gap-3">
@@ -484,34 +532,23 @@
 						/>
 						<span>{sqlPreviewExpanded ? 'Hide SQL' : 'Inspect SQL'}</span>
 					</button>
-					{#if sqlPreviewExpanded}
-						<pre
-							in:subtleShift={{ y: -3, duration: 130 }}
-							class="mt-1.5 max-h-28 overflow-auto rounded-r2 bg-field p-2.5 font-mono text-[11px] leading-relaxed text-ink"
-						>{query.sql.trim()}</pre>
-					{/if}
+					<div class="export-collapse" data-open={sqlPreviewExpanded ? '' : undefined} inert={!sqlPreviewExpanded}>
+						<div class="min-h-0 overflow-hidden">
+							<pre
+								class="export-collapse-body mt-1.5 max-h-28 overflow-auto rounded-r2 bg-field p-2.5 font-mono text-[11px] leading-relaxed text-ink"
+								data-open={sqlPreviewExpanded ? '' : undefined}
+							>{query.sql.trim()}</pre>
+						</div>
+					</div>
 				</div>
 			{/if}
 		</div>
 	{:else}
 		<!-- Advanced Export Settings -->
-		<div
-			in:subtleShift={{ y: 4, duration: 140 }}
-			class="flex min-h-0 flex-1 flex-col overflow-hidden"
-		>
-			<Tabs
-				class="flex-none px-5 pt-2"
-				items={[
-					{ id: 'general', label: 'General' },
-					{ id: 'columns', label: 'Columns', count: query.columnWidths.length },
-					{ id: 'zip', label: 'ZIP archive' }
-				]}
-				value={activeTab}
-				onChange={(id) => (activeTab = id as typeof activeTab)}
-			/>
-
-			<div class="min-h-0 flex-1 overflow-auto p-5">
-				{#if activeTab === 'general'}
+		<div class="p-5">
+			{#key activeTab}
+			<div in:fade={{ duration: 140, easing: easeCriticallyDamped }}>
+			{#if activeTab === 'general'}
 					<div class="space-y-5">
 						<!-- Basic: Output -->
 						<section class="space-y-3">
@@ -578,40 +615,45 @@
 						</section>
 
 						<!-- Spreadsheet Layout (XLSX only) -->
-						{#if activeFormat === 'xlsx'}
-							<section class="space-y-3 border-t border-line pt-4">
-								<h3 class="text-xs font-semibold text-ink">Excel worksheets</h3>
+						<div class="export-collapse" data-open={activeFormat === 'xlsx' ? '' : undefined} inert={activeFormat !== 'xlsx'}>
+							<div class="min-h-0 overflow-hidden">
+								<section
+									class="export-collapse-body space-y-3 border-t border-line pt-4"
+									data-open={activeFormat === 'xlsx' ? '' : undefined}
+								>
+									<h3 class="text-xs font-semibold text-ink">Excel worksheets</h3>
 
-								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-									<Field label="Default sheet name">
-										<Input
-											class="text-xs"
-											placeholder={query.name || 'Sheet1'}
-											value={query.sheetName ?? ''}
-											oninput={(e: Event) => {
-												query.sheetName = (e.currentTarget as HTMLInputElement).value;
-												persist();
-											}}
-										/>
-									</Field>
+									<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+										<Field label="Default sheet name">
+											<Input
+												class="text-xs"
+												placeholder={query.name || 'Sheet1'}
+												value={query.sheetName ?? ''}
+												oninput={(e: Event) => {
+													query.sheetName = (e.currentTarget as HTMLInputElement).value;
+													persist();
+												}}
+											/>
+										</Field>
 
-									<Field
-										label="Split sheets by column"
-										hint="Group rows into tabs"
-									>
-										<Input
-											class="text-xs"
-											placeholder="sheet"
-											value={query.sheetField ?? 'sheet'}
-											oninput={(e: Event) => {
-												query.sheetField = (e.currentTarget as HTMLInputElement).value;
-												persist();
-											}}
-										/>
-									</Field>
-								</div>
-							</section>
-						{/if}
+										<Field
+											label="Split sheets by column"
+											hint="Group rows into tabs"
+										>
+											<Input
+												class="text-xs"
+												placeholder="sheet"
+												value={query.sheetField ?? 'sheet'}
+												oninput={(e: Event) => {
+													query.sheetField = (e.currentTarget as HTMLInputElement).value;
+													persist();
+												}}
+											/>
+										</Field>
+									</div>
+								</section>
+							</div>
+						</div>
 
 						<!-- Advanced: Execution -->
 						<section class="space-y-3 border-t border-line pt-4">
@@ -967,8 +1009,11 @@
 					</div>
 				{/if}
 			</div>
+			{/key}
 		</div>
 	{/if}
+	</div>
+	</div>
 
 	{#snippet footer()}
 		<div class="flex w-full items-center justify-between gap-2">
@@ -1014,3 +1059,38 @@
 		</div>
 	{/snippet}
 </Modal>
+
+<style>
+	.modal-body-resize[data-animated] {
+		transition: height 220ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.export-collapse {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows 180ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.export-collapse[data-open] {
+		grid-template-rows: 1fr;
+	}
+
+	.export-collapse-body {
+		opacity: 0;
+		transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.export-collapse-body[data-open] {
+		opacity: 1;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.modal-body-resize[data-animated],
+		.export-collapse {
+			transition-duration: 0ms;
+		}
+		.export-collapse-body {
+			transition: opacity 100ms ease;
+		}
+	}
+</style>

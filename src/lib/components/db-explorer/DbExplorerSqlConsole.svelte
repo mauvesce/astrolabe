@@ -621,7 +621,7 @@
             : "Execute SQL (⌘↵)"}
           onclick={(e) => requestRunSql(e.currentTarget as HTMLElement)}
         >
-          <PhIcon name="play" size={14} class="translate-x-[1px]" />
+          <PhIcon weight="fill" name="play" size={14} />
           {#if hasSelection}
             <span class="toolbar-label-md">Run selection</span>
           {/if}

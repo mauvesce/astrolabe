@@ -13,6 +13,7 @@
 		title?: string;
 		subtitle?: string;
 		size?: ModalSize;
+		align?: 'center' | 'top';
 		transitionPreset?: 'dialog' | 'palette';
 		closeOnBackdrop?: boolean;
 		closeOnEscape?: boolean;
@@ -30,6 +31,7 @@
 		title,
 		subtitle,
 		size = 'md',
+		align = 'center',
 		transitionPreset = 'dialog',
 		closeOnBackdrop = true,
 		closeOnEscape = true,
@@ -65,7 +67,9 @@
 	<div
 		in:fade={{ duration: transitionPreset === 'palette' ? 100 : 130, easing: easeCriticallyDamped }}
 		out:fade={{ duration: transitionPreset === 'palette' ? 80 : 100, easing: easeCriticallyDamped }}
-		class="fixed inset-0 z-40 grid place-items-center bg-scrim p-3"
+		class="fixed inset-0 z-40 bg-scrim {align === 'top'
+			? 'flex items-start justify-center px-3 pb-6 pt-[10vh]'
+			: 'grid place-items-center p-3'}"
 		role="presentation"
 		onclick={(e) => {
 			if (closeOnBackdrop && e.target === e.currentTarget) {
@@ -76,7 +80,9 @@
 		<div
 			in:subtleShift={transitionPreset === 'palette' ? PALETTE_IN : DIALOG_IN}
 			out:subtleShift={transitionPreset === 'palette' ? PALETTE_OUT : DIALOG_OUT}
-			class="flex flex-col overflow-hidden rounded-[14px] {transitionPreset === 'palette'
+			class="flex flex-col overflow-hidden rounded-[14px] {align === 'top'
+				? 'max-h-[82vh]'
+				: ''} {transitionPreset === 'palette'
 				? 'overlay-bloom-cool origin-top'
 				: 'border border-line-overlay bg-elevated shadow-pop origin-center'} {sizeClass} {extraClass}"
 			role="dialog"

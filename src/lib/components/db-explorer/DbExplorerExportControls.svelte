@@ -4,7 +4,7 @@
 	import type { DbExplorerTab } from '$lib/types/db-explorer';
 	import type { ExportFormat } from '$lib/types/workspace';
 	import PhIcon from '../PhIcon.svelte';
-	import { PopoverMenu } from '../ui';
+	import { Button, PopoverMenu } from '../ui';
 
 	interface Props {
 		store: WorkspaceStore;
@@ -73,18 +73,17 @@
 	}
 </script>
 
-<button
-	bind:this={triggerBtn}
+<Button
+	bind:ref={triggerBtn}
 	type="button"
+	variant="ghost"
+	iconOnly={true}
 	disabled={isDisabled}
 	data-export-menu-trigger
 	aria-haspopup="menu"
 	aria-expanded={menuOpen}
 	aria-label="Export data"
-	data-tip={store.exportRunning ? 'Exporting…' : 'Export data'}
-	class="bench-btn bench-btn-gh !h-7 !w-7 shrink-0 !p-0 text-xs after:!-inset-y-1.5 after:!inset-x-0 {menuOpen
-		? 'bg-sel text-ink'
-		: ''}"
+	tooltip={store.exportRunning ? 'Exporting…' : 'Export data'}
 	onclick={toggleMenu}
 >
 	<PhIcon
@@ -92,7 +91,7 @@
 		size={14}
 		class={store.exportRunning ? 'animate-spin text-acc' : ''}
 	/>
-</button>
+</Button>
 
 <PopoverMenu
 	bind:open={menuOpen}
