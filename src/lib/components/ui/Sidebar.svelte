@@ -18,6 +18,10 @@
 		search?: string;
 		searchPlaceholder?: string;
 		searchAriaLabel?: string;
+		searchInputEl?: HTMLInputElement | null;
+		onSearchKeydown?: (e: KeyboardEvent) => void;
+		onSearchFocus?: () => void;
+		onSearchBlur?: () => void;
 		showSearch?: boolean;
 		footer?: Snippet;
 		children?: Snippet;
@@ -38,6 +42,10 @@
 		search = $bindable(),
 		searchPlaceholder = 'Search…',
 		searchAriaLabel,
+		searchInputEl = $bindable(null),
+		onSearchKeydown,
+		onSearchFocus,
+		onSearchBlur,
 		showSearch = false,
 		footer,
 		children,
@@ -109,9 +117,13 @@
 			<div class="flex-none p-2 pb-1.5">
 				<SearchInput
 					bind:value={search}
+					bind:inputEl={searchInputEl}
 					size="md"
 					placeholder={searchPlaceholder}
 					ariaLabel={searchAriaLabel || searchPlaceholder}
+					onkeydown={onSearchKeydown}
+					onfocus={onSearchFocus}
+					onblur={onSearchBlur}
 				/>
 			</div>
 		{/if}

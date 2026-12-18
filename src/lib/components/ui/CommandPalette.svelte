@@ -12,7 +12,9 @@
 		category: string;
 		icon?: string;
 		meta?: string;
+		shortcut?: string;
 		keywords?: string;
+		isCommand?: boolean;
 	}
 
 	interface Props {
@@ -29,9 +31,10 @@
 	let {
 		open = $bindable(false),
 		items,
-		placeholder = 'Jump to table or view…',
+		placeholder = 'Search actions, tables, endpoints, workspaces…',
 		emptyText = 'No matches.',
-		ariaLabel = 'Quick jump',
+		hintText = '> actions · conn.db.table',
+		ariaLabel = 'Command palette',
 		onSelect,
 		onClose
 	}: Props = $props();
@@ -55,14 +58,21 @@
 	}
 
 	function scoreItem(item: CommandPaletteItem, rawQuery: string): number {
-		const q = rawQuery.trim().toLowerCase();
+		let q = rawQuery.trim().toLowerCase();
+		const commandsOnly = q.startsWith('>');
+		if (commandsOnly) {
+			if (!item.isCommand) return -1;
+			q = q.slice(1).trim();
+		}
 		if (!q) return 1;
 
 		const segments = item.pathSegments.map((s) => s.toLowerCase());
 		const label = item.label.toLowerCase();
+		const category = item.category.toLowerCase();
+		const keywords = (item.keywords ?? '').toLowerCase();
 
 		// Dot or slash notation: match parts in segment order using exact substrings
-		if (q.includes('.') || q.includes('/')) {
+		if (!commandsOnly && (q.includes('.') || q.includes('/'))) {
 			const qParts = q.split(/[./]+/).filter(Boolean);
 			if (qParts.length === 0) return 1;
 
@@ -89,17 +99,24 @@
 			return totalScore + 40;
 		}
 
-		// Space-separated exact substring matching across label and path segments (connection, database, object)
+		// Space-separated exact substring matching across label, path segments, category, and keywords
 		const tokens = q.split(/\s+/).filter(Boolean);
 		let score = 0;
 		for (const tok of tokens) {
 			const labelScore = scoreSubstringMatch(label, tok);
+			const catScore = scoreSubstringMatch(category, tok);
+			const kwScore = keywords ? scoreSubstringMatch(keywords, tok) : -1;
 			let bestSegmentScore = -1;
 			for (let si = 0; si < segments.length; si++) {
 				const s = scoreSubstringMatch(segments[si], tok);
 				if (s > bestSegmentScore) bestSegmentScore = s;
 			}
-			const best = Math.max(labelScore > 0 ? labelScore * 1.5 : -1, bestSegmentScore);
+			const best = Math.max(
+				labelScore > 0 ? labelScore * 1.5 : -1,
+				bestSegmentScore,
+				catScore > 0 ? catScore * 0.85 : -1,
+				kwScore > 0 ? kwScore * 0.75 : -1
+			);
 			if (best < 0) return -1;
 			score += best;
 		}
@@ -232,11 +249,16 @@
 							</div>
 						{/if}
 					</div>
-					{#if item.meta}
-						<span class="shrink-0 font-mono text-[11px] tabular-nums text-ink-subtle">
-							{item.meta}
-						</span>
-					{/if}
+					<div class="flex shrink-0 items-center gap-2">
+						{#if item.meta}
+							<span class="font-mono text-[11px] tabular-nums text-ink-subtle">
+								{item.meta}
+							</span>
+						{/if}
+						{#if item.shortcut}
+							<Kbd>{item.shortcut}</Kbd>
+						{/if}
+					</div>
 				</button>
 			{/each}
 		{/if}
@@ -246,7 +268,9 @@
 		<span class="flex items-center gap-3">
 			<span class="inline-flex items-center gap-1"><Kbd>↑↓</Kbd> navigate</span>
 			<span class="inline-flex items-center gap-1"><Kbd>↵</Kbd> open</span>
-			<span class="font-mono">conn.db.table</span>
+			{#if hintText}
+				<span class="font-mono">{hintText}</span>
+			{/if}
 		</span>
 		<span class="shrink-0 font-mono tabular-nums">
 			{query.trim() ? `${matches.length} / ${items.length}` : `${matches.length}`}

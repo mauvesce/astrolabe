@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { SyncTarget } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
@@ -35,16 +35,211 @@
 	let syncPathDraft = $state<string>('');
 	let syncPathInputEl = $state<HTMLInputElement | null>(null);
 
+	type PathSuggestion = { name: string; path: string; type: 'directory' | 'file' };
+	const AC_CACHE_TTL_MS = 30_000;
+	let acOpen = $state<boolean>(false);
+	let acLoading = $state<boolean>(false);
+	let acEntries = $state<PathSuggestion[]>([]);
+	let acHighlightIdx = $state<number>(0);
+	let acNavigated = $state<boolean>(false);
+	let acDirCache = new Map<string, { entries: PathSuggestion[]; fetchedAt: number }>();
+	let acAbortController: AbortController | null = null;
+	let acActiveKey = '';
+
 	let currentSyncPath = $derived(store.syncSelectedPath || store.syncCurrentDir || '');
+
+	function parsePathDraft(draft: string): { parentDir: string; prefix: string } {
+		const cleaned = draft.replace(/\\/g, '/').replace(/^\/+/, '');
+		const lastSlash = cleaned.lastIndexOf('/');
+		if (lastSlash < 0) return { parentDir: '', prefix: cleaned };
+		return {
+			parentDir: cleaned.slice(0, lastSlash),
+			prefix: cleaned.slice(lastSlash + 1)
+		};
+	}
+
+	let parsedDraft = $derived(parsePathDraft(syncPathDraft));
+
+	let acMatches = $derived.by((): PathSuggestion[] => {
+		const q = parsedDraft.prefix.trim().toLowerCase();
+		if (!q) return acEntries;
+		const starts: PathSuggestion[] = [];
+		const contains: PathSuggestion[] = [];
+		for (const item of acEntries) {
+			const lower = item.name.toLowerCase();
+			if (lower.startsWith(q)) starts.push(item);
+			else if (lower.includes(q)) contains.push(item);
+		}
+		return [...starts, ...contains];
+	});
+
+	$effect(() => {
+		const len = acMatches.length;
+		if (acHighlightIdx >= len) {
+			acHighlightIdx = 0;
+		}
+	});
 
 	$effect(() => {
 		syncPathDraft = currentSyncPath;
 	});
 
-	async function submitSyncPath() {
-		await store.jumpToSyncPath(syncPathDraft.trim());
-		if (!store.syncError) {
-			syncPathInputEl?.blur();
+	async function loadAutocompleteDir(parentDir: string, forceOpen = false) {
+		if (!sw || !masterTarget || !isTargetConfigured(masterTarget)) return;
+		const key = `${sw.id}::${masterTarget.id}::${parentDir}`;
+		if (forceOpen) acOpen = true;
+
+		// Instant 0ms seed if we're listing the currently loaded directory
+		if (parentDir === store.syncCurrentDir && store.syncCompare?.masterEntries) {
+			const seeded: PathSuggestion[] = store.syncCompare.masterEntries
+				.map((e) => ({ name: e.name, path: e.path, type: e.type }))
+				.sort((a, b) =>
+					a.type !== b.type ? (a.type === 'directory' ? -1 : 1) : a.name.localeCompare(b.name)
+				);
+			acDirCache.set(key, { entries: seeded, fetchedAt: Date.now() });
+			acEntries = seeded;
+			acActiveKey = key;
+			acLoading = false;
+			return;
+		}
+
+		const cached = acDirCache.get(key);
+		if (cached && Date.now() - cached.fetchedAt < AC_CACHE_TTL_MS) {
+			acEntries = cached.entries;
+			acActiveKey = key;
+			acLoading = false;
+			return;
+		}
+
+		if (acActiveKey === key && acLoading) return;
+		acAbortController?.abort();
+		const ctrl = new AbortController();
+		acAbortController = ctrl;
+		acActiveKey = key;
+		acLoading = true;
+
+		try {
+			const res = await fetch('/api/sync', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				signal: ctrl.signal,
+				body: JSON.stringify({
+					action: 'list-dir',
+					syncWorkspace: $state.snapshot(sw),
+					masterTargetId: masterTarget.id,
+					currentDir: parentDir
+				})
+			});
+			if (ctrl.signal.aborted) return;
+			const data = (await res.json()) as { entries?: PathSuggestion[] };
+			const entries = Array.isArray(data.entries) ? data.entries : [];
+			acDirCache.set(key, { entries, fetchedAt: Date.now() });
+			if (acActiveKey === key) {
+				acEntries = entries;
+			}
+		} catch {
+			if (!ctrl.signal.aborted && acActiveKey === key) {
+				acEntries = [];
+			}
+		} finally {
+			if (acActiveKey === key) {
+				acLoading = false;
+			}
+		}
+	}
+
+	function applyPathSuggestion(entry: PathSuggestion, mode: 'complete' | 'jump') {
+		if (entry.type === 'directory' && mode === 'complete') {
+			syncPathDraft = `${entry.path}/`;
+			acHighlightIdx = 0;
+			acNavigated = false;
+			acOpen = true;
+			void loadAutocompleteDir(entry.path, true);
+			requestAnimationFrame(() => syncPathInputEl?.focus());
+			return;
+		}
+		syncPathDraft = entry.path;
+		acOpen = false;
+		acNavigated = false;
+		void submitSyncPath(entry.path);
+	}
+
+	async function submitSyncPath(pathOverride?: string) {
+		const target = (pathOverride ?? syncPathDraft).trim();
+		acOpen = false;
+		acNavigated = false;
+		await store.jumpToSyncPath(target);
+		// Keep focus in the path bar so the user can immediately tweak or jump again
+		requestAnimationFrame(() => syncPathInputEl?.focus());
+	}
+
+	function handleSyncPathKeydown(e: KeyboardEvent) {
+		if (e.key === 'Tab') {
+			e.preventDefault();
+			if (!acOpen) {
+				acHighlightIdx = 0;
+				acNavigated = false;
+				void loadAutocompleteDir(parsedDraft.parentDir, true);
+				return;
+			}
+			if (acMatches.length === 0) return;
+			if (acMatches.length === 1 || acNavigated || parsedDraft.prefix.length > 0) {
+				applyPathSuggestion(acMatches[acHighlightIdx], 'complete');
+			} else {
+				acHighlightIdx = (acHighlightIdx + 1) % acMatches.length;
+				acNavigated = true;
+			}
+			return;
+		}
+		if (e.key === 'ArrowDown') {
+			e.preventDefault();
+			if (!acOpen) {
+				acHighlightIdx = 0;
+				acNavigated = false;
+				void loadAutocompleteDir(parsedDraft.parentDir, true);
+				return;
+			}
+			if (acMatches.length > 0) {
+				acHighlightIdx = acNavigated ? (acHighlightIdx + 1) % acMatches.length : 0;
+				acNavigated = true;
+			}
+			return;
+		}
+		if (e.key === 'ArrowUp') {
+			e.preventDefault();
+			if (!acOpen) {
+				acHighlightIdx = 0;
+				acNavigated = false;
+				void loadAutocompleteDir(parsedDraft.parentDir, true);
+				return;
+			}
+			if (acMatches.length > 0) {
+				acHighlightIdx = acNavigated
+					? (acHighlightIdx - 1 + acMatches.length) % acMatches.length
+					: acMatches.length - 1;
+				acNavigated = true;
+			}
+			return;
+		}
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			if (acOpen && acNavigated && acMatches[acHighlightIdx]) {
+				applyPathSuggestion(acMatches[acHighlightIdx], 'jump');
+			} else {
+				void submitSyncPath();
+			}
+			return;
+		}
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			if (acOpen) {
+				acOpen = false;
+				acNavigated = false;
+			} else {
+				syncPathDraft = currentSyncPath;
+				syncPathInputEl?.blur();
+			}
 		}
 	}
 
@@ -111,6 +306,17 @@
 		if (sw && hasConfiguredTarget && !store.syncCompare) {
 			void store.refreshSyncCompare();
 		}
+	});
+
+	let lastQuickJump = untrack(() => store.quickJumpTrigger);
+	$effect(() => {
+		const trig = store.quickJumpTrigger;
+		if (trig === lastQuickJump) return;
+		lastQuickJump = trig;
+		requestAnimationFrame(() => {
+			syncPathInputEl?.focus();
+			syncPathInputEl?.select();
+		});
 	});
 
 	$effect(() => {
@@ -294,65 +500,134 @@
 		<!-- Right Main Container: Full-width Quick Jump Path Bar + Master Files + Diff Viewer -->
 		<div class="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden">
 			{#if masterTarget}
-				<form
-					class="flex h-10 flex-none items-center rounded-[12px] border border-line bg-surface-float pl-2.5 pr-1.5 transition-[border-color,background-color] duration-150 ease-ui hover:border-line-interactive focus-within:border-line-focus focus-within:bg-field-hover"
-					onsubmit={(e: SubmitEvent) => {
-						e.preventDefault();
-						void submitSyncPath();
-					}}
-				>
-					<button
-						type="button"
-						class="inline-flex shrink-0 items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-[12.5px] font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink-strong active:scale-[0.98]"
-						data-tip={masterTarget.workingDir
-							? `Go to root (${masterTarget.workingDir})`
-							: 'Go to working directory root'}
-						onclick={navigateToSyncRoot}
-					>
-						<PhIcon name="hard-drives" size={14} class="shrink-0 text-ink-muted" />
-						<span class="max-w-52 truncate">
-							{masterTarget.label || masterTarget.workingDir}
-						</span>
-					</button>
-					<span
-						class="shrink-0 select-none px-1 font-mono text-xs text-ink-subtle"
-						aria-hidden="true"
-					>
-						/
-					</span>
-					<input
-						bind:this={syncPathInputEl}
-						type="text"
-						bind:value={syncPathDraft}
-						class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-[12.5px] text-ink placeholder:text-ink-subtle focus:outline-none focus-visible:outline-none"
-						placeholder="Jump to path/to/dir or file…"
-						aria-label="Current directory or file path"
-						autocomplete="off"
-						autocorrect="off"
-						autocapitalize="off"
-						spellcheck={false}
-						onkeydown={(e: KeyboardEvent) => {
-							if (e.key === 'Escape') {
-								syncPathDraft = currentSyncPath;
-								syncPathInputEl?.blur();
-							}
+				<div class="relative flex-none">
+					<form
+						class="flex h-10 items-center rounded-[12px] border border-line bg-surface-float pl-2.5 pr-1.5 transition-[border-color,background-color,box-shadow] duration-150 ease-ui hover:border-line-interactive focus-within:border-acc-border focus-within:bg-field-hover focus-within:ring-2 focus-within:ring-acc-soft"
+						onsubmit={(e: SubmitEvent) => {
+							e.preventDefault();
+							void submitSyncPath();
 						}}
-					/>
-					{#if syncPathDraft.trim() !== currentSyncPath}
-						<Button
-							type="submit"
-							variant="ghost"
-							size="xs"
-							iconOnly
-							class="shrink-0 text-acc"
-							disabled={store.syncLoading}
-							aria-label="Go to path"
-							tooltip="Jump to path (Enter)"
+					>
+						<button
+							type="button"
+							class="inline-flex shrink-0 items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-[12.5px] font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink-strong active:scale-[0.98]"
+							data-tip={masterTarget.workingDir
+								? `Go to root (${masterTarget.workingDir})`
+								: 'Go to working directory root'}
+							onclick={navigateToSyncRoot}
 						>
-							<PhIcon name="arrow-right" size={14} />
-						</Button>
+							<PhIcon name="hard-drives" size={14} class="shrink-0 text-ink-muted" />
+							<span class="max-w-52 truncate">
+								{masterTarget.label || masterTarget.workingDir}
+							</span>
+						</button>
+						<span
+							class="shrink-0 select-none px-1 font-mono text-xs text-ink-subtle"
+							aria-hidden="true"
+						>
+							/
+						</span>
+						<input
+							bind:this={syncPathInputEl}
+							type="text"
+							bind:value={syncPathDraft}
+							class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-[12.5px] text-ink placeholder:text-ink-subtle focus:outline-none focus-visible:outline-none"
+							placeholder="Jump to path/to/dir or file… (Tab to browse)"
+							role="combobox"
+							aria-label="Current directory or file path"
+							aria-autocomplete="list"
+							aria-expanded={acOpen}
+							aria-controls="sync-path-suggestions"
+							autocomplete="off"
+							autocorrect="off"
+							autocapitalize="off"
+							spellcheck={false}
+							oninput={() => {
+								acHighlightIdx = 0;
+								acNavigated = false;
+								void loadAutocompleteDir(parsedDraft.parentDir, true);
+							}}
+							onblur={() => {
+								acOpen = false;
+								acNavigated = false;
+							}}
+							onkeydown={handleSyncPathKeydown}
+						/>
+						{#if acLoading}
+							<PhIcon
+								name="arrows-clockwise"
+								size={13}
+								class="mr-1 shrink-0 animate-spin text-ink-subtle"
+							/>
+						{/if}
+						{#if syncPathDraft.trim() !== currentSyncPath}
+							<Button
+								type="submit"
+								variant="ghost"
+								size="xs"
+								iconOnly
+								class="shrink-0 text-acc"
+								disabled={store.syncLoading}
+								aria-label="Go to path"
+								tooltip="Jump to path (Enter)"
+							>
+								<PhIcon name="arrow-right" size={14} />
+							</Button>
+						{/if}
+					</form>
+
+					{#if acOpen}
+						<div
+							id="sync-path-suggestions"
+							role="listbox"
+							aria-label="Path suggestions"
+							class="overlay-bloom-cool absolute left-0 right-0 top-[calc(100%+4px)] z-40 max-h-72 overflow-y-auto rounded-[12px] border border-line-overlay bg-elevated p-1.5 shadow-pop"
+						>
+							{#if acLoading && acMatches.length === 0}
+								<div class="flex items-center gap-2 px-2.5 py-2 text-xs text-ink-subtle">
+									<PhIcon name="arrows-clockwise" size={13} class="animate-spin" />
+									<span>Listing /{parsedDraft.parentDir}…</span>
+								</div>
+							{:else if acMatches.length === 0}
+								<div class="px-2.5 py-2 text-xs text-ink-subtle">
+									No matching entries in /{parsedDraft.parentDir}
+								</div>
+							{:else}
+								{#each acMatches as entry, idx (entry.path)}
+									{@const highlighted = idx === acHighlightIdx && (acNavigated || parsedDraft.prefix.length > 0)}
+									<button
+										type="button"
+										role="option"
+										aria-selected={highlighted}
+										class="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left font-mono text-xs transition-colors duration-100 ease-ui {highlighted
+											? 'bg-sel text-ink-strong'
+											: 'text-ink hover:bg-hover'}"
+										onmouseenter={() => {
+											acHighlightIdx = idx;
+											acNavigated = true;
+										}}
+										onmousedown={(e) => {
+											e.preventDefault();
+											applyPathSuggestion(entry, entry.type === 'directory' ? 'complete' : 'jump');
+										}}
+									>
+										<PhIcon
+											name={entry.type === 'directory' ? 'folder' : 'file-code'}
+											size={14}
+											class="shrink-0 {entry.type === 'directory' ? 'text-acc' : 'text-ink-muted'}"
+										/>
+										<span class="min-w-0 flex-1 truncate">
+											{entry.name}{entry.type === 'directory' ? '/' : ''}
+										</span>
+										{#if entry.type === 'directory'}
+											<span class="shrink-0 text-[10.5px] text-ink-subtle">Tab</span>
+										{/if}
+									</button>
+								{/each}
+							{/if}
+						</div>
 					{/if}
-				</form>
+				</div>
 			{/if}
 
 			<div class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[minmax(220px,280px)_minmax(360px,1fr)]">

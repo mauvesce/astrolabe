@@ -9,6 +9,7 @@
 	import DbMigrationView from '$lib/components/DbMigrationView.svelte';
 	import DbWorkspaceModal from '$lib/components/DbWorkspaceModal.svelte';
 	import ExplorerView from '$lib/components/ExplorerView.svelte';
+	import GlobalCommandPalette from '$lib/components/GlobalCommandPalette.svelte';
 	import ImportModal from '$lib/components/ImportModal.svelte';
 	import ScenariosView from '$lib/components/ScenariosView.svelte';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
@@ -66,6 +67,30 @@
 			store.applyHash(window.location.hash);
 			syncingFromHash = false;
 		};
+		const onPaletteCapture = (ev: KeyboardEvent) => {
+			if (ev.defaultPrevented) return;
+			// Do not hijack while the user is actively recording a custom keybind in Settings
+			if (store.modal === 'settings' && store.settingsSection === 'keybinds') return;
+
+			if (
+				store.matchesKeybind(ev, 'global.commandPalette') ||
+				((ev.metaKey || ev.ctrlKey) && ev.shiftKey && !ev.altKey && ev.code === 'KeyK')
+			) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				store.paletteMode = store.paletteMode === 'commands' ? null : 'commands';
+				return;
+			}
+			if (
+				store.matchesKeybind(ev, 'global.quickJump') ||
+				((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.code === 'KeyP')
+			) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				triggerModuleQuickJump();
+			}
+		};
+		window.addEventListener('keydown', onPaletteCapture, true);
 		window.addEventListener('hashchange', onHashChange);
 		void store.refreshActiveConnections();
 		const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
@@ -83,6 +108,7 @@
 			clearTimeout(updateTimer);
 			clearInterval(updateInterval);
 			store.updater.destroy();
+			window.removeEventListener('keydown', onPaletteCapture, true);
 			window.removeEventListener('hashchange', onHashChange);
 		};
 	});
@@ -191,6 +217,13 @@
 		const activeConnCount = store.activeConnections.length + store.activeDbConnections.length;
 		items.push(
 			{
+				id: 'command-palette',
+				label: 'Command Palette',
+				icon: 'command',
+				active: store.paletteMode === 'commands',
+				tooltip: withHint('Command palette', store.formatKeybind('global.commandPalette'))
+			},
+			{
 				id: 'ai-prompts',
 				label: 'AI Prompts',
 				icon: 'sparkle',
@@ -244,24 +277,52 @@
 		}
 	}
 
+	function triggerModuleQuickJump() {
+		if (store.mode === 'export' && store.dbTab === 'explorer') {
+			store.paletteMode = store.paletteMode === 'tables' ? null : 'tables';
+			return;
+		}
+		if (store.mode === 'api' && store.tab === 'explorer') {
+			store.sidebarCollapsed.explorer = false;
+			store.quickJumpTrigger += 1;
+			return;
+		}
+		if (store.mode === 'command') {
+			store.sidebarCollapsed.command = false;
+			store.quickJumpTrigger += 1;
+			return;
+		}
+		if (store.mode === 'sync') {
+			store.quickJumpTrigger += 1;
+			return;
+		}
+		if (!focusActiveSearchInput() && store.mode === 'export') {
+			store.paletteMode = store.paletteMode === 'tables' ? null : 'tables';
+		}
+	}
+
 	function handleKeydown(ev: KeyboardEvent) {
-		if (ev.key === 'Escape' && store.exportSettingsModalOpen) {
+		if (ev.key === 'Escape' && !ev.defaultPrevented && store.paletteMode !== null) {
+			store.paletteMode = null;
+			return;
+		}
+		if (ev.key === 'Escape' && !ev.defaultPrevented && store.exportSettingsModalOpen) {
 			store.exportSettingsModalOpen = false;
 			return;
 		}
-		if (ev.key === 'Escape' && store.exportProgressModalOpen && !store.exportRunning) {
+		if (ev.key === 'Escape' && !ev.defaultPrevented && store.exportProgressModalOpen && !store.exportRunning) {
 			store.exportProgressModalOpen = false;
 			return;
 		}
-		if (ev.key === 'Escape' && store.syncProgressModalOpen && !store.syncPushing) {
+		if (ev.key === 'Escape' && !ev.defaultPrevented && store.syncProgressModalOpen && !store.syncPushing) {
 			store.syncProgressModalOpen = false;
 			return;
 		}
-		if (ev.key === 'Escape' && store.updater.modalOpen) {
+		if (ev.key === 'Escape' && !ev.defaultPrevented && store.updater.modalOpen) {
 			store.updater.closeModal();
 			return;
 		}
-		if (ev.key === 'Escape' && store.modal) {
+		if (ev.key === 'Escape' && !ev.defaultPrevented && store.modal) {
 			store.modal = null;
 			return;
 		}
@@ -283,7 +344,7 @@
 			return;
 		}
 
-		if (store.modal || store.updater.modalOpen) return;
+		if (store.modal || store.updater.modalOpen || store.paletteMode !== null) return;
 
 		// Workspace mode navigation
 		if (store.matchesKeybind(ev, 'nav.modeApi')) {
@@ -361,7 +422,9 @@
 		onChange={(id) => (store.mode = id as AppMode)}
 		footerItems={railFooterItems}
 		onFooterClick={(id) => {
-			if (id === 'update') {
+			if (id === 'command-palette') {
+				store.paletteMode = store.paletteMode === 'commands' ? null : 'commands';
+			} else if (id === 'update') {
 				store.updater.openModal();
 			} else {
 				store.modal = id as 'connections' | 'settings' | 'ai-prompts';
@@ -436,5 +499,7 @@
 <UpdateBanner updater={store.updater} />
 
 <UpdateModal updater={store.updater} />
+
+<GlobalCommandPalette {store} />
 
 <TooltipLayer />

@@ -44,6 +44,17 @@ export interface SyncDriver {
 		fileSnapshots: SyncFileSnapshot[],
 		sshConnections: SshConnection[]
 	): Promise<SyncPushResponse>;
+
+	listDir(
+		workspace: SyncWorkspace,
+		masterTargetId: string,
+		dirPath: string,
+		sshConnections: SshConnection[]
+	): Promise<{
+		dir: string;
+		entries: Array<{ name: string; path: string; type: 'directory' | 'file' }>;
+		error?: string;
+	}>;
 }
 
 const MAX_COMPARE_BYTES = 2 * 1024 * 1024;
@@ -1424,6 +1435,80 @@ class SftpSyncDriver implements SyncDriver {
 			results,
 			fileSnapshots
 		};
+	}
+
+	async listDir(
+		workspace: SyncWorkspace,
+		masterTargetId: string,
+		dirPath: string,
+		sshConnections: SshConnection[]
+	): Promise<{
+		dir: string;
+		entries: Array<{ name: string; path: string; type: 'directory' | 'file' }>;
+		error?: string;
+	}> {
+		const normDir = normalizeRelPath(dirPath);
+		const masterTarget =
+			workspace.targets.find((t) => t.id === masterTargetId) ??
+			workspace.targets.find((t) => t.id === workspace.masterTargetId) ??
+			workspace.targets[0];
+
+		if (!masterTarget) {
+			return { dir: normDir, entries: [], error: 'No source target configured.' };
+		}
+
+		const sshMap = new Map(sshConnections.map((c) => [c.id, c]));
+		const masterCheck = validateTarget(masterTarget, sshMap);
+		if (!masterCheck.endpoint) {
+			return { dir: normDir, entries: [], error: masterCheck.error };
+		}
+
+		try {
+			const entries = await withTargetFs(
+				masterCheck.endpoint,
+				async (tfs) => {
+					const baseDir = await tfs.resolveWorkingDir(masterTarget.workingDir);
+					const absDir = tfs.join(baseDir, normDir);
+					const rawList = await tfs.readdir(absDir);
+					const out: Array<{ name: string; path: string; type: 'directory' | 'file' }> = [];
+
+					for (const item of rawList) {
+						if (item.filename === '.' || item.filename === '..') continue;
+						const relPath = normDir ? `${normDir}/${item.filename}` : item.filename;
+						let isDir = item.isDirectory;
+						if (item.isSymbolicLink && masterCheck.endpoint!.kind === 'ssh') {
+							try {
+								const followed = await tfs.stat(tfs.join(absDir, item.filename));
+								if (followed) isDir = followed.isDirectory();
+							} catch {
+								// treat broken symlink as file
+							}
+						}
+						out.push({
+							name: item.filename,
+							path: relPath,
+							type: isDir ? 'directory' : 'file'
+						});
+					}
+
+					out.sort((a, b) => {
+						if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
+						return a.name.localeCompare(b.name);
+					});
+					return out;
+				},
+				10_000,
+				sshConnections
+			);
+
+			return { dir: normDir, entries };
+		} catch (err) {
+			return {
+				dir: normDir,
+				entries: [],
+				error: formatErrorMessage(err)
+			};
+		}
 	}
 }
 

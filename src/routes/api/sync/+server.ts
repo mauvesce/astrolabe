@@ -36,7 +36,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 
 export const POST: RequestHandler = async ({ request }) => {
 	const body = (await request.json()) as {
-		action?: 'compare' | 'sync' | 'revert';
+		action?: 'compare' | 'sync' | 'revert' | 'list-dir';
 		stream?: boolean;
 		syncWorkspace?: SyncWorkspace;
 		syncWorkspaceId?: string;
@@ -68,6 +68,16 @@ export const POST: RequestHandler = async ({ request }) => {
 		syncWorkspace.masterTargetId ||
 		syncWorkspace.targets[0]?.id ||
 		'';
+
+	if (body.action === 'list-dir') {
+		const listed = await sftpSyncDriver.listDir(
+			syncWorkspace,
+			masterTargetId,
+			body.currentDir ?? '',
+			sshConnections
+		);
+		return json(listed);
+	}
 
 	if (body.action === 'revert') {
 		try {

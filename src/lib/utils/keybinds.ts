@@ -1,6 +1,8 @@
 export type KeybindScope = 'global' | 'navigation' | 'actions' | 'database';
 
 export type KeybindId =
+	| 'global.quickJump'
+	| 'global.commandPalette'
 	| 'global.openSettings'
 	| 'global.openConnections'
 	| 'global.openAiPrompts'
@@ -13,7 +15,6 @@ export type KeybindId =
 	| 'nav.prevSubTab'
 	| 'nav.nextSubTab'
 	| 'action.runPrimary'
-	| 'db.quickJump'
 	| 'db.newConsole'
 	| 'db.closeTab'
 	| 'db.prevTab'
@@ -50,6 +51,23 @@ export const KEYBIND_SCOPES: KeybindScope[] = ['global', 'navigation', 'actions'
 
 export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	// Global & Modals
+	{
+		id: 'global.quickJump',
+		label: 'Quick Jump (Tables)',
+		description: 'Search and open tables, views, and custom FROMs in the current workspace',
+		scope: 'global',
+		defaultChord: 'Mod+K',
+		allowInInput: true,
+		existing: true
+	},
+	{
+		id: 'global.commandPalette',
+		label: 'Command Palette (Actions)',
+		description: 'Search actions, toolbar commands, modes, and workspaces',
+		scope: 'global',
+		defaultChord: 'Mod+Shift+P',
+		allowInInput: true
+	},
 	{
 		id: 'global.openSettings',
 		label: 'Open Settings',
@@ -153,15 +171,6 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	},
 
 	// Database Explorer
-	{
-		id: 'db.quickJump',
-		label: 'Quick Jump Palette',
-		description: 'Open smart dot-notation table/view/query jump palette',
-		scope: 'database',
-		defaultChord: 'Mod+K',
-		allowInInput: true,
-		existing: true
-	},
 	{
 		id: 'db.newConsole',
 		label: 'New SQL Console Tab',

@@ -312,6 +312,11 @@ export class WorkspaceStore {
 	impError = $state<string>('');
 
 	modal = $state<null | 'settings' | 'import' | 'api-import' | 'connections' | 'ai-prompts'>(null);
+	paletteMode = $state<null | 'tables' | 'commands'>(null);
+	quickJumpTrigger = $state<number>(0);
+	pendingDbExportRequest = $state<{ tabId: string; initialView: 'confirm' | 'settings' } | null>(
+		null
+	);
 	dbWorkspaceModal = $state<{
 		open: boolean;
 		mode: 'create' | 'edit';

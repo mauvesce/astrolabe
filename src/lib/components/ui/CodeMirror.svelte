@@ -459,6 +459,10 @@
 									e.stopPropagation();
 									return true;
 								}
+								// Unbind CodeMirror's default Mod+Shift+K (deleteLine) so the app's Command Palette handles it
+								if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'KeyK') {
+									return true;
+								}
 								return false;
 							}
 						})

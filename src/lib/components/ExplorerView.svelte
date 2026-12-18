@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { HttpMethod } from '$lib/types/workspace';
 	import { buildCurlCommand } from '$lib/utils/curl';
@@ -51,6 +52,10 @@
 	});
 
 	let endpointFilter = $state<string>('');
+	let searchInputEl = $state<HTMLInputElement | null>(null);
+	let searchFocused = $state<boolean>(false);
+	let searchHighlightIdx = $state<number>(0);
+
 	let filteredEndpoints = $derived.by(() => {
 		const list = api?.endpoints ?? [];
 		const indexed = list.map((item, idx) => ({ item, idx }));
@@ -63,6 +68,50 @@
 				item.method.toLowerCase().includes(q)
 		);
 	});
+
+	$effect(() => {
+		const _len = filteredEndpoints.length;
+		if (searchHighlightIdx >= _len) {
+			searchHighlightIdx = 0;
+		}
+	});
+
+	let lastQuickJump = untrack(() => store.quickJumpTrigger);
+	$effect(() => {
+		const trig = store.quickJumpTrigger;
+		if (trig === lastQuickJump) return;
+		lastQuickJump = trig;
+		requestAnimationFrame(() => {
+			searchInputEl?.focus();
+			searchInputEl?.select();
+		});
+	});
+
+	function handleEndpointSearchKeydown(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown') {
+			if (filteredEndpoints.length === 0) return;
+			e.preventDefault();
+			searchHighlightIdx = (searchHighlightIdx + 1) % filteredEndpoints.length;
+		} else if (e.key === 'ArrowUp') {
+			if (filteredEndpoints.length === 0) return;
+			e.preventDefault();
+			searchHighlightIdx =
+				(searchHighlightIdx - 1 + filteredEndpoints.length) % filteredEndpoints.length;
+		} else if (e.key === 'Enter') {
+			const hit = filteredEndpoints[searchHighlightIdx];
+			if (!hit) return;
+			e.preventDefault();
+			selectEndpoint(hit.idx);
+			endpointFilter = '';
+			searchHighlightIdx = 0;
+			searchInputEl?.blur();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			endpointFilter = '';
+			searchHighlightIdx = 0;
+			searchInputEl?.blur();
+		}
+	}
 
 	const methodColorClass: Record<HttpMethod, string> = {
 		GET: 'text-method-get',
@@ -209,6 +258,13 @@
 		addLabel="Add endpoint"
 		onAdd={addEndpoint}
 		bind:search={endpointFilter}
+		bind:searchInputEl
+		onSearchKeydown={handleEndpointSearchKeydown}
+		onSearchFocus={() => {
+			searchFocused = true;
+			searchHighlightIdx = 0;
+		}}
+		onSearchBlur={() => (searchFocused = false)}
 		searchPlaceholder="Search endpoints…"
 		searchAriaLabel="Search endpoints"
 	>
@@ -219,8 +275,13 @@
 			{#if filteredEndpoints.length === 0 && endpointFilter.trim()}
 				<EmptyState compact description="No matching endpoints." />
 			{:else}
-				{#each filteredEndpoints as { item, idx } (`${item.id || 'ep'}-${idx}`)}
-					<SidebarItem active={idx === store.epIndex} onclick={() => selectEndpoint(idx)}>
+				{#each filteredEndpoints as { item, idx }, listIdx (`${item.id || 'ep'}-${idx}`)}
+					{@const isKbHighlighted = searchFocused && listIdx === searchHighlightIdx}
+					<SidebarItem
+						active={idx === store.epIndex}
+						class={isKbHighlighted ? 'bg-hover ring-1 ring-inset ring-acc-border' : ''}
+						onclick={() => selectEndpoint(idx)}
+					>
 						{#snippet leading()}
 							<span class="w-9 flex-none font-mono text-method font-semibold {methodColorClass[item.method] || 'text-ink-muted'}">
 								{item.method}

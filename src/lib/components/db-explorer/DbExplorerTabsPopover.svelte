@@ -200,7 +200,7 @@
 			}
 		}}
 	>
-		<PhIcon name="plus" size={15} />
+		<PhIcon name="stack" size={15} />
 	</Button>
 {/if}
 

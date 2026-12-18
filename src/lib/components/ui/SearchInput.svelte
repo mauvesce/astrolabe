@@ -52,7 +52,7 @@
 		autocapitalize="off"
 		spellcheck={false}
 		aria-label={ariaLabel}
-		class="bench-input {size === 'sm'
+		class="bench-input focus:border-acc-border focus:ring-2 focus:ring-acc-soft {size === 'sm'
 			? '!h-8 !rounded-[8px] pl-8 pr-8 text-[12.5px]'
 			: '!h-9 !rounded-[9px] pl-8 pr-8 text-[13px]'}"
 		{...rest as HTMLInputAttributes}

@@ -9,7 +9,6 @@
 	import {
 		Button,
 		CollapsibleDrawer,
-		CommandPalette,
 		EmptyState,
 		Kbd,
 		SearchInput,
@@ -17,7 +16,6 @@
 		Sheet,
 		SqlClauseInput,
 		Toast,
-		type CommandPaletteItem,
 		type SelectOption,
 		type SqlSuggestion
 	} from '../ui';
@@ -157,119 +155,6 @@
 		];
 		return [...colSugs, ...dirSugs];
 	});
-
-	// Cmd+K Quick Jump items scoped to active Explorer Workspace
-	let paletteItems = $derived.by((): CommandPaletteItem[] => {
-		const list: CommandPaletteItem[] = [];
-		const seenIds = new Set<string>();
-		const loadedDbs = new Set<string>();
-		const workspaceConnById = new Map<string, (typeof explorer.workspaceConnections)[number]>();
-
-		for (const conn of explorer.workspaceConnections) {
-			workspaceConnById.set(conn.id, conn);
-			const vis = new Set(conn.visibleDatabases);
-			for (const db of conn.databases) {
-				if (vis.size > 0 && !vis.has(db.name)) continue;
-				if (db.objectsLoaded) {
-					loadedDbs.add(`${conn.id}::${db.name}`);
-				}
-				for (const tbl of db.tables) {
-					const id = `table::${conn.id}::${db.name}::${tbl.name}`;
-					seenIds.add(id);
-					list.push({
-						id,
-						label: tbl.name,
-						pathSegments: [conn.name, db.name, tbl.name],
-						category: 'Table',
-						icon: 'table',
-						meta: tbl.schemaLoaded ? `${tbl.columns.length} cols` : tbl.sizeLabel || 'table',
-						keywords: `${conn.engine} ${tbl.columns.map((c) => c.name).join(' ')}`
-					});
-				}
-				for (const vw of db.views) {
-					const id = `view::${conn.id}::${db.name}::${vw.name}`;
-					seenIds.add(id);
-					list.push({
-						id,
-						label: vw.name,
-						pathSegments: [conn.name, db.name, vw.name],
-						category: 'View',
-						icon: 'eyeglasses',
-						meta: vw.columns.length > 0 ? `${vw.columns.length} cols` : 'view',
-						keywords: conn.engine
-					});
-				}
-			}
-		}
-
-		// Include cached tables/views even when connections/databases have not been expanded yet
-		for (const entry of explorer.cachedCatalog) {
-			const conn = workspaceConnById.get(entry.connectionId);
-			if (!conn) continue;
-			if (conn.visibleDatabases.length > 0 && !conn.visibleDatabases.includes(entry.database)) {
-				continue;
-			}
-			if (loadedDbs.has(`${conn.id}::${entry.database}`)) continue;
-
-			for (const tbl of entry.tables) {
-				const id = `table::${conn.id}::${entry.database}::${tbl.name}`;
-				if (seenIds.has(id)) continue;
-				seenIds.add(id);
-				list.push({
-					id,
-					label: tbl.name,
-					pathSegments: [conn.name, entry.database, tbl.name],
-					category: 'Table',
-					icon: 'table',
-					meta:
-						tbl.columnCount && tbl.columnCount > 0
-							? `${tbl.columnCount} cols`
-							: tbl.sizeLabel || 'cached',
-					keywords: `${conn.engine} ${tbl.columnNames?.join(' ') ?? ''}`.trim()
-				});
-			}
-
-			for (const vw of entry.views) {
-				const id = `view::${conn.id}::${entry.database}::${vw.name}`;
-				if (seenIds.has(id)) continue;
-				seenIds.add(id);
-				list.push({
-					id,
-					label: vw.name,
-					pathSegments: [conn.name, entry.database, vw.name],
-					category: 'View',
-					icon: 'eyeglasses',
-					meta: vw.columnCount && vw.columnCount > 0 ? `${vw.columnCount} cols` : 'view',
-					keywords: conn.engine
-				});
-			}
-		}
-
-		for (const cf of explorer.workspaceCustomFroms) {
-			const connName = explorer.getConnection(cf.connectionId)?.name ?? cf.connectionId;
-			list.push({
-				id: `custom_from::${cf.id}`,
-				label: cf.name,
-				pathSegments: ['custom', connName, cf.database, cf.name],
-				category: 'Custom From',
-				icon: 'git-merge',
-				meta: cf.database,
-				keywords: cf.description
-			});
-		}
-		return list;
-	});
-
-	function handlePaletteSelect(item: CommandPaletteItem) {
-		const parts = item.id.split('::');
-		if (parts[0] === 'table') {
-			void explorer.openTableTab(parts[1], parts[2], parts[3]);
-		} else if (parts[0] === 'view') {
-			void explorer.openViewTab(parts[1], parts[2], parts[3]);
-		} else if (parts[0] === 'custom_from') {
-			void explorer.openCustomFromTab(parts[1]);
-		}
-	}
 
 	function handleSortFromGrid(tab: DbExplorerTab, colName: string, dir: 'ASC' | 'DESC' | null) {
 		tab.orderByClause = dir ? `${colName} ${dir}` : '';
@@ -464,10 +349,17 @@
 
 	let activePendingCount = $derived(activeTab ? explorer.getPendingCount(activeTab) : 0);
 
+	$effect(() => {
+		const req = store.pendingDbExportRequest;
+		if (!req) return;
+		store.pendingDbExportRequest = null;
+		openTabExportModal(req.tabId, { initialView: req.initialView });
+	});
+
 	function hasBlockingDbModal(): boolean {
 		return Boolean(
 			store.modal ||
-				explorer.commandPaletteOpen ||
+				store.paletteMode !== null ||
 				explorer.schemaModal?.open ||
 				explorer.ddlModal?.open ||
 				explorer.dbModal?.open ||
@@ -488,12 +380,6 @@
 	}
 
 	function handleGlobalKeydown(e: KeyboardEvent) {
-		if (store.matchesKeybind(e, 'db.quickJump')) {
-			e.preventDefault();
-			explorer.commandPaletteOpen = !explorer.commandPaletteOpen;
-			return;
-		}
-
 		if (hasBlockingDbModal()) return;
 
 		if (store.matchesKeybind(e, 'db.newConsole')) {
@@ -640,9 +526,9 @@
 					description="Select a table, view, or custom from in the sidebar, or press Cmd+K to jump directly."
 				>
 					<div class="flex flex-wrap items-center justify-center gap-2">
-						<Button variant="primary" onclick={() => (explorer.commandPaletteOpen = true)}>
+						<Button variant="primary" onclick={() => (store.paletteMode = 'tables')}>
 							<PhIcon name="magnifying-glass" size={14} />
-							<span>Quick jump (⌘K)</span>
+							<span>Quick jump ({store.formatKeybind('global.quickJump') || '⌘K'})</span>
 						</Button>
 						<Button onclick={() => explorer.openConsoleTab()}>
 							<PhIcon name="terminal" size={14} />
@@ -854,17 +740,6 @@
 						variant="ghost"
 						size="sm"
 						iconOnly
-						aria-label="Preview SQL"
-						tooltip="Preview executed & staged SQL"
-						onclick={() => explorer.openSqlPreviewModal(tab.id)}
-					>
-						<PhIcon name="eye" size={14} />
-					</Button>
-
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
 						aria-label="View DDL"
 						tooltip="View DDL / object definition"
 						onclick={() =>
@@ -877,32 +752,6 @@
 							)}
 					>
 						<PhIcon name="code" size={14} />
-					</Button>
-
-					<Button
-						variant="ghost"
-						size="sm"
-						iconOnly
-						active={explorer.inspector.open && explorer.inspector.tabId === tab.id}
-						disabled={!res || res.rows.length === 0}
-						aria-label="Toggle record inspector drawer"
-						tooltip="Inspect selected cell / row"
-						onclick={() => {
-							if (explorer.inspector.open && explorer.inspector.tabId === tab.id) {
-								explorer.inspector.open = false;
-							} else if (res && res.rows.length > 0) {
-								const rk = tab.selectedCell?.rowKey || res.rows[0].__rowKey;
-								const col = tab.selectedCell?.column || res.columns[0]?.name;
-								explorer.openInspector({
-									tabId: tab.id,
-									rowKey: rk,
-									column: col,
-									mode: tab.selectedCell ? 'field' : 'record'
-								});
-							}
-						}}
-					>
-						<PhIcon name="sidebar-simple" size={14} class="rotate-180" />
 					</Button>
 				</div>
 			</div>
@@ -1120,14 +969,6 @@
 		</div>
 	</Sheet>
 </main>
-
-<!-- Cmd+K Smart Dot-Notation Quick Jump Palette -->
-<CommandPalette
-	bind:open={explorer.commandPaletteOpen}
-	items={paletteItems}
-	placeholder="Filter by table, database, or connection…"
-	onSelect={handlePaletteSelect}
-/>
 
 <!-- Modals & Confirmation Dialogs -->
 <DbExplorerModals {explorer} />

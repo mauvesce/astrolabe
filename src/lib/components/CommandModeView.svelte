@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { CommandScript, ResponsePayload } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
@@ -25,6 +26,10 @@
 
 	let script = $derived(store.activeScript);
 	let scriptFilter = $state<string>('');
+	let searchInputEl = $state<HTMLInputElement | null>(null);
+	let searchFocused = $state<boolean>(false);
+	let searchHighlightIdx = $state<number>(0);
+
 	let filteredCommands = $derived.by(() => {
 		const q = scriptFilter.trim().toLowerCase();
 		if (!q) return store.data.commands;
@@ -39,6 +44,51 @@
 			(item) => item.filename.toLowerCase().includes(q) || item.name.toLowerCase().includes(q)
 		);
 	});
+	let allFilteredScripts = $derived([...filteredCommands, ...filteredHelpers]);
+
+	$effect(() => {
+		const _len = allFilteredScripts.length;
+		if (searchHighlightIdx >= _len) {
+			searchHighlightIdx = 0;
+		}
+	});
+
+	let lastQuickJump = untrack(() => store.quickJumpTrigger);
+	$effect(() => {
+		const trig = store.quickJumpTrigger;
+		if (trig === lastQuickJump) return;
+		lastQuickJump = trig;
+		requestAnimationFrame(() => {
+			searchInputEl?.focus();
+			searchInputEl?.select();
+		});
+	});
+
+	function handleScriptSearchKeydown(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown') {
+			if (allFilteredScripts.length === 0) return;
+			e.preventDefault();
+			searchHighlightIdx = (searchHighlightIdx + 1) % allFilteredScripts.length;
+		} else if (e.key === 'ArrowUp') {
+			if (allFilteredScripts.length === 0) return;
+			e.preventDefault();
+			searchHighlightIdx =
+				(searchHighlightIdx - 1 + allFilteredScripts.length) % allFilteredScripts.length;
+		} else if (e.key === 'Enter') {
+			const hit = allFilteredScripts[searchHighlightIdx];
+			if (!hit) return;
+			e.preventDefault();
+			selectScript(hit);
+			scriptFilter = '';
+			searchHighlightIdx = 0;
+			searchInputEl?.blur();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			scriptFilter = '';
+			searchHighlightIdx = 0;
+			searchInputEl?.blur();
+		}
+	}
 	let showContextRef = $state<boolean>(false);
 	let resultFilter = $state<string>('');
 	let resultRaw = $state<boolean>(false);
@@ -112,15 +162,24 @@
 		addLabel="New command"
 		onAdd={() => createScript('command')}
 		bind:search={scriptFilter}
+		bind:searchInputEl
+		onSearchKeydown={handleScriptSearchKeydown}
+		onSearchFocus={() => {
+			searchFocused = true;
+			searchHighlightIdx = 0;
+		}}
+		onSearchBlur={() => (searchFocused = false)}
 		searchPlaceholder="Search scripts…"
 		searchAriaLabel="Search commands and shared helpers"
 	>
 		{#if filteredCommands.length === 0 && scriptFilter.trim()}
 			<EmptyState compact description="No matching commands." />
 		{:else}
-			{#each filteredCommands as item (item.filename)}
+			{#each filteredCommands as item, idx (item.filename)}
+				{@const isKbHighlighted = searchFocused && idx === searchHighlightIdx}
 				<SidebarItem
 					active={store.activeScriptKind === 'command' && item.filename === store.activeScriptFilename}
+					class={isKbHighlighted ? 'bg-hover ring-1 ring-inset ring-acc-border' : ''}
 					onclick={() => selectScript(item)}
 				>
 					{#snippet leading()}
@@ -147,9 +206,12 @@
 		{#if filteredHelpers.length === 0 && scriptFilter.trim()}
 			<EmptyState compact description="No matching helpers." />
 		{:else}
-			{#each filteredHelpers as item (item.filename)}
+			{#each filteredHelpers as item, idx (item.filename)}
+				{@const isKbHighlighted =
+					searchFocused && filteredCommands.length + idx === searchHighlightIdx}
 				<SidebarItem
 					active={store.activeScriptKind === 'shared' && item.filename === store.activeScriptFilename}
+					class={isKbHighlighted ? 'bg-hover ring-1 ring-inset ring-acc-border' : ''}
 					onclick={() => selectScript(item)}
 				>
 					{#snippet leading()}

@@ -180,9 +180,9 @@
 			variant="ghost"
 			iconOnly
 			size="sm"
-			aria-label="Quick jump (Cmd+K)"
-			tooltip="Quick jump (⌘K)"
-			onclick={() => (explorer.commandPaletteOpen = true)}
+			aria-label="Quick jump to table"
+			tooltip={`Quick jump (${store.formatKeybind('global.quickJump') || '⌘K'})`}
+			onclick={() => (store.paletteMode = 'tables')}
 		>
 			<PhIcon name="magnifying-glass" size={14} />
 		</Button>
