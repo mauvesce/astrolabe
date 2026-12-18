@@ -64,7 +64,7 @@ tmpdir=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/mauvesce/ast
 
 ***Gentoo***
 ```bash
-sudo mkdir -p /var/db/repos/local/app-misc/astrolabe-bin && sudo curl -fsSL https://raw.githubusercontent.com/mauvesce/astrolabe/main/packaging/gentoo/app-misc/astrolabe-bin/astrolabe-bin-0.2.6.ebuild -o /var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-0.2.6.ebuild && sudo ebuild /var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-0.2.6.ebuild manifest && sudo emerge -av app-misc/astrolabe-bin
+ver=$(curl -fsSL https://api.github.com/repos/mauvesce/astrolabe/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p') && sudo mkdir -p /var/db/repos/local/app-misc/astrolabe-bin && sudo curl -fsSL "https://raw.githubusercontent.com/mauvesce/astrolabe/v${ver}/packaging/gentoo/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" -o "/var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" && sudo ebuild "/var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" manifest && sudo emerge -av app-misc/astrolabe-bin
 ```
 
 To install a specific release tag (e.g. `v0.1.8`):
