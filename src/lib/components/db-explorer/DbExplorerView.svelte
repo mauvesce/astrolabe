@@ -11,10 +11,12 @@
 		CollapsibleDrawer,
 		CommandPalette,
 		EmptyState,
+		Kbd,
 		SearchInput,
 		Select,
 		Sheet,
 		SqlClauseInput,
+		Toast,
 		type CommandPaletteItem,
 		type SelectOption,
 		type SqlSuggestion
@@ -456,7 +458,7 @@
 
 <svelte:window onkeydown={handleGlobalKeydown} />
 
-<main class="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 lg:flex-row lg:gap-0">
+<main class="flex min-h-0 flex-1 flex-col gap-2.5 lg:flex-row lg:gap-0">
 	<!-- Left Sidebar: Saved Connections, Databases, Tables, Views, Routines, Custom Froms -->
 	<DbExplorerSidebar
 		{store}
@@ -469,7 +471,7 @@
 	<!-- Primary Workspace Sheet -->
 	<Sheet minHeight={false} class="relative flex-1">
 		<!-- ROW 1: Tabs -->
-		<div class="flex h-9 flex-none items-stretch gap-1 bg-sheet px-2 shadow-inset-line">
+		<div class="flex h-9 flex-none items-stretch gap-1 border-b border-line bg-panel px-2">
 			<div class="relative flex min-w-0 flex-1 items-stretch">
 				<div
 					bind:this={tabListEl}
@@ -488,14 +490,14 @@
 						<div
 							data-tab-id={tab.id}
 							class="group relative flex h-full shrink-0 items-stretch text-xs transition-[background-color,color] duration-150 ease-ui {isActive
-								? 'bg-field font-medium text-ink shadow-inset-tab'
-								: 'text-ink-muted hover:bg-hover hover:text-ink'}"
+								? 'bg-tab-active font-medium text-ink-strong shadow-inset-tab'
+								: 'bg-transparent text-ink-muted hover:bg-hover hover:text-ink'}"
 						>
 							<button
 								type="button"
 								role="tab"
 								aria-selected={isActive}
-								class="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-7 text-left transition-transform duration-100 ease-ui active:scale-[0.985]"
+								class="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 pr-8 text-left transition-transform duration-100 ease-ui active:scale-[0.985]"
 								onclick={() => explorer.selectTab(tab.id)}
 								onauxclick={(e) => {
 									if (e.button === 1) {
@@ -507,41 +509,43 @@
 								<PhIcon
 									name={tabIcon(tab.kind)}
 									active={isActive}
-									size={13}
+									size={14}
 									class="shrink-0 {isActive ? 'text-acc' : 'text-ink-muted'}"
 								/>
 								<span class="truncate">{displayLabel}</span>
 								{#if dirty}
 									<span
-										class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
-										aria-hidden="true"
-									></span>
+										class="shrink-0 font-mono text-[11px] font-medium text-warn"
+										title="Unsaved changes"
+									>*</span>
 								{/if}
 							</button>
 							<button
 								type="button"
-								class="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-ink-muted opacity-65 transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink hover:opacity-100 active:scale-[0.95]"
+								class="absolute right-1.5 top-1/2 flex h-[22px] w-[22px] -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-muted transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink-strong active:scale-[0.95] {isActive
+									? 'opacity-75 hover:opacity-100'
+									: 'opacity-0 group-hover:opacity-75 hover:!opacity-100'}"
 								aria-label={`Close ${displayLabel}`}
 								onclick={(e) => {
 									e.stopPropagation();
 									explorer.closeTab(tab.id);
 								}}
 							>
-								<PhIcon name="x" size={11} />
+								<PhIcon name="x" size={12} />
 							</button>
 						</div>
 					{/each}
 
-					<div class="flex shrink-0 items-center px-0.5">
+					<div class="flex shrink-0 items-center px-1">
 						<Button
 							variant="ghost"
-							size="xs"
+							size="sm"
 							iconOnly
 							aria-label="New SQL console tab"
 							tooltip="New SQL console"
 							onclick={() => explorer.openConsoleTab()}
 						>
-							<PhIcon name="plus" size={13} />
+							<PhIcon name="plus" size={15} />
 						</Button>
 					</div>
 				</div>
@@ -555,14 +559,14 @@
 				/>
 				<Button
 					variant="ghost"
-					size="xs"
-					class="gap-1.5 font-mono text-ink-muted"
+					size="sm"
+					class="gap-1.5 text-ink-muted"
 					aria-label="Quick jump (Cmd+K)"
 					tooltip="Jump to any table, view, or custom from (⌘K)"
 					onclick={() => (explorer.commandPaletteOpen = true)}
 				>
-					<PhIcon name="magnifying-glass" size={12} />
-					<span class="hidden sm:inline">⌘K</span>
+					<PhIcon name="magnifying-glass" size={14} />
+					<Kbd class="hidden sm:inline-flex">⌘K</Kbd>
 				</Button>
 			</div>
 		</div>
@@ -1040,29 +1044,17 @@
 		</CollapsibleDrawer>
 
 		<!-- Subtle Floating Feedback Toast -->
-		{#if explorer.toast}
-			<div
-				in:subtleShift={NOTICE_IN}
-				out:subtleShift={NOTICE_OUT}
-				class="pointer-events-none absolute bottom-12 right-4 z-30 flex items-center gap-2 rounded-r2 bg-sheet px-3 py-1.5 text-xs font-medium shadow-pop"
-			>
-				<PhIcon
-					name={explorer.toast.tone === 'error'
-						? 'warning-circle'
-						: explorer.toast.tone === 'success'
-							? 'check-circle'
-							: 'info'}
-					weight="fill"
-					size={14}
-					class={explorer.toast.tone === 'error'
-						? 'text-danger'
-						: explorer.toast.tone === 'success'
-							? 'text-method-get'
-							: 'text-acc'}
-				/>
-				<span class="text-ink">{explorer.toast.text}</span>
-			</div>
-		{/if}
+		<div class="pointer-events-none absolute bottom-12 right-4 z-30">
+			<Toast
+				visible={Boolean(explorer.toast)}
+				tone={explorer.toast?.tone === 'error'
+					? 'error'
+					: explorer.toast?.tone === 'success'
+						? 'success'
+						: 'info'}
+				message={explorer.toast?.text ?? ''}
+			/>
+		</div>
 	</Sheet>
 </main>
 

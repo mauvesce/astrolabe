@@ -678,7 +678,7 @@
 									}
 								}}
 							/>
-							<Button class="text-xs" onclick={addColumnWidth}>
+							<Button size="sm" onclick={addColumnWidth}>
 								<PhIcon name="plus" size={13} />
 								<span>Add column</span>
 							</Button>
@@ -976,34 +976,29 @@
 				{#if view === 'confirm'}
 					<Button
 						variant="ghost"
-						size="sm"
-						class="text-xs text-ink-muted hover:text-ink"
 						onclick={() => openAdvancedSettings(needsZipSetup ? 'zip' : 'general')}
 					>
-						<PhIcon name="sliders-horizontal" size={13} />
+						<PhIcon name="sliders-horizontal" size={14} />
 						<span>Advanced settings</span>
 					</Button>
 				{:else}
 					<Button
 						variant="ghost"
-						size="sm"
-						class="text-xs text-ink-muted hover:text-ink"
 						onclick={resetDefaults}
 					>
-						<PhIcon name="arrow-counter-clockwise" size={13} />
+						<PhIcon name="arrow-counter-clockwise" size={14} />
 						<span>Reset defaults</span>
 					</Button>
 				{/if}
 			</div>
 
 			<div class="flex items-center gap-2">
-				<Button variant="ghost" class="text-xs" onclick={onClose}>
+				<Button variant="ghost" onclick={onClose}>
 					{view === 'confirm' ? 'Cancel' : 'Done'}
 				</Button>
 				{#if onConfirmExport || (activeFormat === 'zip' && onExportZip)}
 					<Button
 						variant="primary"
-						class="gap-1.5 px-4 text-xs"
 						disabled={store.exportRunning || (view === 'settings' && needsZipSetup)}
 						onclick={triggerExport}
 					>

@@ -24,12 +24,12 @@
 		children
 	}: Props = $props();
 
-	let toneText = $derived.by(() => {
-		if (tone === 'error') return 'text-danger';
-		if (tone === 'warning') return 'text-method-put';
-		if (tone === 'success') return 'text-method-get';
-		if (tone === 'info') return 'text-acc';
-		return 'text-ink-muted';
+	let toneClass = $derived.by(() => {
+		if (tone === 'error') return 'border-danger/25 bg-danger-soft text-danger';
+		if (tone === 'warning') return 'border-warn/25 bg-warn-soft text-warn';
+		if (tone === 'success') return 'border-acc/25 bg-acc-soft text-acc';
+		if (tone === 'info') return 'border-info/25 bg-info-soft text-info';
+		return 'border-line-subtle bg-recessed text-ink-muted';
 	});
 
 	let resolvedIcon = $derived.by(() => {
@@ -44,9 +44,9 @@
 
 <div
 	role={role ?? (tone === 'error' ? 'alert' : 'status')}
-	class="flex items-start justify-between gap-2 rounded-r1 bg-field text-xs {compact
+	class="flex items-start justify-between gap-2 rounded-[9px] border text-[12.5px] {compact
 		? 'px-2.5 py-1.5'
-		: 'px-3 py-2'} {toneText} {extraClass}"
+		: 'px-3 py-2'} {toneClass} {extraClass}"
 >
 	<div class="flex min-w-0 flex-1 items-start gap-2">
 		{#if resolvedIcon}

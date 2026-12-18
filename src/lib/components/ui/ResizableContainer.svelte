@@ -237,8 +237,8 @@
 	let handleBaseClass = $derived.by(() => {
 		if (handleVariant === 'gutter') {
 			return isHorizontal
-				? 'w-2 cursor-col-resize after:absolute after:-inset-x-1 after:inset-y-0 after:content-[\'\']'
-				: 'h-2 cursor-row-resize after:absolute after:-inset-y-1 after:inset-x-0 after:content-[\'\']';
+				? 'w-2.5 cursor-col-resize after:absolute after:-inset-x-1 after:inset-y-0 after:content-[\'\']'
+				: 'h-2.5 cursor-row-resize after:absolute after:-inset-y-1 after:inset-x-0 after:content-[\'\']';
 		}
 		return isHorizontal
 			? 'w-px bg-line cursor-col-resize after:absolute after:-inset-x-1.5 after:inset-y-0 after:content-[\'\']'
@@ -248,14 +248,14 @@
 	let accentRailClass = $derived.by(() => {
 		const pos = isHorizontal
 			? handleVariant === 'gutter'
-				? 'inset-y-2 left-1/2 w-[2px] -translate-x-1/2 rounded-full'
+				? 'inset-y-3 left-1/2 w-[2px] -translate-x-1/2 rounded-full'
 				: 'inset-y-0 left-1/2 w-[2px] -translate-x-1/2'
 			: handleVariant === 'gutter'
-				? 'inset-x-2 top-1/2 h-[2px] -translate-y-1/2 rounded-full'
+				? 'inset-x-3 top-1/2 h-[2px] -translate-y-1/2 rounded-full'
 				: 'inset-x-0 top-1/2 h-[2px] -translate-y-1/2';
 		const vis = resizing
 			? 'opacity-100'
-			: 'opacity-0 group-hover:opacity-65 group-focus-visible:opacity-80';
+			: 'opacity-0 group-hover:opacity-75 group-focus-visible:opacity-90';
 		return `pointer-events-none absolute ${pos} bg-acc transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${vis}`;
 	});
 
@@ -276,7 +276,7 @@
 	{#if disabled}
 		{#if handleVariant === 'gutter'}
 			<div
-				class="{responsiveVisibilityClass} {isHorizontal ? 'w-2' : 'h-2'} flex-none"
+				class="{responsiveVisibilityClass} {isHorizontal ? 'w-2.5' : 'h-2.5'} flex-none"
 				aria-hidden="true"
 			></div>
 		{/if}

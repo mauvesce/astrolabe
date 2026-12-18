@@ -2,8 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
-	type ButtonVariant = 'default' | 'primary' | 'ghost';
-	type ButtonSize = 'xs' | 'sm' | 'md';
+	type ButtonVariant = 'default' | 'secondary' | 'primary' | 'accent' | 'outline' | 'ghost';
+	type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 	interface Props {
 		variant?: ButtonVariant;
@@ -39,30 +39,38 @@
 		...rest
 	}: Props = $props();
 
-	let variantClass = $derived(
-		variant === 'primary' ? 'bench-btn-pri' : variant === 'ghost' ? 'bench-btn-gh' : ''
-	);
+	let variantClass = $derived.by(() => {
+		if (danger && variant === 'ghost') return 'bench-btn-gh bench-btn-danger-ghost';
+		if (danger) return 'bench-btn-danger';
+		if (variant === 'primary') return 'bench-btn-pri';
+		if (variant === 'accent') return 'bench-btn-acc';
+		if (variant === 'outline') return 'bench-btn-outline';
+		if (variant === 'ghost') return 'bench-btn-gh';
+		return '';
+	});
 
 	let sizeClass = $derived.by(() => {
 		if (size === 'xs') {
 			return iconOnly
-				? '!h-6 !w-6 !p-0 text-xs after:!-inset-y-2 after:!inset-x-0'
-				: '!h-6 !px-2 text-xs after:!-inset-y-2 [&:has(>svg:first-child:not(:only-child))]:!pl-1.5 [&:has(>svg:last-child:not(:only-child))]:!pr-1.5';
+				? '!h-7 !w-7 !p-0 !rounded-[7px] text-xs'
+				: '!h-7 !px-2.5 !rounded-[7px] text-[12px]';
 		}
 		if (size === 'sm') {
 			return iconOnly
-				? '!h-7 !w-7 !p-0 text-xs after:!-inset-y-1.5 after:!inset-x-0'
-				: '!h-7 !px-2.5 text-xs after:!-inset-y-1.5 [&:has(>svg:first-child:not(:only-child))]:!pl-2 [&:has(>svg:last-child:not(:only-child))]:!pr-2';
+				? '!h-8 !w-8 !p-0 !rounded-[8px] text-xs'
+				: '!h-8 !px-3 !rounded-[8px] text-[12.5px]';
 		}
-		return iconOnly
-			? 'bench-btn-ic'
-			: '[&:has(>svg:first-child:not(:only-child))]:pl-2.5 [&:has(>svg:last-child:not(:only-child))]:pr-2.5';
+		if (size === 'lg') {
+			return iconOnly
+				? '!h-10 !w-10 !p-0 !rounded-[10px]'
+				: '!h-10 !px-5 !rounded-[10px] text-[13.5px]';
+		}
+		return iconOnly ? 'bench-btn-ic' : '!h-9 !px-3.5 !rounded-[9px] text-[13px]';
 	});
 
 	let stateClass = $derived(
 		[
-			danger ? 'text-danger' : '',
-			active ? 'bg-sel text-ink' : '',
+			active ? '!bg-sel !text-ink-strong' : '',
 			isStatic ? 'active:!transform-none' : ''
 		]
 			.filter(Boolean)

@@ -82,7 +82,7 @@
 		bind:this={menuEl}
 		in:subtleShift={MENU_IN}
 		out:subtleShift={MENU_OUT}
-		class="z-40 rounded-r2 bg-sheet p-1 shadow-pop {position
+		class="overlay-bloom-cool z-40 rounded-[12px] p-1.5 {position
 			? 'fixed'
 			: `absolute top-full mt-1 ${align === 'right' ? 'right-0' : 'left-0'}`} {widthClass} {extraClass}"
 		style:transform-origin={position ? 'top left' : align === 'right' ? 'top right' : 'top left'}

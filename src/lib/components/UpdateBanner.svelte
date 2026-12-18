@@ -27,7 +27,7 @@
 		out:subtleShift={NOTICE_OUT}
 		role="status"
 		aria-live="polite"
-		class="fixed bottom-3.5 right-3.5 z-40 w-[336px] max-w-[calc(100vw-24px)] rounded-r2 bg-sheet p-3.5 shadow-pop"
+		class="overlay-bloom-cool fixed bottom-3.5 right-3.5 z-40 w-[336px] max-w-[calc(100vw-24px)] rounded-[12px] p-3.5"
 	>
 		<div class="flex items-start gap-2.5">
 			<span

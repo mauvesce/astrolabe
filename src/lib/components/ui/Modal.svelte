@@ -76,9 +76,9 @@
 		<div
 			in:subtleShift={transitionPreset === 'palette' ? PALETTE_IN : DIALOG_IN}
 			out:subtleShift={transitionPreset === 'palette' ? PALETTE_OUT : DIALOG_OUT}
-			class="flex flex-col overflow-hidden rounded-r4 bg-sheet shadow-pop {transitionPreset === 'palette'
-				? 'origin-top'
-				: 'origin-center'} {sizeClass} {extraClass}"
+			class="flex flex-col overflow-hidden rounded-[14px] {transitionPreset === 'palette'
+				? 'overlay-bloom-cool origin-top'
+				: 'border border-line-overlay bg-elevated shadow-pop origin-center'} {sizeClass} {extraClass}"
 			role="dialog"
 			aria-modal="true"
 			aria-label={ariaLabel || title || 'Dialog'}
@@ -87,13 +87,13 @@
 			{#if header}
 				{@render header()}
 			{:else if title || showClose}
-				<div class="flex flex-none items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
+				<div class="flex flex-none items-center justify-between gap-2 border-b border-line px-5 py-3">
 					<div class="min-w-0">
 						{#if title}
-							<h2 class="truncate text-balance text-base font-semibold tracking-tight">{title}</h2>
+							<h2 class="truncate text-balance text-[14.5px] font-medium tracking-[-0.01em] text-ink-strong">{title}</h2>
 						{/if}
 						{#if subtitle}
-							<div class="mt-0.5 truncate text-pretty text-xs text-ink-muted">{subtitle}</div>
+							<div class="mt-0.5 truncate text-pretty text-[12px] text-ink-muted">{subtitle}</div>
 						{/if}
 					</div>
 					{#if showClose && onClose}
@@ -104,7 +104,7 @@
 							tooltip="Close"
 							onclick={onClose}
 						>
-							<PhIcon name="x" />
+							<PhIcon name="x" size={16} />
 						</Button>
 					{/if}
 				</div>
@@ -113,7 +113,7 @@
 			{@render children?.()}
 
 			{#if footer}
-				<div class="flex flex-none items-center justify-end gap-2 px-5 py-3 shadow-inset-top">
+				<div class="flex flex-none items-center justify-end gap-2 border-t border-line px-5 py-3">
 					{@render footer()}
 				</div>
 			{/if}

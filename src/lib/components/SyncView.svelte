@@ -148,9 +148,9 @@
 	}
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-2 pb-2">
+<div class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 {store.sidebarCollapsed.sync
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.sync
 		? 'lg:grid-cols-sync-collapsed'
 		: 'lg:grid-cols-sync'}"
 >
@@ -163,12 +163,12 @@
 	>
 		{#snippet titleSlot()}
 			{#if sw}
-				<div class="flex items-center gap-1 pb-2 pl-1.5 pr-1 pt-0.5">
+				<div class="flex h-11 flex-none items-center gap-1 border-b border-line px-2">
 					<Input
 						variant="title"
 						aria-label="Sync workspace name"
 						value={sw.name}
-						class="h-8 min-w-0 flex-1 text-sm font-semibold"
+						class="h-8 min-w-0 flex-1 text-[13px] font-medium"
 						oninput={(e: Event) => {
 							sw.name = (e.currentTarget as HTMLInputElement).value;
 							store.debouncePersist(() => store.persistSyncWorkspace(sw));
@@ -177,7 +177,6 @@
 					<Button
 						variant="ghost"
 						iconOnly
-						class="text-ink-muted"
 						aria-label="Delete sync workspace"
 						tooltip="Delete sync workspace"
 						onclick={() => store.deleteSyncWorkspace(sw.id)}
@@ -191,14 +190,15 @@
 						tooltip="Collapse sidebar"
 						onclick={() => store.toggleSidebar('sync')}
 					>
-						<PhIcon name="sidebar-simple" />
+						<PhIcon name="sidebar-simple" size={16} />
 					</Button>
 				</div>
 
-				<div class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-1 text-xs font-semibold text-ink-muted">
+				<div class="flex h-9 flex-none items-center justify-between border-b border-line px-3 text-[12px] font-medium text-ink-muted">
 					<span>Directories</span>
 					<Button
 						variant="ghost"
+						size="xs"
 						iconOnly
 						aria-label="Manage directories"
 						tooltip="Manage directories"
@@ -310,11 +310,11 @@
 					disabled={store.syncLoading || !hasConfiguredTarget}
 					onclick={() => store.refreshSyncCompare()}
 				>
-					<PhIcon name="arrows-clockwise" size={14} class={store.syncLoading ? 'animate-spin' : ''} />
+					<PhIcon name="arrows-clockwise" size={15} class={store.syncLoading ? 'animate-spin' : ''} />
 				</Button>
 
 				<Button
-					variant="primary"
+					variant="accent"
 					size="sm"
 					disabled={store.syncPushing || (destinationTargets.length === 0 && !store.syncCustomMaster?.includeMaster)}
 					tooltip={destinationTargets.length === 0 && !store.syncCustomMaster?.includeMaster
@@ -324,7 +324,7 @@
 							: `Confirm & sync ${store.syncCompare?.entryType === 'file' ? 'selected file' : 'directory'}`}
 					onclick={() => openConfirmSync()}
 				>
-					<PhIcon name="paper-plane-tilt" size={13} />
+					<PhIcon name="paper-plane-tilt" size={14} />
 					<span class="tabular-nums">
 						{#if store.syncPushing}
 							Syncing…
@@ -461,9 +461,8 @@
 									{entry.name}{entry.type === 'directory' ? '/' : ''}
 								</span>
 
-								{#if entry.type === 'file'}
-								{:else}
-									<PhIcon name="caret-right" size={13} class="shrink-0 text-ink-muted" />
+								{#if entry.type !== 'file'}
+									<PhIcon name="caret-right" size={13} class="shrink-0 text-ink-subtle" />
 								{/if}
 							</button>
 						</div>

@@ -609,7 +609,7 @@
     <div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
       <div class="flex shrink-0 items-center gap-0.5">
         <Button
-          variant="primary"
+          variant="accent"
           size="sm"
           iconOnly={!hasSelection}
           disabled={tab.loading || !tab.sql.trim()}
@@ -762,6 +762,7 @@
       <Button
         size="sm"
         variant="ghost"
+        iconOnly={true}
         disabled={!tab.connectionId || !tab.database || introspecting}
         tooltip={cachedSqlEntry
           ? `Schema cached (${cachedSqlTableCount} tables · ${new Date(cachedSqlEntry.cachedAt).toLocaleString()}). Click to re-introspect for SQL autocomplete.`
@@ -782,15 +783,6 @@
               ? "text-method-get"
               : "text-ink-muted"}
         />
-        <span class="toolbar-label-lg text-xs tabular-nums">
-          {#if introspecting}
-            Introspecting…
-          {:else if cachedSqlEntry}
-            {cachedSqlTableCount} tbls
-          {:else}
-            Introspect
-          {/if}
-        </span>
       </Button>
     </div>
   </Toolbar>

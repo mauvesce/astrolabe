@@ -959,9 +959,9 @@
 														</span>
 														{#if modified}
 															<span
-																class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
+																class="shrink-0 rounded-[5px] bg-warn-soft px-1.5 py-px font-mono text-[10px] font-medium text-warn"
 																title="Modified"
-															></span>
+															>modified</span>
 														{/if}
 													</div>
 													<div class="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-ink-muted">
@@ -1208,9 +1208,9 @@
 													</span>
 													{#if modified}
 														<span
-															class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put"
+															class="shrink-0 rounded-[5px] bg-warn-soft px-1.5 py-px font-mono text-[10px] font-medium text-warn"
 															title="Modified"
-														></span>
+														>modified</span>
 													{/if}
 													<span class="shrink-0 rounded bg-sel px-1.5 py-px font-mono text-[10px] text-ink-muted">
 														{col.type}

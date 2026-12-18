@@ -163,29 +163,28 @@
 	{#snippet footer()}
 		{#if result && !store.exportRunning}
 			{#if result.format === 'json' && result.jsonContent}
-				<Button size="sm" onclick={copyJsonAgain}>
-					<PhIcon name="copy" activeName="check" active={store.exportCopiedJsonNotice} size={13} />
+				<Button onclick={copyJsonAgain}>
+					<PhIcon name="copy" activeName="check" active={store.exportCopiedJsonNotice} size={14} />
 					<span>{store.exportCopiedJsonNotice ? 'Copied' : 'Copy JSON'}</span>
 				</Button>
-				<Button size="sm" onclick={downloadJsonAgain}>
-					<PhIcon name="download-simple" size={13} />
+				<Button onclick={downloadJsonAgain}>
+					<PhIcon name="download-simple" size={14} />
 					<span>Download</span>
 				</Button>
 			{:else if result.format === 'csv' && result.csvContent}
-				<Button size="sm" onclick={downloadCsvAgain}>
-					<PhIcon name="download-simple" size={13} />
+				<Button onclick={downloadCsvAgain}>
+					<PhIcon name="download-simple" size={14} />
 					<span>Download</span>
 				</Button>
 			{:else if (result.format === 'xlsx' || result.format === 'zip') && result.downloadUrl}
-				<Button size="sm" onclick={downloadXlsxAgain}>
-					<PhIcon name="download-simple" size={13} />
+				<Button onclick={downloadXlsxAgain}>
+					<PhIcon name="download-simple" size={14} />
 					<span>Download</span>
 				</Button>
 			{/if}
 		{/if}
 		<Button
 			variant={store.exportRunning ? 'default' : 'primary'}
-			class="px-4 text-xs"
 			onclick={onClose}
 		>
 			{store.exportRunning ? 'Hide' : 'Done'}

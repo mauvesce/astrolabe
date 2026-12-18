@@ -1,101 +1,214 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Sora:wght@100..800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-	/* Typography: swap font stacks here (and in src/app.html) */
-	--font-sans: 'Sora', system-ui, -apple-system, 'Segoe UI', sans-serif;
-	--font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+/* Matte Obsidian UI — True Neutral Achromatic Charcoal Foundation */
+:root,
+:root[data-theme='dark'] {
+	--font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
 
-	--bg: #f1f2f4;
-	--sheet: #ffffff;
-	--sheet-h: #f6f7f8;
-	--ink: #15171c;
-	--ink2: #565c68;
-	--line: rgb(21 23 28 / 0.09);
-	--hover: rgb(21 23 28 / 0.05);
-	--sel: rgb(21 23 28 / 0.08);
-	--field: rgb(21 23 28 / 0.035);
-	--field-h: rgb(21 23 28 / 0.06);
-	--fline: rgb(21 23 28 / 0.16);
-	--acc: #3454f0;
-	--acc-h: #2a47d6;
-	--acc-ink: #ffffff;
-	--acc-soft: rgb(52 84 240 / 0.16);
-	--danger: #c42b2b;
-	--elev:
-		0 0 0 1px rgb(21 23 28 / 0.06), 0 1px 2px rgb(21 23 28 / 0.05),
-		0 8px 20px -8px rgb(21 23 28 / 0.08);
-	--elev-s: 0 0 0 1px rgb(21 23 28 / 0.09), 0 1px 1.5px rgb(21 23 28 / 0.06);
-	--pop:
-		0 0 0 1px rgb(21 23 28 / 0.08), 0 12px 32px -6px rgb(21 23 28 / 0.22),
-		0 32px 80px -16px rgb(21 23 28 / 0.25);
-	--scrim: rgb(15 17 22 / 0.42);
-	--get: #0e7a4d;
-	--post: #3454f0;
-	--put: #a15a00;
-	--delete: #c42b2b;
-	--soap: #7640c9;
-	--jk: #3e4a66;
-	--js: #0e7a4d;
-	--jn: #a15a00;
-	--jb: #7640c9;
-	--diff-add-bg: rgb(14 122 77 / 0.1);
-	--diff-add-emph: rgb(14 122 77 / 0.24);
-	--diff-rem-bg: rgb(196 43 43 / 0.1);
-	--diff-rem-emph: rgb(196 43 43 / 0.24);
-	--tip-bg: #181b22;
-	--tip-ink: #f6f7f9;
+	/* Surface Hierarchy */
+	--canvas-bg: #0b0b0c;
+	--surface-float: #131315;
+	--sidebar-bg: #131315;
+	--surface-panel: #161618;
+	--recessed-bg: #111113;
+	--surface-table: #111113;
+	--surface-table-header: #18181b;
+	--surface-tab-active: #27272b;
+	--surface-seg-active: #28282d;
+	--surface-elevated: #1d1d1f;
+	--surface-control: #1c1c1e;
+	--surface-control-hover: #252528;
+	--surface-overlay: #1d1d1f;
+	--surface-hover: rgba(255, 255, 255, 0.055);
+	--surface-active: rgba(255, 255, 255, 0.095);
+
+	/* Borders & Dividers */
+	--border-hairline: rgba(255, 255, 255, 0.09);
+	--border-subtle: rgba(255, 255, 255, 0.07);
+	--border-interactive: rgba(255, 255, 255, 0.15);
+	--border-focus: rgba(255, 255, 255, 0.26);
+	--border-overlay: rgba(255, 255, 255, 0.12);
+	--border-tab-active: rgba(255, 255, 255, 0.16);
+	--border-seg-active: rgba(255, 255, 255, 0.16);
+
+	/* Typography Ink Ramp */
+	--ink-strong: #f4f4f6;
+	--ink-primary: #ececee;
+	--ink-secondary: #9c9ca3;
+	--ink-muted: #73737a;
+	--ink-faint: #505056;
+
+	/* Accents & Semantic Tones */
+	--primary-bg: #ffffff;
+	--primary-hover: #f0f0f2;
+	--primary-ink: #111112;
+
+	--accent-mint: #86f4ad;
+	--accent-mint-hover: #99f8bb;
+	--accent-mint-ink: #0a1a10;
+	--accent-mint-soft: rgba(134, 244, 173, 0.14);
+
+	--warn: #f0cf52;
+	--warn-ink: #141308;
+	--warn-soft: rgba(240, 207, 82, 0.14);
+
+	--info: #68aefd;
+	--info-ink: #081728;
+	--info-soft: rgba(104, 174, 253, 0.14);
+
+	--danger: #f38282;
+	--danger-strong: #e55353;
+	--danger-soft: rgba(239, 103, 103, 0.14);
+
+	/* Legacy alias tokens mapped cleanly to Matte Obsidian */
+	--bg: var(--canvas-bg);
+	--sheet: var(--surface-panel);
+	--sheet-h: var(--surface-elevated);
+	--ink: var(--ink-primary);
+	--ink2: var(--ink-secondary);
+	--line: var(--border-hairline);
+	--hover: var(--surface-hover);
+	--sel: var(--surface-active);
+	--field: var(--recessed-bg);
+	--field-h: #18181b;
+	--fline: rgba(255, 255, 255, 0.085);
+	--acc: var(--accent-mint);
+	--acc-h: var(--accent-mint-hover);
+	--acc-ink: var(--accent-mint-ink);
+	--acc-soft: var(--accent-mint-soft);
+
+	--elev: 0 0 0 1px var(--border-hairline);
+	--elev-s: 0 0 0 1px rgba(255, 255, 255, 0.08);
+	--pop: 0 0 0 1px var(--border-overlay), 0 18px 44px rgba(0, 0, 0, 0.72);
+	--scrim: rgba(0, 0, 0, 0.68);
+
+	/* HTTP Methods & Syntax */
+	--get: #86f4ad;
+	--post: #68aefd;
+	--put: #f0cf52;
+	--delete: #f38282;
+	--soap: #c9a7ff;
+	--jk: #b8c2d8;
+	--js: #86f4ad;
+	--jn: #f0cf52;
+	--jb: #c9a7ff;
+
+	--diff-add-bg: rgba(134, 244, 173, 0.11);
+	--diff-add-emph: rgba(134, 244, 173, 0.25);
+	--diff-rem-bg: rgba(243, 130, 130, 0.11);
+	--diff-rem-emph: rgba(243, 130, 130, 0.25);
+
+	--tip-bg: #1d1d1f;
+	--tip-ink: #f4f4f6;
+
 	--ease: cubic-bezier(0.2, 0, 0, 1);
-	--r1: 6px;
+	--r1: 8px;
 	--r2: 10px;
-	--r3: 14px;
-	--r4: 16px;
-	color-scheme: light;
+	--r3: 12px;
+	--r4: 14px;
+
+	color-scheme: dark;
 	padding-top: env(safe-area-inset-top, 0px);
 	padding-bottom: env(safe-area-inset-bottom, 0px);
 	box-sizing: border-box;
 }
 
-:root[data-theme='dark'] {
-	--bg: #0d0e11;
-	--sheet: #17191d;
-	--sheet-h: #1e2025;
-	--ink: #eceef1;
-	--ink2: #9aa1ad;
-	--line: rgb(255 255 255 / 0.09);
-	--hover: rgb(255 255 255 / 0.06);
-	--sel: rgb(255 255 255 / 0.1);
-	--field: rgb(255 255 255 / 0.05);
-	--field-h: rgb(255 255 255 / 0.08);
-	--fline: rgb(255 255 255 / 0.18);
-	--acc: #8199ff;
-	--acc-h: #97aaff;
-	--acc-ink: #0b0e1a;
-	--acc-soft: rgb(129 153 255 / 0.2);
-	--danger: #ff7b7b;
-	--elev: 0 0 0 1px rgb(255 255 255 / 0.07), 0 8px 20px -8px rgb(0 0 0 / 0.5);
-	--elev-s: 0 0 0 1px rgb(255 255 255 / 0.1);
-	--pop: 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 70px -10px rgb(0 0 0 / 0.7);
-	--scrim: rgb(0 0 0 / 0.6);
-	--get: #5fd6a0;
-	--post: #8199ff;
-	--put: #f0b45a;
-	--delete: #ff7b7b;
-	--soap: #c3a6ff;
-	--jk: #a9b6d6;
-	--js: #7fdcae;
-	--jn: #f0b45a;
-	--jb: #c3a6ff;
-	--diff-add-bg: rgb(95 214 160 / 0.14);
-	--diff-add-emph: rgb(95 214 160 / 0.3);
-	--diff-rem-bg: rgb(255 123 123 / 0.14);
-	--diff-rem-emph: rgb(255 123 123 / 0.3);
-	--tip-bg: #262933;
-	--tip-ink: #f2f4f8;
-	color-scheme: dark;
+/* Neutral Achromatic Light Counterpart (when Light theme is explicitly selected) */
+:root[data-theme='light'] {
+	--canvas-bg: #ededf0;
+	--surface-float: #ffffff;
+	--sidebar-bg: #ffffff;
+	--surface-panel: #f7f7f9;
+	--recessed-bg: #f1f1f4;
+	--surface-table: #ffffff;
+	--surface-table-header: #f5f5f7;
+	--surface-tab-active: #e8e8ec;
+	--surface-seg-active: #ffffff;
+	--surface-elevated: #ffffff;
+	--surface-control: #f1f1f3;
+	--surface-control-hover: #e7e7ea;
+	--surface-overlay: #ffffff;
+	--surface-hover: rgba(17, 17, 18, 0.055);
+	--surface-active: rgba(17, 17, 18, 0.09);
+
+	--border-hairline: rgba(17, 17, 18, 0.09);
+	--border-subtle: rgba(17, 17, 18, 0.06);
+	--border-interactive: rgba(17, 17, 18, 0.16);
+	--border-focus: rgba(17, 17, 18, 0.3);
+	--border-overlay: rgba(17, 17, 18, 0.12);
+	--border-tab-active: rgba(17, 17, 18, 0.14);
+	--border-seg-active: rgba(17, 17, 18, 0.12);
+
+	--ink-strong: #111112;
+	--ink-primary: #1a1a1c;
+	--ink-secondary: #5c5c63;
+	--ink-muted: #76767e;
+	--ink-faint: #9e9ea6;
+
+	--primary-bg: #111112;
+	--primary-hover: #242427;
+	--primary-ink: #ffffff;
+
+	--accent-mint: #168049;
+	--accent-mint-hover: #126b3d;
+	--accent-mint-ink: #ffffff;
+	--accent-mint-soft: rgba(22, 128, 73, 0.12);
+
+	--warn: #a16207;
+	--warn-ink: #ffffff;
+	--warn-soft: rgba(161, 98, 7, 0.12);
+
+	--info: #1d64c8;
+	--info-ink: #ffffff;
+	--info-soft: rgba(29, 100, 200, 0.12);
+
+	--danger: #c63636;
+	--danger-strong: #b02828;
+	--danger-soft: rgba(198, 54, 54, 0.11);
+
+	--bg: var(--canvas-bg);
+	--sheet: var(--surface-panel);
+	--sheet-h: #f5f5f7;
+	--ink: var(--ink-primary);
+	--ink2: var(--ink-secondary);
+	--line: var(--border-hairline);
+	--hover: var(--surface-hover);
+	--sel: var(--surface-active);
+	--field: var(--recessed-bg);
+	--field-h: #e8e8eb;
+	--fline: rgba(17, 17, 18, 0.13);
+	--acc: var(--accent-mint);
+	--acc-h: var(--accent-mint-hover);
+	--acc-ink: var(--accent-mint-ink);
+	--acc-soft: var(--accent-mint-soft);
+
+	--elev: 0 0 0 1px var(--border-hairline);
+	--elev-s: 0 0 0 1px rgba(17, 17, 18, 0.1);
+	--pop: 0 0 0 1px var(--border-overlay), 0 16px 38px rgba(17, 17, 18, 0.16);
+	--scrim: rgba(17, 17, 18, 0.42);
+
+	--get: #168049;
+	--post: #1d64c8;
+	--put: #a16207;
+	--delete: #c63636;
+	--soap: #6d3cc4;
+	--jk: #3b4252;
+	--js: #168049;
+	--jn: #a16207;
+	--jb: #6d3cc4;
+
+	--diff-add-bg: rgba(22, 128, 73, 0.1);
+	--diff-add-emph: rgba(22, 128, 73, 0.22);
+	--diff-rem-bg: rgba(198, 54, 54, 0.1);
+	--diff-rem-emph: rgba(198, 54, 54, 0.22);
+
+	--tip-bg: #18181a;
+	--tip-ink: #f4f4f6;
+
+	color-scheme: light;
 }
 
 @layer base {
@@ -105,6 +218,7 @@
 
 	html {
 		height: 100%;
+		background: var(--canvas-bg);
 	}
 
 	body {
@@ -112,10 +226,10 @@
 		height: 100%;
 		display: flex;
 		flex-direction: column;
-		background: var(--bg);
-		color: var(--ink);
+		background: var(--canvas-bg);
+		color: var(--ink-primary);
 		font-family: var(--font-sans);
-		font-size: 13.5px;
+		font-size: 13px;
 		line-height: 1.45;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
@@ -125,6 +239,7 @@
 	h2,
 	h3 {
 		margin: 0;
+		font-weight: 500;
 		text-wrap: balance;
 	}
 
@@ -139,49 +254,110 @@
 	}
 
 	:focus-visible {
-		outline: 2px solid var(--acc);
+		outline: 2px solid var(--border-focus);
 		outline-offset: 2px;
+	}
+
+	/* Refined scrollbars for Matte Obsidian */
+	::-webkit-scrollbar {
+		width: 8px;
+		height: 8px;
+	}
+
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	::-webkit-scrollbar-thumb {
+		background: rgba(255, 255, 255, 0.1);
+		border-radius: 999px;
+		border: 2px solid transparent;
+		background-clip: padding-box;
+	}
+
+	::-webkit-scrollbar-thumb:hover {
+		background: rgba(255, 255, 255, 0.18);
+		border: 2px solid transparent;
+		background-clip: padding-box;
+	}
+
+	:root[data-theme='light'] ::-webkit-scrollbar-thumb {
+		background: rgba(17, 17, 18, 0.16);
+		border: 2px solid transparent;
+		background-clip: padding-box;
+	}
+
+	:root[data-theme='light'] ::-webkit-scrollbar-thumb:hover {
+		background: rgba(17, 17, 18, 0.28);
+		border: 2px solid transparent;
+		background-clip: padding-box;
 	}
 }
 
 @layer components {
+	/* Diffused Ambient Rim Light — Floating Overlays Only */
+	.overlay-bloom-cool {
+		border: 1px solid rgba(188, 204, 245, 0.2);
+		background-color: var(--surface-overlay);
+		background-image: radial-gradient(
+			ellipse 85% 42% at 68% -8%,
+			rgba(176, 198, 255, 0.15) 0%,
+			rgba(218, 174, 232, 0.065) 42%,
+			rgba(27, 27, 29, 0) 76%
+		);
+		box-shadow: 0 20px 48px rgba(0, 0, 0, 0.72);
+	}
+
+	:root[data-theme='light'] .overlay-bloom-cool {
+		border: 1px solid var(--border-overlay);
+		background-color: var(--surface-overlay);
+		background-image: none;
+		box-shadow: var(--pop);
+	}
+
+	/* Recessed Inputs, Search Fields & Select Triggers */
 	.bench-input,
 	.bench-select,
 	.bench-textarea {
 		font: inherit;
-		color: inherit;
+		color: var(--ink-primary);
 		min-width: 0;
 		width: 100%;
-		height: 32px;
+		height: 36px;
 		padding: 0 10px;
-		border: 0;
-		border-radius: var(--r1);
-		background-color: var(--field);
-		box-shadow: inset 0 0 0 1px var(--fline);
+		border: 1px solid var(--border-subtle);
+		border-radius: 9px;
+		background-color: var(--recessed-bg);
 		transition:
-			box-shadow 0.15s,
-			background-color 0.15s;
+			border-color 0.15s var(--ease),
+			background-color 0.15s var(--ease),
+			box-shadow 0.15s var(--ease);
 	}
 
 	.bench-input:hover,
 	.bench-select:hover,
 	.bench-textarea:hover {
-		background-color: var(--field-h);
+		border-color: var(--border-interactive);
 	}
 
 	.bench-input:focus-visible,
 	.bench-select:focus-visible,
 	.bench-textarea:focus-visible {
 		outline: 0;
-		box-shadow:
-			inset 0 0 0 1.5px var(--acc),
-			0 0 0 3px var(--acc-soft);
+		border-color: var(--border-focus);
+		background-color: var(--field-h);
+		box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+	}
+
+	:root[data-theme='light'] .bench-input:focus-visible,
+	:root[data-theme='light'] .bench-select:focus-visible,
+	:root[data-theme='light'] .bench-textarea:focus-visible {
+		box-shadow: 0 0 0 2px rgba(17, 17, 18, 0.1);
 	}
 
 	.bench-input::placeholder,
 	.bench-textarea::placeholder {
-		color: var(--ink2);
-		opacity: 0.85;
+		color: var(--ink-muted);
 	}
 
 	.bench-select {
@@ -189,7 +365,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 6px;
-		padding: 0 8px 0 10px;
+		padding: 0 10px;
 		text-align: left;
 		cursor: pointer;
 	}
@@ -208,36 +384,44 @@
 		font-size: 12.5px;
 	}
 
+	/* Buttons — Matte Obsidian Translucent Aesthetic */
 	.bench-btn {
 		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 7px;
-		height: 32px;
-		padding: 0 12px;
-		border: 0;
-		border-radius: var(--r1);
-		background: var(--sheet);
-		box-shadow: var(--elev-s);
+		gap: 6px;
+		height: 36px;
+		padding: 0 14px;
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		border-radius: 9px;
+		background: transparent;
+		color: var(--ink-primary);
+		font-size: 13px;
 		font-weight: 500;
 		white-space: nowrap;
+		flex-shrink: 0;
 		transition:
 			transform 0.12s var(--ease),
-			background-color 0.15s,
-			box-shadow 0.15s,
-			color 0.15s,
-			opacity 0.15s;
+			background-color 0.15s var(--ease),
+			border-color 0.15s var(--ease),
+			color 0.15s var(--ease),
+			opacity 0.15s var(--ease);
 	}
 
-	.bench-btn::after {
-		content: '';
-		position: absolute;
-		inset: -4px 0;
+	:root[data-theme='light'] .bench-btn {
+		background: transparent;
+		border-color: var(--border-interactive);
 	}
 
 	.bench-btn:hover {
-		background: var(--sheet-h);
+		background: rgba(255, 255, 255, 0.06);
+		border-color: rgba(255, 255, 255, 0.22);
+	}
+
+	:root[data-theme='light'] .bench-btn:hover {
+		background: rgba(17, 17, 18, 0.05);
+		border-color: var(--border-focus);
 	}
 
 	.bench-btn:active {
@@ -245,58 +429,149 @@
 	}
 
 	.bench-btn:disabled {
-		opacity: 0.45;
+		opacity: 0.42;
 		pointer-events: none;
 	}
 
+	/* Primary (Frosted Matte High-Emphasis CTA) */
 	.bench-btn-pri {
-		background: var(--acc);
-		color: var(--acc-ink);
-		box-shadow:
-			inset 0 0 0 1px rgb(0 0 0 / 0.12),
-			0 1px 2px rgb(52 84 240 / 0.3);
-		font-weight: 600;
+		background: rgba(255, 255, 255, 0.15);
+		color: #ffffff;
+		border-color: rgba(255, 255, 255, 0.28);
+		font-weight: 500;
 	}
 
 	.bench-btn-pri:hover {
-		background: var(--acc-h);
+		background: rgba(255, 255, 255, 0.22);
+		color: #ffffff;
+		border-color: rgba(255, 255, 255, 0.38);
 	}
 
+	:root[data-theme='light'] .bench-btn-pri {
+		background: rgba(17, 17, 18, 0.88);
+		color: #ffffff;
+		border-color: rgba(17, 17, 18, 0.92);
+	}
+
+	:root[data-theme='light'] .bench-btn-pri:hover {
+		background: #111112;
+		border-color: #111112;
+	}
+
+	/* Signature Accent (Translucent Soft Mint — Run / Apply / Send / Sync) */
+	.bench-btn-acc {
+		background: rgba(134, 244, 173, 0.14);
+		color: #86f4ad;
+		border-color: rgba(134, 244, 173, 0.3);
+		font-weight: 500;
+	}
+
+	.bench-btn-acc:hover {
+		background: rgba(134, 244, 173, 0.22);
+		color: #a3f7c0;
+		border-color: rgba(134, 244, 173, 0.46);
+	}
+
+	:root[data-theme='light'] .bench-btn-acc {
+		background: rgba(22, 128, 73, 0.12);
+		color: #126b3d;
+		border-color: rgba(22, 128, 73, 0.3);
+	}
+
+	:root[data-theme='light'] .bench-btn-acc:hover {
+		background: rgba(22, 128, 73, 0.19);
+		color: #0e5832;
+		border-color: rgba(22, 128, 73, 0.44);
+	}
+
+	/* Outline */
+	.bench-btn-outline {
+		background: transparent;
+		color: var(--ink-primary);
+		border-color: var(--border-interactive);
+	}
+
+	.bench-btn-outline:hover {
+		background: var(--surface-hover);
+		border-color: var(--border-focus);
+	}
+
+	/* Ghost (Default for toolbar / header / sidebar / rail controls) */
 	.bench-btn-gh {
-		background: none;
-		box-shadow: none;
+		background: transparent;
+		border-color: transparent;
+		color: var(--ink-secondary);
 	}
 
 	.bench-btn-gh:hover {
-		background: var(--hover);
+		background: rgba(255, 255, 255, 0.07);
+		border-color: transparent;
+		color: var(--ink-strong);
 	}
 
+	:root[data-theme='light'] .bench-btn-gh:hover {
+		background: rgba(17, 17, 18, 0.06);
+	}
+
+	/* Destructive (Translucent Rose) */
+	.bench-btn-danger {
+		background: rgba(239, 103, 103, 0.13);
+		color: var(--danger);
+		border-color: rgba(239, 103, 103, 0.3);
+	}
+
+	.bench-btn-danger:hover {
+		background: rgba(239, 103, 103, 0.22);
+		color: #ff9e9e;
+		border-color: rgba(239, 103, 103, 0.46);
+	}
+
+	:root[data-theme='light'] .bench-btn-danger:hover {
+		background: rgba(198, 54, 54, 0.18);
+		color: #9e2222;
+		border-color: rgba(198, 54, 54, 0.4);
+	}
+
+	.bench-btn-gh.bench-btn-danger-ghost {
+		background: transparent;
+		border-color: transparent;
+		color: var(--danger);
+	}
+
+	.bench-btn-gh.bench-btn-danger-ghost:hover {
+		background: rgba(239, 103, 103, 0.14);
+		color: var(--danger);
+	}
+
+	/* Icon-only ergonomic targets (32x32 compact, 36x36 standard) */
 	.bench-btn-ic {
 		width: 32px;
+		height: 32px;
 		padding: 0;
-	}
-
-	.bench-btn-ic::after {
-		inset: -4px;
+		border-radius: 8px;
 	}
 
 	.bench-plain-title {
 		min-width: 0;
-		background: none;
-		box-shadow: none;
-		border: 0;
-		border-radius: var(--r1);
+		background: transparent;
+		border: 1px solid transparent;
+		border-radius: 8px;
 		padding: 0 8px;
-		transition: background-color 0.15s;
+		color: var(--ink-strong);
+		font-weight: 500;
+		transition:
+			background-color 0.15s var(--ease),
+			border-color 0.15s var(--ease);
 	}
 
 	.bench-plain-title:hover {
-		background: var(--field-h);
+		background: var(--surface-hover);
 	}
 
 	.bench-plain-title:focus-visible {
 		outline: 0;
-		box-shadow: inset 0 0 0 1.5px var(--acc);
+		border-color: var(--border-focus);
+		background: var(--recessed-bg);
 	}
 
 	/* JSON / XML collapsible tree */
@@ -323,7 +598,7 @@
 		width: 5px;
 		height: 5px;
 		margin: 0 9px 2px 3px;
-		border: solid var(--ink2);
+		border: solid var(--ink-secondary);
 		border-width: 0 1.5px 1.5px 0;
 		transform: rotate(-45deg);
 	}
@@ -333,10 +608,10 @@
 	}
 
 	.jt mark {
-		background: var(--acc-soft);
+		background: var(--accent-mint-soft);
 		color: inherit;
 		border-radius: 3px;
-		box-shadow: 0 0 0 1px var(--acc-soft);
+		box-shadow: 0 0 0 1px var(--accent-mint-soft);
 	}
 
 	.row-reveal .row-action {
@@ -390,7 +665,8 @@
 	.bench-tooltip {
 		background: var(--tip-bg);
 		color: var(--tip-ink);
-		box-shadow: var(--elev);
+		border: 1px solid var(--border-overlay);
+		box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 		opacity: 0;
 		transform: scale(0.96) translateY(2px);
 		transition:
@@ -440,7 +716,7 @@
 
 	.code-hljs .hljs-comment,
 	.code-hljs .hljs-quote {
-		color: var(--ink2);
+		color: var(--ink-muted);
 		font-style: italic;
 	}
 
@@ -477,7 +753,7 @@
 
 	.code-hljs .hljs-meta,
 	.code-hljs .hljs-symbol {
-		color: var(--acc);
+		color: var(--info);
 	}
 
 	.bench-progress {
@@ -486,32 +762,32 @@
 		appearance: none;
 		border: 0;
 		border-radius: 999px;
-		background: var(--sel);
+		background: var(--surface-active);
 		overflow: hidden;
 	}
 
 	.bench-progress::-webkit-progress-bar {
-		background: var(--sel);
+		background: var(--surface-active);
 		border-radius: 999px;
 	}
 
 	.bench-progress::-webkit-progress-value {
-		background: var(--acc);
+		background: var(--accent-mint);
 		border-radius: 999px;
 		transition: width 0.18s var(--ease);
 	}
 
 	.bench-progress::-moz-progress-bar {
-		background: var(--acc);
+		background: var(--accent-mint);
 		border-radius: 999px;
 	}
 
 	.bench-progress-done::-webkit-progress-value {
-		background: var(--get);
+		background: var(--accent-mint);
 	}
 
 	.bench-progress-done::-moz-progress-bar {
-		background: var(--get);
+		background: var(--accent-mint);
 	}
 
 	.bench-progress-error::-webkit-progress-value {
@@ -527,7 +803,7 @@
 		width: 100%;
 		height: 6px;
 		border-radius: 999px;
-		background: var(--sel);
+		background: var(--surface-active);
 		overflow: hidden;
 	}
 
@@ -536,7 +812,7 @@
 		inset: 0 auto 0 0;
 		width: 38%;
 		border-radius: 999px;
-		background: var(--acc);
+		background: var(--accent-mint);
 		animation: bench-progress-slide 1.25s var(--ease) infinite;
 	}
 

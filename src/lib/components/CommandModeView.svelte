@@ -98,7 +98,7 @@
 </script>
 
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.command
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.command
 		? 'lg:grid-cols-split-collapsed'
 		: 'lg:grid-cols-split'}"
 >
@@ -163,14 +163,14 @@
 
 	<!-- Command Workspace -->
 	{#if script}
-		<div class="grid min-h-0 min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+		<div class="grid min-h-0 min-w-0 grid-cols-1 gap-2.5 lg:grid-cols-2">
 			<!-- Editor Sheet -->
 			<Sheet>
-				<Toolbar borderBottom class="!justify-start !p-2 !pl-4">
+				<Toolbar borderBottom class="!justify-start">
 					<Input
 						variant="title"
 						mono
-						class="-ml-1.5 h-8 min-w-28 flex-1 text-sm font-semibold"
+						class="-ml-1.5 h-8 min-w-28 flex-1 text-[13.5px] font-medium"
 						aria-label="Script filename"
 						value={script.filename}
 						oninput={(e: Event) => {
@@ -181,7 +181,7 @@
 						}}
 					/>
 
-					<div class="ml-auto flex shrink-0 items-center gap-1.5">
+					<div class="ml-auto flex shrink-0 items-center gap-1">
 						<Button
 							variant="ghost"
 							iconOnly={true}
@@ -201,7 +201,7 @@
 								</Button>
 							{/if}
 							<Button
-								variant="primary"
+								variant="accent"
 								disabled={store.commandRunning}
 								onclick={() => store.runCommand()}
 							>
@@ -289,7 +289,7 @@
 			</Sheet>
 
 			<!-- Output, Progress & Logs Sheet -->
-			<div class="flex min-h-0 min-w-0 flex-col gap-2">
+			<div class="flex min-h-0 min-w-0 flex-col gap-2.5">
 				{#if showOutputSheet}
 					<Sheet minHeight={false} class="flex-none p-3">
 						<div class="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">

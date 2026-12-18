@@ -80,7 +80,7 @@
 {#if variant === 'underline'}
 	<div
 		class="flex flex-wrap items-center justify-between gap-2 {bottomLine
-			? 'shadow-inset-line'
+			? 'border-b border-line'
 			: ''} {extraClass}"
 	>
 		<div
@@ -97,26 +97,26 @@
 					aria-selected={active}
 					disabled={item.disabled}
 					data-tip={item.tooltip}
-					class="relative inline-flex items-center font-medium transition-colors duration-100 ease-ui after:absolute after:-inset-x-1 after:-inset-y-1 {size === 'sm'
-						? 'gap-1.5 pb-2 pt-1 text-xs'
+					class="relative inline-flex items-center font-medium transition-colors duration-100 ease-ui {size === 'sm'
+						? 'h-9 gap-1.5 text-[12px]'
 						: size === 'lg'
-							? 'gap-2 pb-3 pt-2.5 text-sm'
-							: 'gap-1.5 pb-2 pt-1.5'} {active
-						? 'text-ink'
-						: 'text-ink-muted hover:text-ink'} {item.disabled
+							? 'h-11 gap-2 text-[13.5px]'
+							: 'h-10 gap-1.5 text-[13px]'} {active
+						? 'text-ink-strong'
+						: 'text-ink-muted hover:text-ink-strong'} {item.disabled
 						? 'pointer-events-none opacity-45'
 						: ''}"
 					onclick={() => select(item.id, item.disabled)}
 				>
 					{#if item.icon}
-						<PhIcon name={item.icon} {active} size={size === 'sm' ? 13 : size === 'lg' ? 16 : 14} />
+						<PhIcon name={item.icon} {active} size={size === 'sm' ? 14 : size === 'lg' ? 16 : 15} />
 					{/if}
 					<span>{item.label}</span>
 					{#if item.count !== undefined}
-						<span class="tabular-nums opacity-75">{item.count}</span>
+						<span class="font-mono text-[11.5px] tabular-nums text-ink-subtle">{item.count}</span>
 					{/if}
 					{#if item.badge !== undefined && item.badge !== ''}
-						<span class="rounded-r1 bg-sel px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
+						<span class="rounded-[6px] bg-hover px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
 							{item.badge}
 						</span>
 					{/if}
@@ -126,7 +126,7 @@
 			{#if indicatorVisible}
 				<span
 					aria-hidden="true"
-					class="tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2px] bg-ink"
+					class="tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2px] bg-ink-strong"
 					data-animated={indicatorAnimated ? '' : undefined}
 					style:transform="translate3d({indicatorLeft}px, 0, 0)"
 					style:width="{indicatorWidth}px"
@@ -140,7 +140,7 @@
 	</div>
 {:else}
 	<div
-		class="flex items-center gap-1 overflow-x-auto {bottomLine ? 'shadow-inset-line pb-1.5' : ''} {extraClass}"
+		class="flex items-center gap-1 overflow-x-auto {bottomLine ? 'border-b border-line pb-1.5' : ''} {extraClass}"
 		role="tablist"
 		aria-label={ariaLabel}
 	>
@@ -152,21 +152,21 @@
 				aria-selected={active}
 				disabled={item.disabled}
 				data-tip={item.tooltip}
-				class="relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-r1 text-xs font-medium transition-colors duration-100 ease-ui after:absolute after:-inset-y-1.5 after:inset-x-0 {item.icon
-					? 'pl-2 pr-2.5'
-					: 'px-2.5'} {active
-					? 'bg-sel text-ink'
-					: 'text-ink-muted hover:bg-hover hover:text-ink'} {item.disabled
+				class="relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border text-[12.5px] font-medium transition-colors duration-100 ease-ui {item.icon
+					? 'pl-2.5 pr-3'
+					: 'px-3'} {active
+					? 'border-line-seg-active bg-seg-active text-ink-strong'
+					: 'border-transparent bg-transparent text-ink-muted hover:bg-hover hover:text-ink'} {item.disabled
 					? 'pointer-events-none opacity-45'
 					: ''}"
 				onclick={() => select(item.id, item.disabled)}
 			>
 				{#if item.icon}
-					<PhIcon name={item.icon} {active} size={13} />
+					<PhIcon name={item.icon} {active} size={14} />
 				{/if}
 				<span>{item.label}</span>
 				{#if item.count !== undefined}
-					<span class="tabular-nums opacity-75">{item.count}</span>
+					<span class="font-mono text-[11px] tabular-nums opacity-75">{item.count}</span>
 				{/if}
 			</button>
 		{/each}

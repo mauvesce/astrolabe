@@ -37,10 +37,10 @@
 	}: Props = $props();
 </script>
 
-<div class="flex flex-none flex-col overflow-hidden shadow-inset-top {extraClass}">
+<div class="flex flex-none flex-col overflow-hidden border-t border-line bg-recessed {extraClass}">
 	<div
-		class="flex items-center justify-between gap-2 bg-sheet px-3 py-1.5 {open
-			? 'shadow-inset-line'
+		class="flex h-10 items-center justify-between gap-2 bg-recessed px-3 {open
+			? 'border-b border-line'
 			: ''}"
 	>
 		<Button
@@ -104,8 +104,8 @@
 {#if canPopout && popoutOpen}
 	<Modal open={popoutOpen} onClose={() => (popoutOpen = false)} size="full" ariaLabel={popoutTitle || title}>
 		{#snippet header()}
-			<div class="flex items-center justify-between gap-2 px-4 py-2.5 shadow-inset-line">
-				<div class="flex items-center gap-2 text-xs font-semibold text-ink">
+			<div class="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+				<div class="flex items-center gap-2 text-[13px] font-medium text-ink-strong">
 					{#if icon}
 						<PhIcon name={icon} size={15} class="text-ink-muted" />
 					{/if}

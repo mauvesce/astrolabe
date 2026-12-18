@@ -1064,21 +1064,21 @@
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			bind:this={gridScrollEl}
-			class="min-h-0 flex-1 overflow-auto focus:outline-none {tab.loading ? 'opacity-65' : ''}"
+			class="min-h-0 flex-1 overflow-auto bg-table focus:outline-none {tab.loading ? 'opacity-65' : ''}"
 			tabindex="0"
 			role="grid"
 			aria-label={`${tab.objectName} data grid`}
 			onkeydown={handleGridKeydown}
 		>
-			<table class="w-max min-w-full border-collapse text-left text-xs tabular-nums">
-				<thead class="sticky top-0 z-20 bg-sheet-hover shadow-inset-line">
-					<tr class="h-8">
+			<table class="w-max min-w-full border-collapse text-left text-[12.5px] tabular-nums">
+				<thead class="sticky top-0 z-20 border-b border-line bg-table-header">
+					<tr class="h-9">
 						<!-- Sticky row gutter header -->
 						<th
-							class="sticky left-0 z-30 w-6 select-none bg-sheet-hover px-1 py-1 text-ink-muted shadow-inset-right"
+							class="sticky left-0 z-30 w-8 select-none border-r border-line bg-table-header px-1.5 py-1 text-ink-subtle"
 						>
 							<div class="flex items-center justify-between gap-1">
-								<span class="w-full text-center text-method">#</span>
+								<span class="w-full text-center font-mono text-[11px]">#</span>
 							</div>
 						</th>
 
@@ -1104,12 +1104,12 @@
 									draggingCol = null;
 									dragOverCol = null;
 								}}
-								class="relative select-none px-2.5 py-1 font-medium shadow-inset-right {dragOverCol ===
+								class="relative select-none border-r border-line px-2.5 py-1 text-[12px] font-medium {dragOverCol ===
 								col.name
-									? 'bg-acc-soft text-ink'
+									? 'bg-acc-soft text-ink-strong'
 									: isColSelected
 										? 'bg-acc-soft text-acc'
-										: 'bg-sheet-hover text-ink'}"
+										: 'bg-table-header text-ink-muted'}"
 								style:width="{w}px"
 								style:min-width="{w}px"
 								style:max-width="{w}px"
@@ -1380,7 +1380,7 @@
 
 									{#if modified}
 										<span
-											class="pointer-events-none absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-method-put"
+											class="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-warn"
 											title="Modified (pending commit)"
 										></span>
 									{/if}

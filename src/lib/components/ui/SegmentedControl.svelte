@@ -68,24 +68,23 @@
 
 	let containerClass = $derived.by(() => {
 		const layout = fill ? 'flex w-full' : 'inline-flex shrink-0';
-		// Concentric radii: xs = 4px inner + 2px pad = 6px (r1); sm/md/nav = 6px inner (r1) + 4px pad (p-1) = 10px (r2)
-		const radius = size === 'xs' ? 'rounded-r1 p-0.5' : 'rounded-r2 p-1';
-		return `relative ${layout} gap-0.5 ${radius} bg-sel ${extraClass}`;
+		const radius = size === 'xs' ? 'rounded-[8px] p-0.5' : 'rounded-[10px] p-1';
+		return `relative ${layout} gap-0.5 ${radius} border border-line bg-recessed ${extraClass}`;
 	});
 
 	function getItemClass(hasIcon: boolean): string {
 		const flexItem = fill ? 'flex-1 justify-center' : '';
 		const motion = 'transition-colors duration-100 ease-ui';
 		if (size === 'xs') {
-			return `relative z-[1] inline-flex items-center gap-1 whitespace-nowrap rounded ${hasIcon ? 'pl-1.5 pr-2' : 'px-2'} py-0.5 text-xs font-medium ${motion} ${flexItem}`;
+			return `relative z-[1] inline-flex h-[24px] items-center gap-1 whitespace-nowrap rounded-[6px] ${hasIcon ? 'pl-1.5 pr-2' : 'px-2'} text-[11.5px] font-medium ${motion} ${flexItem}`;
 		}
 		if (size === 'sm') {
-			return `relative z-[1] inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-r1 ${hasIcon ? 'pl-2 pr-2.5' : 'px-2.5'} text-xs font-medium ${motion} ${flexItem}`;
+			return `relative z-[1] inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-[6px] ${hasIcon ? 'pl-2 pr-2.5' : 'px-2.5'} text-[12px] font-medium ${motion} ${flexItem}`;
 		}
 		if (size === 'nav') {
-			return `relative z-[1] inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-r1 ${hasIcon ? 'pl-3 pr-3.5' : 'px-3.5'} font-medium ${motion} ${flexItem}`;
+			return `relative z-[1] inline-flex h-[28px] items-center gap-1.5 whitespace-nowrap rounded-[7px] ${hasIcon ? 'pl-3 pr-3.5' : 'px-3.5'} text-[12.5px] font-medium ${motion} ${flexItem}`;
 		}
-		return `relative z-[1] inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-r1 ${hasIcon ? 'pl-2.5 pr-3' : 'px-3'} font-medium ${motion} ${flexItem}`;
+		return `relative z-[1] inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[7px] ${hasIcon ? 'pl-2.5 pr-3' : 'px-3.5'} text-[12.5px] font-medium ${motion} ${flexItem}`;
 	}
 
 	function select(id: string, disabled?: boolean) {
@@ -99,9 +98,9 @@
 	{#if pillVisible}
 		<span
 			aria-hidden="true"
-			class="seg-indicator pointer-events-none absolute left-0 bg-sheet shadow-elev-s {size === 'xs'
-				? 'inset-y-0.5 rounded'
-				: 'inset-y-1 rounded-r1'}"
+			class="seg-indicator pointer-events-none absolute left-0 border border-line-seg-active bg-seg-active {size === 'xs'
+				? 'inset-y-0.5 rounded-[6px]'
+				: 'inset-y-1 rounded-[7px]'}"
 			data-animated={pillAnimated ? '' : undefined}
 			style:transform="translate3d({pillLeft}px, 0, 0)"
 			style:width="{pillWidth}px"
@@ -119,8 +118,8 @@
 			disabled={item.disabled}
 			data-tip={item.tooltip}
 			class="{getItemClass(Boolean(item.icon))} {active
-				? 'text-ink'
-				: 'text-ink-muted hover:text-ink'} {item.disabled
+				? 'text-ink-strong'
+				: 'text-ink-muted hover:bg-hover hover:text-ink'} {item.disabled
 				? 'pointer-events-none opacity-45'
 				: ''}"
 			onclick={() => select(item.id, item.disabled)}

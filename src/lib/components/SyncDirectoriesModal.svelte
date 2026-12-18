@@ -256,14 +256,15 @@
 											class="shrink-0 {configured ? 'text-acc' : 'text-method-put'}"
 										/>
 									{:else}
-										<span
-											class="h-2 w-2 shrink-0 rounded-full {configured && target.enabled
-												? 'bg-method-get'
+										<PhIcon
+											name={configured && target.enabled ? 'check-circle' : !configured ? 'warning-circle' : 'minus-circle'}
+											size={14}
+											class="shrink-0 {configured && target.enabled
+												? 'text-acc'
 												: !configured
-													? 'bg-method-put'
-													: 'bg-ink-muted/35'}"
-											aria-hidden="true"
-										></span>
+													? 'text-warn'
+													: 'text-ink-subtle'}"
+										/>
 									{/if}
 								{/snippet}
 								<span class="flex items-center gap-1.5">

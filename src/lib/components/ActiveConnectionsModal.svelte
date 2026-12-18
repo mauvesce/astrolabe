@@ -278,11 +278,10 @@
 	{#snippet header()}
 		<div class="flex flex-none items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
 			<div class="flex min-w-0 items-center gap-2">
-				<h2 class="truncate text-base font-semibold tracking-tight">Connections</h2>
+				<h2 class="truncate text-[14.5px] font-medium tracking-[-0.01em] text-ink-strong">Connections</h2>
 				{#if totalActiveCount > 0}
-					<span class="inline-flex items-center gap-1.5 rounded-r1 bg-field px-2 py-0.5 font-mono text-xs tabular-nums text-ink-muted">
-						<span class="h-1.5 w-1.5 rounded-full bg-method-get" aria-hidden="true"></span>
-						<span>{totalActiveCount} live</span>
+					<span class="inline-flex h-[22px] items-center rounded-[6px] bg-acc-soft px-2 font-mono text-[11.5px] font-medium tabular-nums text-acc">
+						{totalActiveCount} live
 					</span>
 				{/if}
 			</div>
@@ -410,8 +409,8 @@
 									<div class="flex flex-wrap items-center justify-between gap-3 py-3">
 										<div class="min-w-0 flex-1">
 											<div class="flex flex-wrap items-center gap-2">
-												<span class="h-2 w-2 shrink-0 rounded-full bg-method-get" aria-hidden="true"></span>
-												<span class="truncate text-sm font-medium text-ink">{dbSession.name}</span>
+												<PhIcon name="database" size={14} class="shrink-0 text-acc" />
+												<span class="truncate text-[13px] font-medium text-ink-strong">{dbSession.name}</span>
 												<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method text-ink-muted">
 													{dbSession.engine}
 												</span>
@@ -484,8 +483,8 @@
 										<div class="flex flex-wrap items-center justify-between gap-3">
 											<div class="min-w-0 flex-1">
 												<div class="flex flex-wrap items-center gap-2">
-													<span class="h-2 w-2 shrink-0 rounded-full bg-method-get" aria-hidden="true"></span>
-													<span class="truncate text-sm font-medium text-ink">{session.name}</span>
+													<PhIcon name="terminal-window" size={14} class="shrink-0 text-acc" />
+													<span class="truncate text-[13px] font-medium text-ink-strong">{session.name}</span>
 													{#if session.tunnels.length > 0}
 														<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
 															{session.tunnels.length} tunnel{session.tunnels.length === 1 ? '' : 's'}
@@ -580,11 +579,12 @@
 						<div class="flex flex-wrap items-center justify-between gap-3 py-3">
 							<div class="min-w-0 flex-1">
 								<div class="flex flex-wrap items-center gap-2">
-									<span
-										class="h-2 w-2 shrink-0 rounded-full {isLive ? 'bg-method-get' : 'bg-ink-muted/35'}"
-										aria-hidden="true"
-									></span>
-									<span class="truncate text-sm font-medium text-ink">{db.name}</span>
+									<PhIcon
+										name="database"
+										size={14}
+										class="shrink-0 {isLive ? 'text-acc' : 'text-ink-subtle'}"
+									/>
+									<span class="truncate text-[13px] font-medium text-ink-strong">{db.name}</span>
 									<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method text-ink-muted">
 										{db.engine}
 									</span>
@@ -676,11 +676,12 @@
 						<div class="flex flex-wrap items-center justify-between gap-3">
 							<div class="min-w-0 flex-1">
 								<div class="flex flex-wrap items-center gap-2">
-									<span
-										class="h-2 w-2 shrink-0 rounded-full {isLive ? 'bg-method-get' : 'bg-ink-muted/35'}"
-										aria-hidden="true"
-									></span>
-									<span class="truncate text-sm font-medium text-ink">{ssh.name}</span>
+									<PhIcon
+										name="terminal-window"
+										size={14}
+										class="shrink-0 {isLive ? 'text-acc' : 'text-ink-subtle'}"
+									/>
+									<span class="truncate text-[13px] font-medium text-ink-strong">{ssh.name}</span>
 									{#if session && session.tunnels.length > 0}
 										<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method tabular-nums text-ink-muted">
 											{session.tunnels.length} tunnel{session.tunnels.length === 1 ? '' : 's'}

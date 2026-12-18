@@ -32,21 +32,21 @@
 	{disabled}
 	aria-pressed={active}
 	data-tip={tooltip}
-	class="relative inline-flex items-center gap-1 rounded-r1 font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-ui active:enabled:scale-[0.96] after:absolute after:-inset-y-1.5 after:inset-x-0 {size === 'sm'
+	class="relative inline-flex shrink-0 items-center gap-1.5 rounded-[7px] border font-medium whitespace-nowrap transition-[background-color,color,border-color,transform] duration-150 ease-ui active:enabled:scale-[0.97] {size === 'sm'
 		? icon
-			? 'h-7 pl-2 pr-2.5 text-xs'
-			: 'h-7 px-2.5 text-xs'
+			? 'h-8 pl-2.5 pr-3 text-[12.5px]'
+			: 'h-8 px-3 text-[12.5px]'
 		: icon
-			? 'h-6 pl-1.5 pr-2 text-xs'
-			: 'h-6 px-2 text-xs'} {active
-		? 'bg-acc text-acc-ink shadow-inset-pri'
-		: 'bg-field text-ink-muted shadow-inset-field hover:bg-field-hover hover:text-ink'} {disabled
+			? 'h-7 pl-2 pr-2.5 text-[12px]'
+			: 'h-7 px-2.5 text-[12px]'} {active
+		? 'border-acc/30 bg-acc-soft text-acc'
+		: 'border-line-subtle bg-recessed text-ink-muted hover:border-line-interactive hover:text-ink-strong'} {disabled
 		? 'pointer-events-none opacity-45'
 		: ''} {extraClass}"
 	{onclick}
 >
 	{#if icon}
-		<PhIcon name={icon} {active} size={12} />
+		<PhIcon name={icon} {active} size={13} />
 	{/if}
 	{#if children}
 		{@render children()}

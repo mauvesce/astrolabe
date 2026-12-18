@@ -45,9 +45,11 @@
 	let hasSearch = $derived(showSearch || search !== undefined);
 </script>
 
-<aside class="flex min-h-0 min-w-0 flex-col overflow-hidden pb-2 pt-0.5 {extraClass}">
+<aside
+	class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-line bg-surface-float {extraClass}"
+>
 	{#if collapsed}
-		<div class="flex flex-col items-center pt-1">
+		<div class="flex flex-col items-center pt-1.5">
 			{#if onToggleCollapse}
 				<Button
 					variant="ghost"
@@ -56,7 +58,7 @@
 					tooltip={expandLabel}
 					onclick={onToggleCollapse}
 				>
-					<PhIcon name="sidebar-simple" />
+					<PhIcon name="sidebar-simple" size={16} />
 				</Button>
 			{/if}
 		</div>
@@ -65,9 +67,9 @@
 			{@render titleSlot()}
 		{:else if title || onAdd || headerActions || onToggleCollapse}
 			<div
-				class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-1 text-xs font-semibold text-ink-muted"
+				class="flex h-11 flex-none items-center justify-between border-b border-line bg-surface-float px-3"
 			>
-				<span>{title ?? ''}</span>
+				<span class="truncate text-[13px] font-medium text-ink">{title ?? ''}</span>
 				<span class="flex items-center gap-0.5">
 					{#if headerActions}
 						{@render headerActions()}
@@ -80,7 +82,7 @@
 							tooltip={addLabel}
 							onclick={onAdd}
 						>
-							<PhIcon name="plus" />
+							<PhIcon name="plus" size={16} />
 						</Button>
 					{/if}
 					{#if onToggleCollapse}
@@ -91,7 +93,7 @@
 							tooltip={collapseLabel}
 							onclick={onToggleCollapse}
 						>
-							<PhIcon name="sidebar-simple" />
+							<PhIcon name="sidebar-simple" size={16} />
 						</Button>
 					{/if}
 				</span>
@@ -99,22 +101,24 @@
 		{/if}
 
 		{#if hasSearch}
-			<div class="px-1 pb-1.5">
+			<div class="flex-none p-2 pb-1.5">
 				<SearchInput
 					bind:value={search}
-					size="sm"
+					size="md"
 					placeholder={searchPlaceholder}
 					ariaLabel={searchAriaLabel || searchPlaceholder}
 				/>
 			</div>
 		{/if}
 
-		<div class="min-h-0 flex-1 overflow-auto">
+		<div class="min-h-0 flex-1 overflow-auto p-2 {hasSearch ? 'pt-0.5' : ''}">
 			{@render children?.()}
 		</div>
 
 		{#if footer}
-			{@render footer()}
+			<div class="flex-none border-t border-line bg-recessed">
+				{@render footer()}
+			</div>
 		{/if}
 	{/if}
 </aside>

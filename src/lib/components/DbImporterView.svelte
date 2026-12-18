@@ -831,7 +831,7 @@
 {/snippet}
 
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.importer
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.importer
 		? 'lg:grid-cols-split-collapsed'
 		: 'lg:grid-cols-split'}"
 >
@@ -1185,7 +1185,7 @@
 									</span>
 								{/if}
 								{#if visibleMismatches.length > 0}
-									<span class="h-1.5 w-1.5 rounded-full bg-method-put" data-tip="{visibleMismatches.length} mismatch(es)"></span>
+									<PhIcon name="warning-circle" size={13} class="shrink-0 text-warn" />
 								{/if}
 								<PhIcon
 									name="caret-down"
@@ -1251,13 +1251,12 @@
 								(p) => p.datasetName.toLowerCase() === mismatch.datasetName.toLowerCase()
 							)}
 							<li class="flex flex-wrap items-center gap-2">
-								<span
-									class="h-1.5 w-1.5 shrink-0 rounded-full {mismatch.severity === 'error'
-										? 'bg-danger'
-										: 'bg-method-put'}"
-									aria-hidden="true"
-								></span>
-								<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-ink-muted">
+								<PhIcon
+									name={mismatch.severity === 'error' ? 'warning-circle' : 'warning'}
+									size={13}
+									class="shrink-0 {mismatch.severity === 'error' ? 'text-danger' : 'text-warn'}"
+								/>
+								<span class="rounded-[6px] bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
 									{mismatchTagLabel(mismatch.kind)}
 								</span>
 								<span class="text-ink">{mismatch.message}</span>
@@ -1283,24 +1282,15 @@
 			<Toolbar surface="field" density="sm" borderBottom class="text-xs">
 				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-ink-muted">
 					{#if activePlan && !activePlan.include}
-						<span class="inline-flex items-center gap-1.5">
-							<span class="h-1.5 w-1.5 rounded-full bg-ink-muted" aria-hidden="true"></span>
+						<span class="inline-flex items-center gap-1.5 text-ink-subtle">
+							<PhIcon name="minus-circle" size={13} class="shrink-0" />
 							<span>Ignored — skipped during import</span>
 						</span>
 					{:else if activeStage === 'preview'}
 						{#if store.impPreview}
-							<span class="inline-flex items-center gap-1.5">
-								<span class="h-1.5 w-1.5 rounded-full bg-method-get" aria-hidden="true"></span>
-								{store.impPreview.validCount} valid
-							</span>
-							<span class="inline-flex items-center gap-1.5">
-								<span class="h-1.5 w-1.5 rounded-full bg-method-put" aria-hidden="true"></span>
-								{store.impPreview.warningCount} warnings
-							</span>
-							<span class="inline-flex items-center gap-1.5">
-								<span class="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true"></span>
-								{store.impPreview.errorCount} errors
-							</span>
+							<span class="text-acc">{store.impPreview.validCount} valid</span>
+							<span class="text-warn">{store.impPreview.warningCount} warnings</span>
+							<span class="text-danger">{store.impPreview.errorCount} errors</span>
 							{#if store.impPreview.readMode === 'parsed' && store.impPreview.totalRows !== undefined}
 								<span>{store.impPreview.totalRows.toLocaleString()} records</span>
 							{:else}
@@ -1680,15 +1670,13 @@
 												<tr class="transition-colors duration-100 hover:bg-hover motion-reduce:transition-none">
 													<td class="{td} font-mono tabular-nums text-ink-muted">{row.rowIndex}</td>
 													<td class="{td} whitespace-nowrap text-xs">
-														<span class="inline-flex items-center gap-1.5 text-ink">
-															<span
-																class="h-1.5 w-1.5 rounded-full {row.status === 'error'
-																	? 'bg-danger'
-																	: row.status === 'warning'
-																		? 'bg-method-put'
-																		: 'bg-method-get'}"
-																aria-hidden="true"
-															></span>
+														<span
+															class="inline-flex h-[22px] items-center rounded-[6px] px-2 text-[11.5px] font-medium {row.status === 'error'
+																? 'bg-danger-soft text-danger'
+																: row.status === 'warning'
+																	? 'bg-warn-soft text-warn'
+																	: 'bg-acc-soft text-acc'}"
+														>
 															{row.status === 'error' ? 'Error' : row.status === 'warning' ? 'Warning' : 'OK'}
 														</span>
 													</td>
@@ -1775,11 +1763,8 @@
 						{#if store.impRunning}
 							<span class="font-mono tabular-nums text-acc">· Importing {store.impRunProgress}%</span>
 						{:else if store.impRunResult}
-							<span class="inline-flex items-center gap-1.5 font-mono tabular-nums text-ink-muted">
-								<span
-									class="h-1.5 w-1.5 rounded-full {store.impRunResult.ok ? 'bg-method-get' : 'bg-danger'}"
-									aria-hidden="true"
-								></span>
+							<span class="inline-flex items-center gap-1.5 font-mono tabular-nums {store.impRunResult.ok ? 'text-acc' : 'text-danger'}">
+								<PhIcon name={store.impRunResult.ok ? 'check-circle' : 'warning-circle'} size={13} />
 								{store.impRunResult.succeeded.toLocaleString()} imported · {store.impRunResult.failed} failed · {store.impRunResult.durationMs} ms
 							</span>
 						{:else}

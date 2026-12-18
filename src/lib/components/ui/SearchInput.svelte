@@ -39,8 +39,8 @@
 <div class="relative flex items-center {extraClass}">
 	<PhIcon
 		name="magnifying-glass"
-		size={size === 'sm' ? 13 : 15}
-		class="pointer-events-none absolute left-2.5 text-ink-muted"
+		size={size === 'sm' ? 14 : 15}
+		class="pointer-events-none absolute left-2.5 text-ink-subtle"
 	/>
 	<input
 		bind:this={inputEl}
@@ -52,7 +52,9 @@
 		autocapitalize="off"
 		spellcheck={false}
 		aria-label={ariaLabel}
-		class="bench-input {size === 'sm' ? 'h-7 pl-7 pr-6 text-xs' : 'pl-8 pr-8'}"
+		class="bench-input {size === 'sm'
+			? '!h-8 !rounded-[8px] pl-8 pr-8 text-[12.5px]'
+			: '!h-9 !rounded-[9px] pl-8 pr-8 text-[13px]'}"
 		{...rest as HTMLInputAttributes}
 	/>
 	{#if value}
@@ -60,14 +62,12 @@
 			type="button"
 			in:subtleShift={{ duration: 100, y: 0, scale: 0.92 }}
 			out:subtleShift={{ duration: 80, y: 0, scale: 0.92 }}
-			class="absolute grid place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] after:absolute after:-inset-2 {size === 'sm'
-				? 'right-1 h-5 w-5'
-				: 'right-1.5 top-1 h-6 w-6'}"
+			class="absolute right-1.5 grid h-6 w-6 place-items-center rounded-[6px] border-0 bg-transparent text-ink-subtle transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink-strong active:scale-[0.96]"
 			aria-label="Clear search"
 			data-tip="Clear search"
 			onclick={handleClear}
 		>
-			<PhIcon name="x" size={size === 'sm' ? 11 : 13} />
+			<PhIcon name="x" size={12} />
 		</button>
 	{/if}
 </div>

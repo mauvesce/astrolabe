@@ -5,30 +5,72 @@ export default {
 	theme: {
 		extend: {
 			colors: {
-				canvas: 'var(--bg)',
+				canvas: 'var(--canvas-bg)',
+				'surface-float': 'var(--surface-float)',
+				sidebar: 'var(--sidebar-bg)',
+				panel: 'var(--surface-panel)',
+				recessed: 'var(--recessed-bg)',
+				table: {
+					DEFAULT: 'var(--surface-table)',
+					header: 'var(--surface-table-header)'
+				},
+				'tab-active': 'var(--surface-tab-active)',
+				'seg-active': 'var(--surface-seg-active)',
+				elevated: 'var(--surface-elevated)',
+				overlay: 'var(--surface-overlay)',
 				sheet: {
 					DEFAULT: 'var(--sheet)',
 					hover: 'var(--sheet-h)'
 				},
 				ink: {
-					DEFAULT: 'var(--ink)',
-					muted: 'var(--ink2)'
+					strong: 'var(--ink-strong)',
+					DEFAULT: 'var(--ink-primary)',
+					muted: 'var(--ink-secondary)',
+					subtle: 'var(--ink-muted)',
+					faint: 'var(--ink-faint)'
 				},
-				line: 'var(--line)',
-				hover: 'var(--hover)',
-				sel: 'var(--sel)',
+				line: {
+					DEFAULT: 'var(--border-hairline)',
+					subtle: 'var(--border-subtle)',
+					interactive: 'var(--border-interactive)',
+					focus: 'var(--border-focus)',
+					overlay: 'var(--border-overlay)',
+					'tab-active': 'var(--border-tab-active)',
+					'seg-active': 'var(--border-seg-active)'
+				},
+				hover: 'var(--surface-hover)',
+				sel: 'var(--surface-active)',
 				field: {
-					DEFAULT: 'var(--field)',
+					DEFAULT: 'var(--recessed-bg)',
 					hover: 'var(--field-h)',
 					line: 'var(--fline)'
 				},
-				acc: {
-					DEFAULT: 'var(--acc)',
-					hover: 'var(--acc-h)',
-					ink: 'var(--acc-ink)',
-					soft: 'var(--acc-soft)'
+				primary: {
+					DEFAULT: 'var(--primary-bg)',
+					hover: 'var(--primary-hover)',
+					ink: 'var(--primary-ink)'
 				},
-				danger: 'var(--danger)',
+				acc: {
+					DEFAULT: 'var(--accent-mint)',
+					hover: 'var(--accent-mint-hover)',
+					ink: 'var(--accent-mint-ink)',
+					soft: 'var(--accent-mint-soft)'
+				},
+				warn: {
+					DEFAULT: 'var(--warn)',
+					ink: 'var(--warn-ink)',
+					soft: 'var(--warn-soft)'
+				},
+				info: {
+					DEFAULT: 'var(--info)',
+					ink: 'var(--info-ink)',
+					soft: 'var(--info-soft)'
+				},
+				danger: {
+					DEFAULT: 'var(--danger)',
+					strong: 'var(--danger-strong)',
+					soft: 'var(--danger-soft)'
+				},
 				scrim: 'var(--scrim)',
 				method: {
 					get: 'var(--get)',
@@ -48,14 +90,15 @@ export default {
 				elev: 'var(--elev)',
 				'elev-s': 'var(--elev-s)',
 				pop: 'var(--pop)',
-				'inset-line': 'inset 0 -1px var(--line)',
-				'inset-top': 'inset 0 1px var(--line)',
-				'inset-right': 'inset -1px 0 var(--line)',
-				'inset-field': 'inset 0 0 0 1px var(--fline)',
-				'inset-focus': 'inset 0 0 0 1.5px var(--acc), 0 0 0 3px var(--acc-soft)',
-				'inset-focus-plain': 'inset 0 0 0 1.5px var(--acc)',
-				'inset-tab': 'inset 0 -2px var(--ink)',
-				'inset-pri': 'inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(52 84 240 / 0.3)'
+				'inset-line': 'inset 0 -1px var(--border-hairline)',
+				'inset-top': 'inset 0 1px var(--border-hairline)',
+				'inset-right': 'inset -1px 0 var(--border-hairline)',
+				'inset-left': 'inset 1px 0 var(--border-hairline)',
+				'inset-field': 'inset 0 0 0 1px var(--border-subtle)',
+				'inset-focus': 'inset 0 0 0 1px var(--border-focus), 0 0 0 2px rgba(255, 255, 255, 0.08)',
+				'inset-focus-plain': 'inset 0 0 0 1px var(--border-focus)',
+				'inset-tab': 'inset 0 -2px var(--ink-strong)',
+				'inset-pri': 'none'
 			},
 			borderRadius: {
 				r1: 'var(--r1)',
@@ -68,17 +111,17 @@ export default {
 				mono: ['var(--font-mono)']
 			},
 			fontSize: {
-				'base-ui': ['13.5px', '1.45'],
+				'base-ui': ['13px', '1.45'],
 				'code-ui': ['12.5px', '1.55'],
-				method: ['10.5px', '1.2']
+				method: ['11px', '1.2']
 			},
 			width: {
 				'api-select': '176px',
 				'method-select': '92px',
 				'cred-select': '190px',
 				'scen-cred': '200px',
-				'modal-nav': '176px',
-				'modal-side': '232px',
+				'modal-nav': '184px',
+				'modal-side': '240px',
 				'ref-select': '34px',
 				'modal-lg': '980px',
 				'modal-sm': '560px',
@@ -109,12 +152,12 @@ export default {
 				'sheet-sm': '320px'
 			},
 			gridTemplateColumns: {
-				explorer: '208px minmax(320px, 1fr) minmax(360px, 1.25fr)',
-				'explorer-collapsed': '36px minmax(320px, 1fr) minmax(360px, 1.25fr)',
-				sync: '220px minmax(210px, 280px) minmax(360px, 1fr)',
-				'sync-collapsed': '36px minmax(210px, 280px) minmax(360px, 1fr)',
-				split: '240px 1fr',
-				'split-collapsed': '36px 1fr',
+				explorer: '240px minmax(320px, 1fr) minmax(360px, 1.25fr)',
+				'explorer-collapsed': '44px minmax(320px, 1fr) minmax(360px, 1.25fr)',
+				sync: '240px minmax(220px, 280px) minmax(360px, 1fr)',
+				'sync-collapsed': '44px minmax(220px, 280px) minmax(360px, 1fr)',
+				split: '248px 1fr',
+				'split-collapsed': '44px 1fr',
 				'scenario-step': 'minmax(320px, 1fr) minmax(340px, 1.15fr)',
 				'imp-dest': 'minmax(10rem, 1.2fr) minmax(8rem, 1fr) minmax(8rem, 1fr)',
 				'row-c3': 'minmax(80px, 0.8fr) 1.4fr auto',

@@ -270,14 +270,14 @@
 	out:subtleShift={MENU_OUT}
 	role={isHoverMode ? 'tooltip' : 'dialog'}
 	aria-label={`Related record in ${target.refTable}`}
-	class="fixed z-[65] flex flex-col overflow-hidden rounded-r2 bg-sheet shadow-pop"
+	class="overlay-bloom-cool fixed z-[65] flex flex-col overflow-hidden rounded-[12px]"
 	style:top="{placement.top}px"
 	style:left="{placement.left}px"
 	style:width="{POPOVER_WIDTH}px"
 	style:transform-origin={placement.origin}
 >
 	<!-- Header Hierarchy: quiet table/FK eyebrow + promoted human-readable title -->
-	<div class="flex flex-col gap-1 bg-sheet-hover px-3 py-2 shadow-inset-line">
+	<div class="flex flex-col gap-1 border-b border-line px-3 py-2">
 		<div class="flex items-center justify-between gap-2">
 			<div class="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-ink-muted">
 				<PhIcon name="link-simple" size={11} class="shrink-0 text-acc" />

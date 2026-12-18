@@ -23,14 +23,16 @@
 </script>
 
 <div
-	class="row-reveal flex min-h-8 w-full items-center gap-1.5 rounded-r1 px-2.5 py-1 {active
-		? 'bg-sel font-medium text-ink'
-		: 'text-ink hover:bg-hover'} {disabled ? 'pointer-events-none opacity-45' : ''} {extraClass}"
+	class="row-reveal flex min-h-[34px] w-full items-center gap-2 rounded-[8px] px-2.5 py-1 transition-colors duration-100 ease-ui {active
+		? 'bg-sel font-medium text-ink-strong'
+		: 'bg-transparent text-ink-muted hover:bg-hover hover:text-ink-strong'} {disabled
+		? 'pointer-events-none opacity-45'
+		: ''} {extraClass}"
 >
 	<button
 		type="button"
 		{disabled}
-		class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-none"
+		class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 text-left text-[13px] text-inherit focus-visible:outline-none"
 		{onclick}
 	>
 		{#if leading}

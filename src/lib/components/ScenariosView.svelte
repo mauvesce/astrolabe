@@ -355,7 +355,7 @@
 </script>
 
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.scenarios
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.scenarios
 		? 'lg:grid-cols-split-collapsed'
 		: 'lg:grid-cols-split'}"
 >
@@ -389,14 +389,14 @@
 	</Sidebar>
 
 	<!-- Scenario Flow Stage -->
-	<section class="min-w-0 overflow-auto">
+	<section class="min-w-0 overflow-auto rounded-[14px] border border-line bg-surface-float">
 		{#if scenario && api}
-			<div class="pb-6 pr-0.5">
+			<div class="px-5 py-4">
 				<div class="flex flex-wrap items-center gap-2 pb-3">
 					<Input
 						variant="title"
 						size="lg"
-						class="-ml-2 min-w-40 flex-1 text-base"
+						class="-ml-2 min-w-40 flex-1 text-[16px]"
 						aria-label="Scenario name"
 						value={scenario.name}
 						oninput={(e: Event) => {
@@ -425,7 +425,7 @@
 						/>
 					</div>
 
-					<Button variant="primary" disabled={running} onclick={handleRun}>
+					<Button variant="accent" disabled={running} onclick={handleRun}>
 						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
 						<span>{running ? 'Running…' : 'Run'}</span>
 					</Button>
@@ -513,7 +513,12 @@
 					{/if}
 
 					<div class="grid grid-cols-1 items-start gap-2 lg:grid-cols-scenario-step">
-						<Sheet as="div" minHeight={false} class={skippedByBreakpoint ? 'opacity-60' : ''}>
+						<Sheet
+							as="div"
+							surface="panel"
+							minHeight={false}
+							class="rounded-[10px] border border-line {skippedByBreakpoint ? 'opacity-60' : ''}"
+						>
 							<div class="flex flex-wrap items-center gap-1.5 p-2">
 								<span class="ml-1 grid h-6 w-6 flex-none place-items-center rounded-full bg-sel font-mono text-xs font-semibold">
 									{i + 1}

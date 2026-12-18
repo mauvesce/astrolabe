@@ -66,14 +66,23 @@
 			<!-- Rail Header -->
 			<div class="flex flex-none items-center justify-between gap-2 px-3.5 py-2 shadow-inset-line">
 				<div class="flex min-w-0 items-center gap-2">
-					{#if result && !loading}
-						<span
-							class="h-2 w-2 shrink-0 rounded-full {dotClass(result.health)}"
-							aria-hidden="true"
-						></span>
-					{:else}
-						<PhIcon name="gauge" size={14} class="shrink-0 text-ink-muted" />
-					{/if}
+					<PhIcon
+						name={result && !loading
+							? result.health === 'critical'
+								? 'warning-circle'
+								: result.health === 'warn'
+									? 'warning'
+									: 'check-circle'
+							: 'gauge'}
+						size={15}
+						class="shrink-0 {result && !loading
+							? result.health === 'critical'
+								? 'text-danger'
+								: result.health === 'warn'
+									? 'text-warn'
+									: 'text-acc'
+							: 'text-ink-muted'}"
+					/>
 					<span class="truncate text-xs font-semibold text-ink">Explain</span>
 					{#if result && !loading}
 						<span class="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
@@ -147,10 +156,19 @@
 									{#each result.recommendations as rec (rec.id)}
 										<div class="py-2.5">
 											<div class="flex items-start gap-2">
-												<span
-													class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full {dotClass(rec.severity)}"
-													aria-hidden="true"
-												></span>
+												<PhIcon
+													name={rec.severity === 'critical'
+														? 'warning-circle'
+														: rec.severity === 'warn'
+															? 'warning'
+															: 'info'}
+													size={14}
+													class="mt-0.5 shrink-0 {rec.severity === 'critical'
+														? 'text-danger'
+														: rec.severity === 'warn'
+															? 'text-warn'
+															: 'text-acc'}"
+												/>
 												<div class="min-w-0 flex-1">
 													<div class="text-xs font-semibold text-ink">{rec.title}</div>
 													<p class="mb-0 mt-0.5 text-pretty text-xs text-ink-muted">
@@ -211,10 +229,19 @@
 										>
 											<div class="flex items-start justify-between gap-2">
 												<div class="flex min-w-0 flex-wrap items-center gap-1.5">
-													<span
-														class="h-1.5 w-1.5 shrink-0 rounded-full {dotClass(step.severity)}"
-														aria-hidden="true"
-													></span>
+													<PhIcon
+														name={step.severity === 'critical'
+															? 'warning-circle'
+															: step.severity === 'warn'
+																? 'warning'
+																: 'check-circle'}
+														size={13}
+														class="shrink-0 {step.severity === 'critical'
+															? 'text-danger'
+															: step.severity === 'warn'
+																? 'text-warn'
+																: 'text-acc'}"
+													/>
 													<span class="text-xs font-medium text-ink">{step.title}</span>
 													{#if step.index}
 														<span class="truncate rounded bg-acc-soft px-1.5 py-0.5 font-mono text-[10.5px] text-acc">

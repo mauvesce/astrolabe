@@ -68,7 +68,6 @@
 			variant={danger ? 'default' : 'primary'}
 			{danger}
 			disabled={loading}
-			class={danger ? '!bg-danger !text-white hover:opacity-90' : ''}
 			onclick={onConfirm}
 		>
 			{loading ? 'Working…' : confirmLabel}

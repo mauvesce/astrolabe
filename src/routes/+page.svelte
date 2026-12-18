@@ -248,7 +248,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="flex min-h-0 flex-1 overflow-hidden">
+<div class="flex min-h-0 flex-1 gap-2.5 overflow-hidden bg-canvas p-2.5">
 	<NavRail
 		items={modeItems}
 		value={store.mode}
@@ -264,7 +264,7 @@
 		}}
 	/>
 
-	<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden">
 		<TopBar {store} />
 
 		{#key activeViewKey}

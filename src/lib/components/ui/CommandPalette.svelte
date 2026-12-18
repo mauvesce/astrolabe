@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import PhIcon from '../PhIcon.svelte';
+	import Kbd from './Kbd.svelte';
 	import Modal from './Modal.svelte';
 	import SearchInput from './SearchInput.svelte';
 
@@ -174,7 +175,7 @@
 	class="!max-w-[600px]"
 >
 	{#snippet header()}
-		<div class="flex items-center gap-2 px-3 py-2.5 shadow-inset-line">
+		<div class="flex items-center gap-2 border-b border-line px-3 py-2.5">
 			<SearchInput
 				bind:value={query}
 				bind:inputEl
@@ -184,13 +185,13 @@
 				ariaLabel={placeholder}
 				onkeydown={handleKeydown}
 			/>
-			<span class="shrink-0 font-mono text-method text-ink-muted">ESC</span>
+			<Kbd>ESC</Kbd>
 		</div>
 	{/snippet}
 
 	<div bind:this={listEl} class="max-h-96 min-h-36 overflow-y-auto p-1.5" role="listbox">
 		{#if matches.length === 0}
-			<div class="px-4 py-10 text-center text-xs text-ink-muted">
+			<div class="px-4 py-10 text-center text-xs text-ink-subtle">
 				{emptyText}
 			</div>
 		{:else}
@@ -201,8 +202,8 @@
 					role="option"
 					aria-selected={active}
 					data-cp-idx={idx}
-					class="flex w-full items-center gap-2.5 rounded-r1 px-2.5 py-2 text-left text-xs transition-colors duration-100 ease-ui {active
-						? 'bg-sel text-ink'
+					class="flex min-h-[36px] w-full items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left text-[13px] transition-colors duration-100 ease-ui {active
+						? 'bg-sel text-ink-strong'
 						: 'text-ink hover:bg-hover'}"
 					onmouseenter={() => (activeIdx = idx)}
 					onclick={() => {
@@ -215,24 +216,24 @@
 						<PhIcon
 							name={item.icon}
 							size={15}
-							class="shrink-0 {active ? 'text-ink' : 'text-ink-muted'}"
+							class="shrink-0 {active ? 'text-ink-strong' : 'text-ink-muted'}"
 						/>
 					{/if}
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-2">
-							<span class="truncate font-mono font-medium text-ink">{item.label}</span>
+							<span class="truncate font-mono text-[12.5px] font-medium text-ink-strong">{item.label}</span>
 							{#if item.category && item.category !== 'Table'}
-								<span class="shrink-0 text-[11px] text-ink-muted">{item.category}</span>
+								<span class="shrink-0 text-[11px] text-ink-subtle">{item.category}</span>
 							{/if}
 						</div>
 						{#if item.pathSegments.length > 1}
-							<div class="mt-0.5 truncate font-mono text-method text-ink-muted">
+							<div class="mt-0.5 truncate font-mono text-[11px] text-ink-subtle">
 								{item.pathSegments.slice(0, -1).join(' / ')}
 							</div>
 						{/if}
 					</div>
 					{#if item.meta}
-						<span class="shrink-0 font-mono text-method tabular-nums text-ink-muted">
+						<span class="shrink-0 font-mono text-[11px] tabular-nums text-ink-subtle">
 							{item.meta}
 						</span>
 					{/if}
@@ -241,11 +242,11 @@
 		{/if}
 	</div>
 
-	<div class="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-ink-muted shadow-inset-top">
-		<span class="flex items-center gap-2.5 font-mono">
-			<span>↑↓ navigate</span>
-			<span>↵ open</span>
-			<span>conn.db.table</span>
+	<div class="flex items-center justify-between gap-2 border-t border-line px-3 py-2 text-[11.5px] text-ink-subtle">
+		<span class="flex items-center gap-3">
+			<span class="inline-flex items-center gap-1"><Kbd>↑↓</Kbd> navigate</span>
+			<span class="inline-flex items-center gap-1"><Kbd>↵</Kbd> open</span>
+			<span class="font-mono">conn.db.table</span>
 		</span>
 		<span class="shrink-0 font-mono tabular-nums">
 			{query.trim() ? `${matches.length} / ${items.length}` : `${matches.length}`}

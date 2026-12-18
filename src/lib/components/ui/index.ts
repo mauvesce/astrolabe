@@ -1,3 +1,4 @@
+export { default as Badge, type BadgeTone } from './Badge.svelte';
 export { default as Button } from './Button.svelte';
 export { default as Checkbox } from './Checkbox.svelte';
 export {
@@ -16,6 +17,7 @@ export { default as EmptyState } from './EmptyState.svelte';
 export { default as Field } from './Field.svelte';
 export { default as Input } from './Input.svelte';
 export { default as JsonEditor } from './JsonEditor.svelte';
+export { default as Kbd } from './Kbd.svelte';
 export { default as Modal } from './Modal.svelte';
 export { default as NavRail, type NavRailItem } from './NavRail.svelte';
 export { default as PopoverMenu } from './PopoverMenu.svelte';
@@ -41,7 +43,10 @@ export {
 } from './SqlClauseInput.svelte';
 export { default as StatItem } from './StatItem.svelte';
 export { default as StatusNotice } from './StatusNotice.svelte';
+export { default as Switch } from './Switch.svelte';
 export { default as Tabs, type TabItem } from './Tabs.svelte';
 export { default as Textarea } from './Textarea.svelte';
+export { default as Toast, type ToastTone } from './Toast.svelte';
 export { default as ToggleChip } from './ToggleChip.svelte';
 export { default as Toolbar } from './Toolbar.svelte';
+export { default as ToolbarDivider } from './ToolbarDivider.svelte';

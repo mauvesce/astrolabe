@@ -600,7 +600,7 @@
 {/snippet}
 
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.credentials
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.credentials
 		? 'lg:grid-cols-split-collapsed'
 		: 'lg:grid-cols-split'}"
 >
@@ -619,9 +619,9 @@
 	>
 		{#snippet titleSlot()}
 			<div
-				class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-1 text-xs font-semibold text-ink-muted"
+				class="flex h-11 flex-none items-center justify-between border-b border-line px-3"
 			>
-				<span class="truncate">
+				<span class="truncate text-[13px] font-medium text-ink">
 					{sideTab === 'credentials' ? `${api?.name || 'API'} credentials` : 'Credential queries'}
 				</span>
 				<span class="flex items-center gap-0.5">
@@ -632,7 +632,7 @@
 						tooltip={sideTab === 'credentials' ? 'New credential' : 'New query'}
 						onclick={sideTab === 'credentials' ? createCredential : createQuery}
 					>
-						<PhIcon name="plus" />
+						<PhIcon name="plus" size={16} />
 					</Button>
 					<Button
 						variant="ghost"
@@ -641,15 +641,15 @@
 						tooltip="Collapse sidebar"
 						onclick={() => store.toggleSidebar('credentials')}
 					>
-						<PhIcon name="sidebar-simple" />
+						<PhIcon name="sidebar-simple" size={16} />
 					</Button>
 				</span>
 			</div>
-			<div class="px-1 pb-1.5">
+			<div class="p-2 pb-0">
 				<SegmentedControl
 					items={sideTabItems}
 					value={sideTab}
-					size="md"
+					size="sm"
 					fill
 					role="tablist"
 					ariaLabel="Credentials or queries"

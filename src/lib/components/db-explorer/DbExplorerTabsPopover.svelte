@@ -271,7 +271,7 @@
 								{resolveLabel(tab)}
 							</span>
 							{#if dirty}
-								<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-method-put" aria-hidden="true"></span>
+								<span class="shrink-0 font-mono text-[11px] font-medium text-warn" title="Unsaved changes">*</span>
 							{/if}
 						</button>
 

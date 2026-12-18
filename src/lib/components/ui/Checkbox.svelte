@@ -39,7 +39,7 @@
 
 {#if label || children}
 	<label
-		class="relative inline-flex cursor-pointer items-center gap-1.5 select-none after:absolute after:-inset-y-1.5 after:-inset-x-1 {disabled
+		class="relative inline-flex min-h-8 cursor-pointer items-center gap-2 select-none {disabled
 			? 'pointer-events-none opacity-45'
 			: ''} {extraClass}"
 		data-tip={tooltip}
@@ -50,19 +50,19 @@
 			{indeterminate}
 			{disabled}
 			aria-label={ariaLabel}
-			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.98] {inputClass}"
+			class="h-[18px] w-[18px] shrink-0 cursor-pointer rounded-[5px] accent-acc transition-transform duration-150 ease-ui active:scale-[0.96] {inputClass}"
 			onchange={handleChange}
 			{...rest as HTMLInputAttributes}
 		/>
 		{#if children}
 			{@render children()}
 		{:else if label}
-			<span>{label}</span>
+			<span class="text-[13px] text-ink">{label}</span>
 		{/if}
 	</label>
 {:else}
 	<label
-		class="relative inline-flex shrink-0 cursor-pointer items-center justify-center after:absolute after:-inset-2 {disabled
+		class="relative inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center {disabled
 			? 'pointer-events-none opacity-45'
 			: ''} {extraClass}"
 		data-tip={tooltip}
@@ -73,7 +73,7 @@
 			{indeterminate}
 			{disabled}
 			aria-label={ariaLabel}
-			class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-acc transition-transform duration-150 ease-ui active:scale-[0.98] {inputClass}"
+			class="h-[18px] w-[18px] shrink-0 cursor-pointer rounded-[5px] accent-acc transition-transform duration-150 ease-ui active:scale-[0.96] {inputClass}"
 			onchange={handleChange}
 			{...rest as HTMLInputAttributes}
 		/>

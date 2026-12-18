@@ -126,22 +126,22 @@
 	let sizeClass = $derived.by(() => {
 		if (variant === 'elevated' || variant === 'ref') return '';
 		if (variant === 'ghost') {
-			return size === 'sm' ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-xs';
+			return size === 'sm' ? 'h-8 px-2 text-[12.5px]' : 'h-9 px-2.5 text-[13px]';
 		}
-		if (size === 'sm') return '!h-7 !pl-2 !pr-1.5 text-xs';
-		if (size === 'lg') return '!h-9 !pl-3 !pr-2.5 text-sm';
-		return '';
+		if (size === 'sm') return '!h-8 !rounded-[8px] !pl-2.5 !pr-2 text-[12.5px]';
+		if (size === 'lg') return '!h-10 !rounded-[9px] !pl-3 !pr-2.5 text-[13.5px]';
+		return '!h-9 !rounded-[9px] text-[13px]';
 	});
 
 	let variantClass = $derived.by(() => {
 		if (variant === 'elevated') {
-			return 'inline-flex h-9 min-w-api-select items-center justify-between gap-2 rounded-r2 border-0 bg-sheet pl-3 pr-2.5 text-left text-sm font-semibold text-ink shadow-elev transition-[background-color,box-shadow,transform] duration-150 ease-ui hover:bg-sheet-h active:enabled:scale-[0.96] disabled:pointer-events-none disabled:opacity-45';
+			return 'inline-flex h-9 min-w-api-select items-center justify-between gap-2 rounded-[9px] border border-line-subtle bg-recessed pl-3 pr-2.5 text-left text-[13px] font-medium text-ink-strong transition-[background-color,border-color,transform] duration-150 ease-ui hover:border-line-interactive hover:bg-field-hover active:enabled:scale-[0.98] disabled:pointer-events-none disabled:opacity-45';
 		}
 		if (variant === 'ghost') {
-			return 'inline-flex items-center justify-between gap-1.5 rounded-r1 border-0 bg-transparent text-left text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:enabled:scale-[0.96] disabled:pointer-events-none disabled:opacity-45';
+			return 'inline-flex items-center justify-between gap-1.5 rounded-[8px] border border-transparent bg-transparent text-left text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink-strong active:enabled:scale-[0.98] disabled:pointer-events-none disabled:opacity-45';
 		}
 		if (variant === 'sheet') {
-			return 'bench-select bg-sheet hover:!bg-sheet-h';
+			return 'bench-select';
 		}
 		if (variant === 'ref') {
 			return 'bench-select w-ref-select flex-none justify-center !px-0 text-center';
@@ -393,11 +393,16 @@
 		</span>
 	{/if}
 	{#if variant !== 'ref' && !iconOnly}
-		<PhIcon
-			name="caret-down"
-			size={variant === 'elevated' ? 14 : size === 'sm' ? 11 : 12}
-			class="shrink-0 text-ink-muted transition-transform duration-150 ease-ui {open ? 'rotate-180' : ''}"
-		/>
+		<svg
+			width="8"
+			height="6"
+			viewBox="0 0 8 6"
+			fill="currentColor"
+			aria-hidden="true"
+			class="shrink-0 text-ink-subtle transition-transform duration-150 ease-ui {open ? 'rotate-180' : ''}"
+		>
+			<path d="M4 5.5L0.5 1h7L4 5.5z" />
+		</svg>
 	{/if}
 </button>
 
@@ -407,7 +412,7 @@
 		bind:this={menuEl}
 		in:subtleShift={MENU_IN}
 		out:subtleShift={MENU_OUT}
-		class="fixed z-50 flex flex-col overflow-hidden rounded-r2 bg-sheet shadow-pop {menuClass}"
+		class="overlay-bloom-cool fixed z-50 flex flex-col overflow-hidden rounded-[12px] {menuClass}"
 		style:transform-origin={menuStyle.bottom !== undefined ? 'bottom left' : 'top left'}
 		style:left="{menuStyle.left}px"
 		style:top={menuStyle.top !== undefined ? `${menuStyle.top}px` : undefined}
@@ -416,7 +421,7 @@
 		style:max-width="{menuStyle.maxWidth}px"
 	>
 		{#if searchable}
-			<div class="shrink-0 p-1 shadow-inset-line">
+			<div class="shrink-0 border-b border-line p-1.5">
 				<SearchInput
 					bind:value={searchQuery}
 					bind:inputEl={searchInputEl}
@@ -433,12 +438,12 @@
 			role="listbox"
 			aria-label={resolvedAriaLabel || placeholder}
 			tabindex={searchable ? undefined : -1}
-			class="min-h-0 flex-1 overflow-y-auto p-1 focus:outline-none"
+			class="min-h-0 flex-1 overflow-y-auto p-1.5 focus:outline-none"
 			style:max-height="{menuStyle.maxListHeight}px"
 			onkeydown={!searchable ? handleMenuKeydown : undefined}
 		>
 			{#if filteredOptions.length === 0}
-				<div class="px-2.5 py-2 text-center text-xs text-ink-muted">
+				<div class="px-2.5 py-2 text-center text-xs text-ink-subtle">
 					{emptyText}
 				</div>
 			{:else}
@@ -451,10 +456,10 @@
 						data-opt-idx={idx}
 						aria-selected={isSelected}
 						disabled={opt.disabled}
-						class="flex min-h-7 w-full items-center justify-between gap-2 rounded-r1 px-2 py-1 text-left text-xs {isSelected
-							? 'bg-sel font-medium text-ink'
+						class="flex min-h-[34px] w-full items-center justify-between gap-2 rounded-[7px] px-2.5 py-1 text-left text-[13px] transition-colors duration-100 ease-ui {isSelected
+							? 'bg-sel font-medium text-ink-strong'
 							: isHighlighted
-								? 'bg-hover text-ink'
+								? 'bg-hover text-ink-strong'
 								: 'text-ink hover:bg-hover'} {opt.disabled
 							? 'pointer-events-none opacity-45'
 							: ''}"
@@ -464,16 +469,16 @@
 						onclick={() => selectOption(opt)}
 					>
 						{#if opt.icon}
-							<PhIcon name={opt.icon} size={13} class="shrink-0 text-ink-muted" />
+							<PhIcon name={opt.icon} size={15} class="shrink-0 text-ink-muted" />
 						{/if}
 						<span class="min-w-0 flex-1 truncate {mono || opt.mono ? 'font-mono' : ''}">
 							{opt.label}
 						</span>
 						{#if opt.meta}
-							<span class="shrink-0 font-mono tabular-nums text-ink-muted">{opt.meta}</span>
+							<span class="shrink-0 font-mono text-[11px] tabular-nums text-ink-subtle">{opt.meta}</span>
 						{/if}
 						{#if isSelected}
-							<PhIcon name="check" size={13} class="shrink-0 text-acc" />
+							<PhIcon name="check" size={15} class="shrink-0 text-acc" />
 						{/if}
 					</button>
 				{/each}

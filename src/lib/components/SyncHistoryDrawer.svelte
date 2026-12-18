@@ -500,9 +500,8 @@
 	{#snippet footer()}
 		<Button disabled={store.syncReverting} onclick={() => (revertEntry = null)}>Cancel</Button>
 		<Button
-			variant="primary"
+			variant="default"
 			danger
-			class="!bg-danger !text-white hover:opacity-90"
 			disabled={store.syncReverting || revertTargetIds.length === 0}
 			onclick={() => void confirmRevert()}
 		>

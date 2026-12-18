@@ -358,16 +358,17 @@
 		class="py-1.5"
 	>
 		{#snippet leading()}
-			<span
-				class="h-2 w-2 shrink-0 rounded-full {runtimeStatus?.error
-					? 'bg-method-del'
+			<PhIcon
+				name="cpu"
+				size={15}
+				class="shrink-0 {runtimeStatus?.error
+					? 'text-danger'
 					: runtimeStatus?.running
-						? 'bg-method-get'
+						? 'text-acc'
 						: config.enabled
-							? 'bg-method-put'
-							: 'bg-ink-muted/35'}"
-				aria-hidden="true"
-			></span>
+							? 'text-warn'
+							: 'text-ink-subtle'}"
+			/>
 		{/snippet}
 		<span class="block truncate">Server</span>
 		<small class="block truncate font-mono text-xs font-normal tabular-nums text-ink-muted">
@@ -407,14 +408,15 @@
 					class="py-1.5"
 				>
 					{#snippet leading()}
-						<span
-							class="h-2 w-2 shrink-0 rounded-full {config.enabled && ep.enabled
-								? 'bg-method-get'
+						<PhIcon
+							name="plugs-connected"
+							size={14}
+							class="shrink-0 {config.enabled && ep.enabled
+								? 'text-acc'
 								: ep.enabled
-									? 'bg-method-put'
-									: 'bg-ink-muted/35'}"
-							aria-hidden="true"
-						></span>
+									? 'text-warn'
+									: 'text-ink-subtle'}"
+						/>
 					{/snippet}
 					<span class="block truncate">{ep.name || 'Untitled'}</span>
 					<small class="block truncate font-mono text-xs font-normal text-ink-muted">

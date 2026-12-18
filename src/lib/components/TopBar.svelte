@@ -76,7 +76,8 @@
   );
 </script>
 
-<header class="flex flex-none flex-wrap items-center gap-3 px-3 pb-2 pt-2.5">
+{#if store.mode !== "command"}
+<header class="flex min-h-[38px] flex-none flex-wrap items-center gap-2.5 px-0.5">
   {#if store.mode === "api"}
     <!-- API selector + Import WSDL -->
     <div class="inline-flex items-center gap-1.5">
@@ -150,7 +151,7 @@
 
     {#if activeMasterTarget}
       <form
-        class="flex h-8 min-w-52 flex-1 items-center rounded-r1 bg-sheet pl-2 pr-1 shadow-elev-s transition-shadow focus-within:shadow-inset-focus"
+        class="flex h-9 min-w-52 flex-1 items-center rounded-[9px] border border-line-subtle bg-recessed pl-2 pr-1 transition-[border-color,background-color] duration-150 ease-ui hover:border-line-interactive focus-within:border-line-focus focus-within:bg-field-hover"
         onsubmit={(e: SubmitEvent) => {
           e.preventDefault();
           void submitSyncPath();
@@ -256,5 +257,6 @@
     />
   {/if}
 </header>
+{/if}
 
 <ApiConfigModal {store} open={apiConfigOpen} onClose={() => (apiConfigOpen = false)} />

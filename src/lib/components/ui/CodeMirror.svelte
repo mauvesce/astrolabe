@@ -139,10 +139,10 @@
 			overflow: 'visible'
 		},
 		'& .cm-tooltip': {
-			backgroundColor: 'var(--sheet)',
-			color: 'var(--ink)',
-			border: 'none',
-			borderRadius: 'var(--r2)',
+			backgroundColor: 'var(--surface-overlay)',
+			color: 'var(--ink-primary)',
+			border: '1px solid var(--border-overlay)',
+			borderRadius: '12px',
 			boxShadow: 'var(--pop)',
 			fontFamily: 'var(--font-sans)',
 			fontSize: '12px',
@@ -176,10 +176,10 @@
 			fontSize: '11.5px'
 		},
 		'& .cm-tooltip.cm-tooltip-autocomplete': {
-			padding: '5px',
-			backgroundColor: 'var(--sheet)',
-			border: 'none',
-			borderRadius: 'var(--r2)',
+			padding: '6px',
+			backgroundColor: 'var(--surface-overlay)',
+			border: '1px solid var(--border-overlay)',
+			borderRadius: '12px',
 			boxShadow: 'var(--pop)'
 		},
 		'& .cm-tooltip.cm-tooltip-autocomplete > ul': {
@@ -389,16 +389,16 @@
 	}
 
 	function isDarkTheme(): boolean {
-		if (typeof document === 'undefined') return false;
-		return document.documentElement.dataset.theme === 'dark';
+		if (typeof document === 'undefined') return true;
+		return document.documentElement.dataset.theme !== 'light';
 	}
 
 	let containerClass = $derived.by(() => {
 		const base =
 			surface === 'field'
-				? 'flex flex-col overflow-hidden rounded-r1 bg-field shadow-inset-field transition-[box-shadow,background-color] hover:bg-field-hover focus-within:shadow-inset-focus'
+				? 'flex flex-col overflow-hidden rounded-[9px] border border-line-subtle bg-recessed transition-[border-color,background-color,box-shadow] hover:border-line-interactive focus-within:border-line-focus focus-within:bg-field-hover'
 				: surface === 'sheet'
-					? 'flex flex-col overflow-hidden bg-sheet'
+					? 'flex flex-col overflow-hidden bg-panel'
 					: 'flex flex-col overflow-hidden bg-transparent';
 		return [base, extraClass].filter(Boolean).join(' ');
 	});

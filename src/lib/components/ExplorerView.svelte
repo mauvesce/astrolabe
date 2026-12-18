@@ -194,7 +194,7 @@
 </script>
 
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 pb-2 {store.sidebarCollapsed.explorer
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.explorer
 		? 'lg:grid-cols-explorer-collapsed'
 		: 'lg:grid-cols-explorer'}"
 >
@@ -232,10 +232,10 @@
 	<!-- Center Request Sheet -->
 	<Sheet>
 		{#if ep && api}
-			<Toolbar class="!p-2">
+			<Toolbar borderBottom>
 				<div class="flex min-w-0 flex-1 items-center gap-2">
 					<Select
-						class="w-method-select flex-none font-semibold"
+						class="w-method-select flex-none font-medium"
 						aria-label="Method"
 						options={methodOptions}
 						value={ep.method}
@@ -269,12 +269,12 @@
 							name="terminal"
 							activeName="check"
 							active={copiedCurl}
-							class={copiedCurl ? 'text-method-get' : ''}
+							class={copiedCurl ? 'text-acc' : ''}
 						/>
 					</Button>
 
 					<Button
-						variant="primary"
+						variant="accent"
 						tooltip="Ctrl or Cmd + Enter"
 						disabled={store.responseLoading}
 						onclick={() => store.sendRequest()}
@@ -285,17 +285,17 @@
 				</div>
 			</Toolbar>
 
-			<div class="mx-4 mb-1 break-all rounded-r1 bg-field px-2.5 py-1.5 font-mono text-xs text-ink-muted">
+			<div class="border-b border-line bg-recessed px-4 py-1.5 break-all font-mono text-[12px] text-ink-muted">
 				{#each urlSegments as seg, idx (idx)}
 					{#if seg.unresolved}
-						<span class="font-semibold text-method-put">{seg.text}</span>
+						<span class="font-medium text-warn">{seg.text}</span>
 					{:else}
 						<span>{seg.text}</span>
 					{/if}
 				{/each}
 			</div>
 
-			<div class="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-1">
+			<div class="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-3">
 				<Field
 					label="Credential"
 					hint={viaConn ? `through ${viaConn.name}` : undefined}

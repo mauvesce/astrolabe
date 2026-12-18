@@ -270,14 +270,14 @@
 	];
 
 	const th =
-		'sticky top-0 z-10 whitespace-nowrap border-b border-line bg-field px-3 py-1.5 text-left text-xs font-medium text-ink-muted';
-	const td = 'border-b border-line px-3 py-1.5';
+		'sticky top-0 z-10 whitespace-nowrap border-b border-line bg-table-header px-3 py-2 text-left text-[12px] font-medium text-ink-muted';
+	const td = 'border-b border-line-subtle px-3 py-2';
 </script>
 
-<main class="flex min-h-0 flex-1 flex-col px-2 pb-2">
+<main class="flex min-h-0 flex-1 flex-col">
 	<Sheet minHeight={false} class="flex-1">
 		<!-- Header: mode switch + actions, then source -> target pickers -->
-		<div class="flex flex-col gap-2 px-3 py-2 shadow-inset-line">
+		<div class="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<div class="flex items-center gap-2">
 					<SegmentedControl
@@ -291,13 +291,13 @@
 						<Button
 							variant="ghost"
 							size="sm"
-							class="text-method-put"
+							class="text-warn"
 							onclick={() => {
 								store.settingsSection = 'connections';
 								store.modal = 'settings';
 							}}
 						>
-							<PhIcon name="warning" size={13} />
+							<PhIcon name="warning" size={14} />
 							<span>Configure connections</span>
 						</Button>
 					{/if}
@@ -306,7 +306,7 @@
 				<div class="ml-auto flex flex-wrap items-center gap-1.5">
 					{#if store.migSection === 'schema'}
 						<Button
-							variant="primary"
+							variant="accent"
 							size="sm"
 							disabled={store.migComparing || !canCompare}
 							onclick={() => store.compareMigrationSchemas()}
@@ -572,8 +572,15 @@
 												{/each}
 											</td>
 											<td class="{td} whitespace-nowrap">
-												<span class="inline-flex items-center gap-1.5 text-ink">
-													<span class="h-1.5 w-1.5 rounded-full {kindDotClass(diff.kind)}" aria-hidden="true"></span>
+												<span
+													class="inline-flex h-[22px] items-center rounded-[6px] px-2 text-[11.5px] font-medium {diff.kind === 'added'
+														? 'bg-acc-soft text-acc'
+														: diff.kind === 'modified'
+															? 'bg-warn-soft text-warn'
+															: diff.kind === 'removed'
+																? 'bg-danger-soft text-danger'
+																: 'bg-hover text-ink-muted'}"
+												>
 													{kindLabel(diff.kind)}
 												</span>
 											</td>
@@ -601,24 +608,12 @@
 					</div>
 
 					{#if store.migComparison}
-						<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-field px-3 py-1 text-xs tabular-nums text-ink-muted shadow-inset-top">
+						<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line bg-panel px-3 py-1.5 text-[12px] tabular-nums text-ink-muted">
 							<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-								<span class="inline-flex items-center gap-1.5">
-									<span class="h-1.5 w-1.5 rounded-full bg-method-get" aria-hidden="true"></span>
-									{store.migComparison.summary.added} added
-								</span>
-								<span class="inline-flex items-center gap-1.5">
-									<span class="h-1.5 w-1.5 rounded-full bg-method-put" aria-hidden="true"></span>
-									{store.migComparison.summary.modified} modified
-								</span>
-								<span class="inline-flex items-center gap-1.5">
-									<span class="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true"></span>
-									{store.migComparison.summary.removed} removed
-								</span>
-								<span class="inline-flex items-center gap-1.5">
-									<span class="h-1.5 w-1.5 rounded-full bg-ink-muted" aria-hidden="true"></span>
-									{store.migComparison.summary.matched} matched
-								</span>
+								<span class="text-acc">{store.migComparison.summary.added} added</span>
+								<span class="text-warn">{store.migComparison.summary.modified} modified</span>
+								<span class="text-danger">{store.migComparison.summary.removed} removed</span>
+								<span class="text-ink-subtle">{store.migComparison.summary.matched} matched</span>
 							</div>
 							<span>{selectedDiffCount} selected</span>
 						</div>

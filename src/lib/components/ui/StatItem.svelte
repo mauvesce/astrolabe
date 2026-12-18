@@ -27,8 +27,8 @@
 </script>
 
 <div class={extraClass}>
-	<div class="text-xs text-ink-muted">{label}</div>
-	<div class="mt-0.5 text-xs font-semibold tabular-nums {mono ? 'font-mono' : ''} {toneClass}">
+	<div class="text-[11.5px] text-ink-subtle">{label}</div>
+	<div class="mt-0.5 text-[12.5px] font-medium tabular-nums {mono ? 'font-mono' : ''} {toneClass}">
 		{value}
 	</div>
 </div>

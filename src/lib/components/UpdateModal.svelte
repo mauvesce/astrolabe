@@ -208,7 +208,6 @@
 				{#if st.phase !== 'downloading' && st.phase !== 'installing' && st.phase !== 'ready'}
 					<Button
 						variant="ghost"
-						size="sm"
 						disabled={st.phase === 'checking'}
 						onclick={() => void updater.check(false)}
 					>
@@ -223,14 +222,13 @@
 			</div>
 
 			<div class="ml-auto flex items-center gap-2">
-				<Button variant="ghost" size="sm" onclick={() => updater.closeModal()}>
+				<Button variant="ghost" onclick={() => updater.closeModal()}>
 					Close
 				</Button>
 
 				{#if !st.packageManaged && (st.phase === 'available' || st.phase === 'error') && rel?.downloadUrl}
 					<Button
 						variant="primary"
-						size="sm"
 						disabled={updater.busyAction}
 						onclick={() => void updater.download()}
 					>
@@ -240,7 +238,6 @@
 				{:else if st.phase === 'ready' && st.isDesktopApp}
 					<Button
 						variant="primary"
-						size="sm"
 						disabled={updater.busyAction}
 						onclick={() => void updater.installNow()}
 					>

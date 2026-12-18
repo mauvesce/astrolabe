@@ -343,9 +343,9 @@
 </script>
 
 <section
-  class="flex min-w-0 flex-col overflow-hidden bg-sheet {isPopout
+  class="flex min-w-0 flex-col overflow-hidden bg-surface-float {isPopout
     ? 'min-h-0 flex-1'
-    : 'min-h-sheet-sm rounded-r3 shadow-elev'}"
+    : 'min-h-sheet-sm rounded-[14px] border border-line'}"
 >
   <!-- Top Bar: Comparison Target, Diff Navigation, Edit, View Modes, Wrap, Reload, and Fullscreen -->
   <Toolbar borderBottom>

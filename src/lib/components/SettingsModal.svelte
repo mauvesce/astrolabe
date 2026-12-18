@@ -279,9 +279,9 @@
 				<span class="flex-1">{item.label}</span>
 				{#if item.id === 'general' && store.updater.hasUpdate}
 					<span
-						class="h-1.5 w-1.5 shrink-0 rounded-full bg-acc"
+						class="rounded-[5px] bg-acc-soft px-1.5 py-px font-mono text-[10px] font-medium text-acc"
 						aria-label="Update available"
-					></span>
+					>New</span>
 				{/if}
 			</button>
 		{/each}
@@ -673,16 +673,25 @@
 									</span>
 								</div>
 								<div class="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
-									<span
-										aria-hidden="true"
-										class="h-1.5 w-1.5 shrink-0 rounded-full {store.updater.state.phase === 'error'
-											? 'bg-danger'
+									<PhIcon
+										name={store.updater.state.phase === 'error'
+											? 'warning-circle'
 											: store.updater.state.phase === 'up-to-date' || store.updater.state.phase === 'ready'
-												? 'bg-method-get'
-												: store.updater.hasUpdate || store.updater.state.phase === 'checking'
-													? 'bg-acc'
-													: 'bg-ink-muted/40'}"
-									></span>
+												? 'check-circle'
+												: store.updater.state.phase === 'checking'
+													? 'arrows-clockwise'
+													: 'arrow-circle-up'}
+										size={14}
+										class="shrink-0 {store.updater.state.phase === 'error'
+											? 'text-danger'
+											: store.updater.state.phase === 'up-to-date' || store.updater.state.phase === 'ready'
+												? 'text-acc'
+												: store.updater.state.phase === 'checking'
+													? 'animate-spin text-acc'
+													: store.updater.hasUpdate
+														? 'text-acc'
+														: 'text-ink-subtle'}"
+									/>
 									<span>
 										{#if store.updater.state.phase === 'checking'}
 											Checking GitHub releases…

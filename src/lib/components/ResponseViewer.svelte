@@ -172,10 +172,10 @@
 
 <Sheet minHeight={false} class={extraClass}>
 	{#if headerLabel}
-		<div class="flex items-center justify-between gap-2 px-3 pt-2.5 text-xs font-semibold text-ink-muted">
+		<div class="flex h-10 items-center justify-between gap-2 border-b border-line bg-panel px-3 text-[12.5px] font-medium text-ink-muted">
 			<span class="truncate">{headerLabel}</span>
 			{#if response?.status}
-				<span class="font-mono font-normal tabular-nums">
+				<span class="font-mono text-[12px] font-normal tabular-nums {response.status >= 200 && response.status < 300 ? 'text-acc' : 'text-danger'}">
 					{response.status} {response.status >= 200 && response.status < 300 ? 'OK' : 'ERR'} · {response.ms} ms
 				</span>
 			{/if}
@@ -184,7 +184,7 @@
 
 	<!-- Top Toolbar OR Search Replacement Bar -->
 	{#if searchOpen}
-		<Toolbar borderBottom class="!p-2">
+		<Toolbar borderBottom>
 			<div class="flex min-w-0 flex-1 items-center gap-1.5">
 				<SearchInput
 					bind:inputEl={searchInputEl}
@@ -212,7 +212,7 @@
 			</div>
 		</Toolbar>
 	{:else}
-		<Toolbar class="!p-2">
+		<Toolbar borderBottom>
 			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 				<div class="flex shrink-0 items-center gap-1.5">
 					<Button
