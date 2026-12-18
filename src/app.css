@@ -46,11 +46,11 @@
 	--primary-hover: #f0f0f2;
 	--primary-ink: #111112;
 
-	--accent-mint: #86f4ad;
-	--accent-mint-hover: #99f8bb;
-	--accent-mint-ink: #0a1a10;
-	--accent-mint-soft: rgba(134, 244, 173, 0.14);
-	--accent-mint-border: rgba(134, 244, 173, 0.32);
+	--accent: #cba6f7;
+	--accent-hover: #d8b9fa;
+	--accent-ink: #160d24;
+	--accent-soft: rgba(203, 166, 247, 0.14);
+	--accent-border: rgba(203, 166, 247, 0.32);
 
 	--warn: #f0cf52;
 	--warn-ink: #141308;
@@ -67,6 +67,32 @@
 	--danger-soft: rgba(239, 103, 103, 0.14);
 	--danger-border: rgba(239, 103, 103, 0.3);
 
+	/* Interactive & Button Tokens (Dark) */
+	--focus-ring: rgba(255, 255, 255, 0.08);
+	--scrollbar-thumb: rgba(255, 255, 255, 0.1);
+	--scrollbar-thumb-hover: rgba(255, 255, 255, 0.18);
+	--btn-bg: transparent;
+	--btn-border: rgba(255, 255, 255, 0.12);
+	--btn-hover-bg: rgba(255, 255, 255, 0.06);
+	--btn-hover-border: rgba(255, 255, 255, 0.22);
+	--btn-pri-bg: rgba(255, 255, 255, 0.15);
+	--btn-pri-border: rgba(255, 255, 255, 0.28);
+	--btn-pri-ink: #ffffff;
+	--btn-pri-hover-bg: rgba(255, 255, 255, 0.22);
+	--btn-pri-hover-border: rgba(255, 255, 255, 0.38);
+	--btn-acc-bg: rgba(134, 244, 173, 0.14);
+	--btn-acc-border: rgba(134, 244, 173, 0.3);
+	--btn-acc-ink: #86f4ad;
+	--btn-acc-hover-bg: rgba(134, 244, 173, 0.22);
+	--btn-acc-hover-border: rgba(134, 244, 173, 0.46);
+	--btn-acc-hover-ink: #a3f7c0;
+	--btn-gh-hover-bg: rgba(255, 255, 255, 0.07);
+	--btn-danger-bg: rgba(239, 103, 103, 0.13);
+	--btn-danger-border: rgba(239, 103, 103, 0.3);
+	--btn-danger-hover-bg: rgba(239, 103, 103, 0.22);
+	--btn-danger-hover-border: rgba(239, 103, 103, 0.46);
+	--btn-danger-hover-ink: #ff9e9e;
+
 	/* Legacy alias tokens mapped cleanly to Matte Obsidian */
 	--bg: var(--canvas-bg);
 	--sheet: var(--surface-panel);
@@ -79,10 +105,10 @@
 	--field: var(--recessed-bg);
 	--field-h: #18181b;
 	--fline: rgba(255, 255, 255, 0.085);
-	--acc: var(--accent-mint);
-	--acc-h: var(--accent-mint-hover);
-	--acc-ink: var(--accent-mint-ink);
-	--acc-soft: var(--accent-mint-soft);
+	--acc: var(--accent);
+	--acc-h: var(--accent-hover);
+	--acc-ink: var(--accent-ink);
+	--acc-soft: var(--accent-soft);
 
 	--elev: 0 0 0 1px var(--border-hairline);
 	--elev-s: 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -156,11 +182,11 @@
 	--primary-hover: #242427;
 	--primary-ink: #ffffff;
 
-	--accent-mint: #168049;
-	--accent-mint-hover: #126b3d;
-	--accent-mint-ink: #ffffff;
-	--accent-mint-soft: rgba(22, 128, 73, 0.12);
-	--accent-mint-border: rgba(22, 128, 73, 0.32);
+	--accent: #8839ef;
+	--accent-hover: #7525e0;
+	--accent-ink: #ffffff;
+	--accent-soft: rgba(136, 57, 239, 0.10);
+	--accent-border: rgba(136, 57, 239, 0.28);
 
 	--warn: #a16207;
 	--warn-ink: #ffffff;
@@ -177,6 +203,32 @@
 	--danger-soft: rgba(198, 54, 54, 0.11);
 	--danger-border: rgba(198, 54, 54, 0.3);
 
+	/* Interactive & Button Tokens (Light) */
+	--focus-ring: rgba(17, 17, 18, 0.1);
+	--scrollbar-thumb: rgba(17, 17, 18, 0.16);
+	--scrollbar-thumb-hover: rgba(17, 17, 18, 0.28);
+	--btn-bg: transparent;
+	--btn-border: var(--border-interactive);
+	--btn-hover-bg: rgba(17, 17, 18, 0.05);
+	--btn-hover-border: var(--border-focus);
+	--btn-pri-bg: rgba(17, 17, 18, 0.88);
+	--btn-pri-border: rgba(17, 17, 18, 0.92);
+	--btn-pri-ink: #ffffff;
+	--btn-pri-hover-bg: #111112;
+	--btn-pri-hover-border: #111112;
+	--btn-acc-bg: rgba(22, 128, 73, 0.12);
+	--btn-acc-border: rgba(22, 128, 73, 0.3);
+	--btn-acc-ink: #126b3d;
+	--btn-acc-hover-bg: rgba(22, 128, 73, 0.19);
+	--btn-acc-hover-border: rgba(22, 128, 73, 0.44);
+	--btn-acc-hover-ink: #0e5832;
+	--btn-gh-hover-bg: rgba(17, 17, 18, 0.06);
+	--btn-danger-bg: rgba(198, 54, 54, 0.11);
+	--btn-danger-border: rgba(198, 54, 54, 0.3);
+	--btn-danger-hover-bg: rgba(198, 54, 54, 0.18);
+	--btn-danger-hover-border: rgba(198, 54, 54, 0.4);
+	--btn-danger-hover-ink: #9e2222;
+
 	--bg: var(--canvas-bg);
 	--sheet: var(--surface-panel);
 	--sheet-h: #f5f5f7;
@@ -188,10 +240,10 @@
 	--field: var(--recessed-bg);
 	--field-h: #e8e8eb;
 	--fline: rgba(17, 17, 18, 0.13);
-	--acc: var(--accent-mint);
-	--acc-h: var(--accent-mint-hover);
-	--acc-ink: var(--accent-mint-ink);
-	--acc-soft: var(--accent-mint-soft);
+	--acc: var(--accent);
+	--acc-h: var(--accent-hover);
+	--acc-ink: var(--accent-ink);
+	--acc-soft: var(--accent-soft);
 
 	--elev: 0 0 0 1px var(--border-hairline);
 	--elev-s: 0 0 0 1px rgba(17, 17, 18, 0.1);
@@ -277,26 +329,14 @@
 	}
 
 	::-webkit-scrollbar-thumb {
-		background: rgba(255, 255, 255, 0.1);
+		background: var(--scrollbar-thumb);
 		border-radius: 999px;
 		border: 2px solid transparent;
 		background-clip: padding-box;
 	}
 
 	::-webkit-scrollbar-thumb:hover {
-		background: rgba(255, 255, 255, 0.18);
-		border: 2px solid transparent;
-		background-clip: padding-box;
-	}
-
-	:root[data-theme='light'] ::-webkit-scrollbar-thumb {
-		background: rgba(17, 17, 18, 0.16);
-		border: 2px solid transparent;
-		background-clip: padding-box;
-	}
-
-	:root[data-theme='light'] ::-webkit-scrollbar-thumb:hover {
-		background: rgba(17, 17, 18, 0.28);
+		background: var(--scrollbar-thumb-hover);
 		border: 2px solid transparent;
 		background-clip: padding-box;
 	}
@@ -354,13 +394,7 @@
 		outline: 0;
 		border-color: var(--border-focus);
 		background-color: var(--field-h);
-		box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
-	}
-
-	:root[data-theme='light'] .bench-input:focus-visible,
-	:root[data-theme='light'] .bench-select:focus-visible,
-	:root[data-theme='light'] .bench-textarea:focus-visible {
-		box-shadow: 0 0 0 2px rgba(17, 17, 18, 0.1);
+		box-shadow: 0 0 0 2px var(--focus-ring);
 	}
 
 	.bench-input::placeholder,
@@ -392,7 +426,7 @@
 		font-size: 12.5px;
 	}
 
-	/* Buttons — Matte Obsidian Translucent Aesthetic */
+	/* Buttons — Matte Obsidian Translucent Aesthetic (flat specificity via tokens) */
 	.bench-btn {
 		position: relative;
 		display: inline-flex;
@@ -401,9 +435,9 @@
 		gap: 6px;
 		height: 36px;
 		padding: 0 14px;
-		border: 1px solid rgba(255, 255, 255, 0.12);
+		border: 1px solid var(--btn-border);
 		border-radius: 9px;
-		background: transparent;
+		background: var(--btn-bg);
 		color: var(--ink-primary);
 		font-size: 13px;
 		font-weight: 500;
@@ -417,19 +451,9 @@
 			opacity 0.15s var(--ease);
 	}
 
-	:root[data-theme='light'] .bench-btn {
-		background: transparent;
-		border-color: var(--border-interactive);
-	}
-
 	.bench-btn:hover {
-		background: rgba(255, 255, 255, 0.06);
-		border-color: rgba(255, 255, 255, 0.22);
-	}
-
-	:root[data-theme='light'] .bench-btn:hover {
-		background: rgba(17, 17, 18, 0.05);
-		border-color: var(--border-focus);
+		background: var(--btn-hover-bg);
+		border-color: var(--btn-hover-border);
 	}
 
 	.bench-btn:active {
@@ -443,53 +467,30 @@
 
 	/* Primary (Frosted Matte High-Emphasis CTA) */
 	.bench-btn-pri {
-		background: rgba(255, 255, 255, 0.15);
-		color: #ffffff;
-		border-color: rgba(255, 255, 255, 0.28);
+		background: var(--btn-pri-bg);
+		color: var(--btn-pri-ink);
+		border-color: var(--btn-pri-border);
 		font-weight: 500;
 	}
 
 	.bench-btn-pri:hover {
-		background: rgba(255, 255, 255, 0.22);
-		color: #ffffff;
-		border-color: rgba(255, 255, 255, 0.38);
-	}
-
-	:root[data-theme='light'] .bench-btn-pri {
-		background: rgba(17, 17, 18, 0.88);
-		color: #ffffff;
-		border-color: rgba(17, 17, 18, 0.92);
-	}
-
-	:root[data-theme='light'] .bench-btn-pri:hover {
-		background: #111112;
-		border-color: #111112;
+		background: var(--btn-pri-hover-bg);
+		color: var(--btn-pri-ink);
+		border-color: var(--btn-pri-hover-border);
 	}
 
 	/* Signature Accent (Translucent Soft Mint — Run / Apply / Send / Sync) */
 	.bench-btn-acc {
-		background: rgba(134, 244, 173, 0.14);
-		color: #86f4ad;
-		border-color: rgba(134, 244, 173, 0.3);
+		background: var(--btn-acc-bg);
+		color: var(--btn-acc-ink);
+		border-color: var(--btn-acc-border);
 		font-weight: 500;
 	}
 
 	.bench-btn-acc:hover {
-		background: rgba(134, 244, 173, 0.22);
-		color: #a3f7c0;
-		border-color: rgba(134, 244, 173, 0.46);
-	}
-
-	:root[data-theme='light'] .bench-btn-acc {
-		background: rgba(22, 128, 73, 0.12);
-		color: #126b3d;
-		border-color: rgba(22, 128, 73, 0.3);
-	}
-
-	:root[data-theme='light'] .bench-btn-acc:hover {
-		background: rgba(22, 128, 73, 0.19);
-		color: #0e5832;
-		border-color: rgba(22, 128, 73, 0.44);
+		background: var(--btn-acc-hover-bg);
+		color: var(--btn-acc-hover-ink);
+		border-color: var(--btn-acc-hover-border);
 	}
 
 	/* Outline */
@@ -512,32 +513,22 @@
 	}
 
 	.bench-btn-gh:hover {
-		background: rgba(255, 255, 255, 0.07);
+		background: var(--btn-gh-hover-bg);
 		border-color: transparent;
 		color: var(--ink-strong);
 	}
 
-	:root[data-theme='light'] .bench-btn-gh:hover {
-		background: rgba(17, 17, 18, 0.06);
-	}
-
 	/* Destructive (Translucent Rose) */
 	.bench-btn-danger {
-		background: rgba(239, 103, 103, 0.13);
+		background: var(--btn-danger-bg);
 		color: var(--danger);
-		border-color: rgba(239, 103, 103, 0.3);
+		border-color: var(--btn-danger-border);
 	}
 
 	.bench-btn-danger:hover {
-		background: rgba(239, 103, 103, 0.22);
-		color: #ff9e9e;
-		border-color: rgba(239, 103, 103, 0.46);
-	}
-
-	:root[data-theme='light'] .bench-btn-danger:hover {
-		background: rgba(198, 54, 54, 0.18);
-		color: #9e2222;
-		border-color: rgba(198, 54, 54, 0.4);
+		background: var(--btn-danger-hover-bg);
+		color: var(--btn-danger-hover-ink);
+		border-color: var(--btn-danger-hover-border);
 	}
 
 	.bench-btn-gh.bench-btn-danger-ghost {
@@ -547,7 +538,8 @@
 	}
 
 	.bench-btn-gh.bench-btn-danger-ghost:hover {
-		background: rgba(239, 103, 103, 0.14);
+		background: var(--danger-soft);
+		border-color: transparent;
 		color: var(--danger);
 	}
 
@@ -616,10 +608,10 @@
 	}
 
 	.jt mark {
-		background: var(--accent-mint-soft);
+		background: var(--accent-soft);
 		color: inherit;
 		border-radius: 3px;
-		box-shadow: 0 0 0 1px var(--accent-mint-soft);
+		box-shadow: 0 0 0 1px var(--accent-soft);
 	}
 
 	.row-reveal .row-action {
@@ -780,22 +772,22 @@
 	}
 
 	.bench-progress::-webkit-progress-value {
-		background: var(--accent-mint);
+		background: var(--accent);
 		border-radius: 999px;
 		transition: width 0.18s var(--ease);
 	}
 
 	.bench-progress::-moz-progress-bar {
-		background: var(--accent-mint);
+		background: var(--accent);
 		border-radius: 999px;
 	}
 
 	.bench-progress-done::-webkit-progress-value {
-		background: var(--accent-mint);
+		background: var(--accent);
 	}
 
 	.bench-progress-done::-moz-progress-bar {
-		background: var(--accent-mint);
+		background: var(--accent);
 	}
 
 	.bench-progress-error::-webkit-progress-value {
@@ -820,7 +812,7 @@
 		inset: 0 auto 0 0;
 		width: 38%;
 		border-radius: 999px;
-		background: var(--accent-mint);
+		background: var(--accent);
 		animation: bench-progress-slide 1.25s var(--ease) infinite;
 	}
 

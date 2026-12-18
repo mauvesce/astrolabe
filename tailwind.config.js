@@ -51,11 +51,11 @@ export default {
 					ink: 'var(--primary-ink)'
 				},
 				acc: {
-					DEFAULT: 'var(--accent-mint)',
-					hover: 'var(--accent-mint-hover)',
-					ink: 'var(--accent-mint-ink)',
-					soft: 'var(--accent-mint-soft)',
-					border: 'var(--accent-mint-border)'
+					DEFAULT: 'var(--accent)',
+					hover: 'var(--accent-hover)',
+					ink: 'var(--accent-ink)',
+					soft: 'var(--accent-soft)',
+					border: 'var(--accent-border)'
 				},
 				warn: {
 					DEFAULT: 'var(--warn)',
