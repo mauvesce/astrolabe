@@ -311,7 +311,11 @@
 
 <div
 	bind:this={paneEl}
-	class="{paneSizeClass} {extraClass}"
+	class="{paneSizeClass} {!resizing
+		? isHorizontal
+			? 'transition-[width] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
+			: 'transition-[height] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none'
+		: ''} {extraClass}"
 	style:width={!disabled && responsive === 'always' && isHorizontal && effectivePx !== null
 		? `${effectivePx}px`
 		: undefined}

@@ -99,7 +99,7 @@
 		{/if}
 	</div>
 {:else if store.mode === 'api' || store.mode === 'sync' || store.mode === 'export'}
-	<div class="flex flex-none flex-col gap-2 border-b border-line p-2 {extraClass}">
+	<div class="flex flex-none flex-col gap-2 {extraClass}">
 		{#if store.mode === 'api'}
 			<div class="flex items-center gap-1">
 				<Select

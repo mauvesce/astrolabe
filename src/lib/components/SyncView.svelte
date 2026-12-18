@@ -380,7 +380,7 @@
 
 <div class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
 <main
-	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.sync
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 transition-[grid-template-columns] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none {store.sidebarCollapsed.sync
 		? 'lg:grid-cols-split-collapsed'
 		: 'lg:grid-cols-split'}"
 >
