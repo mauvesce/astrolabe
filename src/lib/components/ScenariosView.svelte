@@ -16,6 +16,7 @@
 	import { PANEL_IN, PANEL_OUT, subtleShift } from './ui/transitions';
 	import ResponseViewer from './ResponseViewer.svelte';
 	import VariableAutocompleteInput from './VariableAutocompleteInput.svelte';
+	import WorkspaceSidebarHeader from './WorkspaceSidebarHeader.svelte';
 	import {
 		Button,
 		CodeMirror,
@@ -372,6 +373,9 @@
 		searchPlaceholder="Search scenarios…"
 		searchAriaLabel="Search scenarios"
 	>
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} />
+		{/snippet}
 		{#if filteredScenarios.length === 0 && scenarioFilter.trim()}
 			<EmptyState compact description="No matching scenarios." />
 		{:else}

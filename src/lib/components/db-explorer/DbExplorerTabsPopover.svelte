@@ -183,16 +183,15 @@
 </script>
 
 {#if explorer.tabs.length > 0}
-	<button
-		bind:this={triggerEl}
-		type="button"
+	<Button
+		bind:ref={triggerEl}
+		variant="ghost"
+		size="sm"
+		iconOnly
 		aria-haspopup="listbox"
 		aria-expanded={open}
 		aria-label={`Open tabs (${explorer.tabs.length})`}
-		data-tip={`Open tabs (${explorer.tabs.length})`}
-		class="inline-flex h-6 items-center gap-1 rounded-r1 px-1.5 font-mono text-[11px] tabular-nums transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] {open
-			? 'bg-sel text-ink'
-			: 'text-ink-muted hover:bg-hover hover:text-ink'}"
+		tooltip={`Open tabs (${explorer.tabs.length})`}
 		onclick={() => {
 			if (open) {
 				closeMenu(false);
@@ -201,9 +200,8 @@
 			}
 		}}
 	>
-		<PhIcon name="stack" size={12} />
-		<span>{explorer.tabs.length}</span>
-	</button>
+		<PhIcon name="plus" size={15} />
+	</Button>
 {/if}
 
 {#if open}

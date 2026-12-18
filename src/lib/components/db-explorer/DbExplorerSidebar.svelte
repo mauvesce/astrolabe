@@ -11,6 +11,7 @@
 		DbExplorerViewDef
 	} from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
+	import WorkspaceSidebarHeader from '../WorkspaceSidebarHeader.svelte';
 	import { Button, Input, PopoverMenu, ResizableContainer, Sidebar } from '../ui';
 
 	interface Props {
@@ -171,6 +172,9 @@
 		searchPlaceholder="Filter connections, tables…"
 		searchAriaLabel="Filter database objects"
 	>
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} />
+		{/snippet}
 	{#snippet headerActions()}
 		<Button
 			variant="ghost"

@@ -25,10 +25,10 @@
 	}: Props = $props();
 
 	let toneClass = $derived.by(() => {
-		if (tone === 'error') return 'border-danger/25 bg-danger-soft text-danger';
-		if (tone === 'warning') return 'border-warn/25 bg-warn-soft text-warn';
-		if (tone === 'success') return 'border-acc/25 bg-acc-soft text-acc';
-		if (tone === 'info') return 'border-info/25 bg-info-soft text-info';
+		if (tone === 'error') return 'border-danger-border bg-danger-soft text-danger';
+		if (tone === 'warning') return 'border-warn-border bg-warn-soft text-warn';
+		if (tone === 'success') return 'border-acc-border bg-acc-soft text-acc';
+		if (tone === 'info') return 'border-info-border bg-info-soft text-info';
 		return 'border-line-subtle bg-recessed text-ink-muted';
 	});
 

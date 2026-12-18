@@ -39,7 +39,7 @@
 		: icon
 			? 'h-7 pl-2 pr-2.5 text-[12px]'
 			: 'h-7 px-2.5 text-[12px]'} {active
-		? 'border-acc/30 bg-acc-soft text-acc'
+		? 'border-acc-border bg-acc-soft text-acc'
 		: 'border-line-subtle bg-recessed text-ink-muted hover:border-line-interactive hover:text-ink-strong'} {disabled
 		? 'pointer-events-none opacity-45'
 		: ''} {extraClass}"

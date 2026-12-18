@@ -9,6 +9,7 @@
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ApiField, AuthInjection, CredentialDefinition } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
+	import WorkspaceSidebarHeader from './WorkspaceSidebarHeader.svelte';
 	import {
 		Button,
 		CodeMirror,
@@ -617,6 +618,9 @@
 		searchPlaceholder={sideTab === 'credentials' ? 'Search credentials…' : 'Search queries…'}
 		searchAriaLabel={sideTab === 'credentials' ? 'Search credentials' : 'Search queries'}
 	>
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} />
+		{/snippet}
 		{#snippet titleSlot()}
 			<div
 				class="flex h-11 flex-none items-center justify-between border-b border-line px-3"

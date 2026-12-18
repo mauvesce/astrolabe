@@ -4,7 +4,7 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type AppMode = 'api' | 'command' | 'sync' | 'export';
 export type ApiTab = 'explorer' | 'scenarios' | 'credentials';
 export type DbTab = 'explorer' | 'migration' | 'importer';
-export type SettingsSection = 'connections' | 'mcp' | 'general';
+export type SettingsSection = 'connections' | 'mcp' | 'keybinds' | 'general';
 
 export interface ApiField {
 	key: string;
@@ -180,6 +180,8 @@ export interface WorkspaceSettings {
 	defaultApi: string;
 	sidebarWidths?: Record<string, number>;
 	dbExplorerCopyFormat?: string;
+	/** Custom keybind overrides keyed by KeybindId. Empty string disables a binding. */
+	keybinds?: Record<string, string>;
 }
 
 export type SyncTargetType = 'ssh' | 'local';

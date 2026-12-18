@@ -54,22 +54,26 @@ export default {
 					DEFAULT: 'var(--accent-mint)',
 					hover: 'var(--accent-mint-hover)',
 					ink: 'var(--accent-mint-ink)',
-					soft: 'var(--accent-mint-soft)'
+					soft: 'var(--accent-mint-soft)',
+					border: 'var(--accent-mint-border)'
 				},
 				warn: {
 					DEFAULT: 'var(--warn)',
 					ink: 'var(--warn-ink)',
-					soft: 'var(--warn-soft)'
+					soft: 'var(--warn-soft)',
+					border: 'var(--warn-border)'
 				},
 				info: {
 					DEFAULT: 'var(--info)',
 					ink: 'var(--info-ink)',
-					soft: 'var(--info-soft)'
+					soft: 'var(--info-soft)',
+					border: 'var(--info-border)'
 				},
 				danger: {
 					DEFAULT: 'var(--danger)',
 					strong: 'var(--danger-strong)',
-					soft: 'var(--danger-soft)'
+					soft: 'var(--danger-soft)',
+					border: 'var(--danger-border)'
 				},
 				scrim: 'var(--scrim)',
 				method: {

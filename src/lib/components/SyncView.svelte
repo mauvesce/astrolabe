@@ -7,6 +7,7 @@
 	import SyncDiffViewer from './SyncDiffViewer.svelte';
 	import SyncDirectoriesModal from './SyncDirectoriesModal.svelte';
 	import SyncHistoryDrawer from './SyncHistoryDrawer.svelte';
+	import WorkspaceSidebarHeader from './WorkspaceSidebarHeader.svelte';
 	import {
 		Button,
 		EmptyState,
@@ -31,6 +32,29 @@
 	let fileFilter = $state<string>('');
 	let confirmSyncOpen = $state<boolean>(false);
 	let confirmPathOverride = $state<string | undefined>(undefined);
+	let syncPathDraft = $state<string>('');
+	let syncPathInputEl = $state<HTMLInputElement | null>(null);
+
+	let currentSyncPath = $derived(store.syncSelectedPath || store.syncCurrentDir || '');
+
+	$effect(() => {
+		syncPathDraft = currentSyncPath;
+	});
+
+	async function submitSyncPath() {
+		await store.jumpToSyncPath(syncPathDraft.trim());
+		if (!store.syncError) {
+			syncPathInputEl?.blur();
+		}
+	}
+
+	function navigateToSyncRoot() {
+		syncPathDraft = '';
+		store.syncCurrentDir = '';
+		store.syncSelectedPath = '';
+		store.syncPushResult = null;
+		void store.refreshSyncCompare();
+	}
 
 	function isLocalTarget(target: SyncTarget): boolean {
 		return target.type === 'local';
@@ -151,8 +175,8 @@
 <div class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
 <main
 	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.sync
-		? 'lg:grid-cols-sync-collapsed'
-		: 'lg:grid-cols-sync'}"
+		? 'lg:grid-cols-split-collapsed'
+		: 'lg:grid-cols-split'}"
 >
 	<!-- Pane 1: Servers & Working Directories -->
 	<Sidebar
@@ -160,53 +184,23 @@
 		onToggleCollapse={() => store.toggleSidebar('sync')}
 		expandLabel="Expand servers sidebar"
 		collapseLabel="Collapse sidebar"
+		title="Directories"
 	>
-		{#snippet titleSlot()}
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} onOpenSyncSettings={() => openDirectoriesModal()} />
+		{/snippet}
+		{#snippet headerActions()}
 			{#if sw}
-				<div class="flex h-11 flex-none items-center gap-1 border-b border-line px-2">
-					<Input
-						variant="title"
-						aria-label="Sync workspace name"
-						value={sw.name}
-						class="h-8 min-w-0 flex-1 text-[13px] font-medium"
-						oninput={(e: Event) => {
-							sw.name = (e.currentTarget as HTMLInputElement).value;
-							store.debouncePersist(() => store.persistSyncWorkspace(sw));
-						}}
-					/>
-					<Button
-						variant="ghost"
-						iconOnly
-						aria-label="Delete sync workspace"
-						tooltip="Delete sync workspace"
-						onclick={() => store.deleteSyncWorkspace(sw.id)}
-					>
-						<PhIcon name="trash" size={15} />
-					</Button>
-					<Button
-						variant="ghost"
-						iconOnly
-						aria-label="Collapse servers sidebar"
-						tooltip="Collapse sidebar"
-						onclick={() => store.toggleSidebar('sync')}
-					>
-						<PhIcon name="sidebar-simple" size={16} />
-					</Button>
-				</div>
-
-				<div class="flex h-9 flex-none items-center justify-between border-b border-line px-3 text-[12px] font-medium text-ink-muted">
-					<span>Directories</span>
-					<Button
-						variant="ghost"
-						size="xs"
-						iconOnly
-						aria-label="Manage directories"
-						tooltip="Manage directories"
-						onclick={() => openDirectoriesModal()}
-					>
-						<PhIcon name="sliders" size={14} />
-					</Button>
-				</div>
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					aria-label="Manage directories"
+					tooltip="Manage directories"
+					onclick={() => openDirectoriesModal()}
+				>
+					<PhIcon name="sliders" size={14} />
+				</Button>
 			{/if}
 		{/snippet}
 
@@ -297,6 +291,71 @@
 	</Sidebar>
 
 	{#if sw}
+		<!-- Right Main Container: Full-width Quick Jump Path Bar + Master Files + Diff Viewer -->
+		<div class="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden">
+			{#if masterTarget}
+				<form
+					class="flex h-10 flex-none items-center rounded-[12px] border border-line bg-surface-float pl-2.5 pr-1.5 transition-[border-color,background-color] duration-150 ease-ui hover:border-line-interactive focus-within:border-line-focus focus-within:bg-field-hover"
+					onsubmit={(e: SubmitEvent) => {
+						e.preventDefault();
+						void submitSyncPath();
+					}}
+				>
+					<button
+						type="button"
+						class="inline-flex shrink-0 items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-[12.5px] font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink-strong active:scale-[0.98]"
+						data-tip={masterTarget.workingDir
+							? `Go to root (${masterTarget.workingDir})`
+							: 'Go to working directory root'}
+						onclick={navigateToSyncRoot}
+					>
+						<PhIcon name="hard-drives" size={14} class="shrink-0 text-ink-muted" />
+						<span class="max-w-52 truncate">
+							{masterTarget.label || masterTarget.workingDir}
+						</span>
+					</button>
+					<span
+						class="shrink-0 select-none px-1 font-mono text-xs text-ink-subtle"
+						aria-hidden="true"
+					>
+						/
+					</span>
+					<input
+						bind:this={syncPathInputEl}
+						type="text"
+						bind:value={syncPathDraft}
+						class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-[12.5px] text-ink placeholder:text-ink-subtle focus:outline-none focus-visible:outline-none"
+						placeholder="Jump to path/to/dir or file…"
+						aria-label="Current directory or file path"
+						autocomplete="off"
+						autocorrect="off"
+						autocapitalize="off"
+						spellcheck={false}
+						onkeydown={(e: KeyboardEvent) => {
+							if (e.key === 'Escape') {
+								syncPathDraft = currentSyncPath;
+								syncPathInputEl?.blur();
+							}
+						}}
+					/>
+					{#if syncPathDraft.trim() !== currentSyncPath}
+						<Button
+							type="submit"
+							variant="ghost"
+							size="xs"
+							iconOnly
+							class="shrink-0 text-acc"
+							disabled={store.syncLoading}
+							aria-label="Go to path"
+							tooltip="Jump to path (Enter)"
+						>
+							<PhIcon name="arrow-right" size={14} />
+						</Button>
+					{/if}
+				</form>
+			{/if}
+
+			<div class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[minmax(220px,280px)_minmax(360px,1fr)]">
 		<!-- Pane 2: Master Files & Directories -->
 		<Sheet>
 			<!-- Header & Sync Action -->
@@ -554,8 +613,10 @@
 			onToggleIncludeMaster={(include) => store.setSyncCustomMasterIncludeMaster(include)}
 			onExitCustomMaster={() => store.clearSyncCustomMaster()}
 		/>
+			</div>
+		</div>
 	{:else}
-		<Sheet class="grid place-items-center p-8 text-center text-ink-muted lg:col-span-2">
+		<Sheet class="grid place-items-center p-8 text-center text-ink-muted">
 			<EmptyState description="Create a Sync workspace to map directories across your SSH servers and compare diffs.">
 				<Button variant="primary" onclick={createSyncWorkspace}>
 					<PhIcon name="plus" size={15} />

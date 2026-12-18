@@ -16,6 +16,7 @@
 	} from '$lib/types/workspace';
 	import { highlightLines } from '$lib/utils/code-diff';
 	import PhIcon from './PhIcon.svelte';
+	import WorkspaceSidebarHeader from './WorkspaceSidebarHeader.svelte';
 	import {
 		Button,
 		Checkbox,
@@ -276,10 +277,12 @@
 
 <main class="flex min-h-0 flex-1 flex-col">
 	<Sheet minHeight={false} class="flex-1">
-		<!-- Header: mode switch + actions, then source -> target pickers -->
+		<!-- Header: workspace & module switcher + mode switch + actions, then source -> target pickers -->
 		<div class="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
 			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2">
+					<WorkspaceSidebarHeader {store} layout="inline" />
+					<span aria-hidden="true" class="mx-0.5 hidden h-5 w-px bg-line sm:inline-block"></span>
 					<SegmentedControl
 						items={sections}
 						bind:value={store.migSection}

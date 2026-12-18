@@ -57,6 +57,14 @@ import type {
 	WorkspaceData,
 	WorkspaceUiState
 } from '$lib/types/workspace';
+import {
+	KEYBIND_BY_ID,
+	formatChord,
+	matchesKeybind as matchKeybindUtil,
+	normalizeChord,
+	resolveKeybindChord,
+	type KeybindId
+} from '$lib/utils/keybinds';
 import { DbExplorerStore } from './db-explorer.svelte';
 import { UpdaterStore } from './updater.svelte';
 
@@ -881,7 +889,12 @@ export class WorkspaceStore {
 		this.normalizeSelections();
 
 		const settingsParam = search.get('settings');
-		if (settingsParam === 'connections' || settingsParam === 'mcp' || settingsParam === 'general') {
+		if (
+			settingsParam === 'connections' ||
+			settingsParam === 'mcp' ||
+			settingsParam === 'keybinds' ||
+			settingsParam === 'general'
+		) {
 			this.modal = 'settings';
 			this.settingsSection = settingsParam;
 			const itemParam = search.get('item');
@@ -1277,6 +1290,65 @@ export class WorkspaceStore {
 		return this.persistSettings(undefined, true);
 	}
 
+	getKeybind(id: KeybindId): string {
+		return resolveKeybindChord(id, this.data.settings.keybinds);
+	}
+
+	formatKeybind(id: KeybindId): string {
+		return formatChord(this.getKeybind(id));
+	}
+
+	matchesKeybind(e: KeyboardEvent, id: KeybindId): boolean {
+		return matchKeybindUtil(e, id, this.data.settings.keybinds);
+	}
+
+	async setKeybind(id: KeybindId, chord: string): Promise<void> {
+		const normalized = normalizeChord(chord);
+		const defaultChord = KEYBIND_BY_ID[id]?.defaultChord ?? '';
+		const next: Record<string, string> = { ...(this.data.settings.keybinds ?? {}) };
+		if (normalized === defaultChord) {
+			delete next[id];
+		} else {
+			next[id] = normalized;
+		}
+		this.data.settings.keybinds = Object.keys(next).length > 0 ? next : undefined;
+		await this.persistSettings();
+	}
+
+	async resetKeybind(id: KeybindId): Promise<void> {
+		if (!this.data.settings.keybinds) return;
+		const next: Record<string, string> = { ...this.data.settings.keybinds };
+		delete next[id];
+		this.data.settings.keybinds = Object.keys(next).length > 0 ? next : undefined;
+		await this.persistSettings();
+	}
+
+	async resetAllKeybinds(): Promise<void> {
+		if (!this.data.settings.keybinds) return;
+		this.data.settings.keybinds = undefined;
+		await this.persistSettings();
+	}
+
+	toggleActiveSidebar(): void {
+		if (this.mode === 'command') {
+			this.toggleSidebar('command');
+		} else if (this.mode === 'sync') {
+			this.toggleSidebar('sync');
+		} else if (this.mode === 'export') {
+			if (this.dbTab === 'importer') {
+				this.toggleSidebar('importer');
+			} else if (this.dbTab === 'explorer') {
+				this.toggleSidebar('dbExplorer');
+			}
+		} else if (this.tab === 'scenarios') {
+			this.toggleSidebar('scenarios');
+		} else if (this.tab === 'credentials') {
+			this.toggleSidebar('credentials');
+		} else {
+			this.toggleSidebar('explorer');
+		}
+	}
+
 	async sendRequest(): Promise<void> {
 		const api = this.activeApi;
 		const ep = this.activeEndpoint;
@@ -1600,6 +1672,18 @@ export class WorkspaceStore {
 			method: 'DELETE',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ id })
+		});
+	}
+
+	async deleteApi(apiId: string): Promise<void> {
+		this.data.apis = this.data.apis.filter((a) => a.id !== apiId);
+		this.data.credentials = this.data.credentials.filter((c) => c.api !== apiId);
+		this.data.scenarios = this.data.scenarios.filter((s) => s.api !== apiId);
+		if (this.activeApiId === apiId) {
+			this.selectApi(this.data.apis[0]?.id || '');
+		}
+		await fetch(`/api/apis/${encodeURIComponent(apiId)}`, {
+			method: 'DELETE'
 		});
 	}
 

@@ -422,36 +422,66 @@
 
 	let activePendingCount = $derived(activeTab ? explorer.getPendingCount(activeTab) : 0);
 
+	function hasBlockingDbModal(): boolean {
+		return Boolean(
+			store.modal ||
+				explorer.commandPaletteOpen ||
+				explorer.schemaModal?.open ||
+				explorer.ddlModal?.open ||
+				explorer.dbModal?.open ||
+				explorer.visibleDbModal?.open ||
+				explorer.customFromModal?.open ||
+				explorer.saveQueryModal?.open ||
+				explorer.confirmModal ||
+				exportModalState
+		);
+	}
+
+	function cycleDbTab(delta: 1 | -1) {
+		if (explorer.tabs.length <= 1 || !activeTab) return;
+		const idx = explorer.tabs.findIndex((t) => t.id === activeTab.id);
+		if (idx < 0) return;
+		const next = explorer.tabs[(idx + delta + explorer.tabs.length) % explorer.tabs.length];
+		if (next) explorer.selectTab(next.id);
+	}
+
 	function handleGlobalKeydown(e: KeyboardEvent) {
-		if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+		if (store.matchesKeybind(e, 'db.quickJump')) {
 			e.preventDefault();
 			explorer.commandPaletteOpen = !explorer.commandPaletteOpen;
 			return;
 		}
 
-		if (
-			(e.metaKey || e.ctrlKey) &&
-			!e.altKey &&
-			!e.shiftKey &&
-			(e.key.toLowerCase() === 'w' || e.code === 'KeyW')
-		) {
-			const hasModalOpen = Boolean(
-				store.modal ||
-					explorer.commandPaletteOpen ||
-					explorer.schemaModal?.open ||
-					explorer.ddlModal?.open ||
-					explorer.dbModal?.open ||
-					explorer.visibleDbModal?.open ||
-					explorer.customFromModal?.open ||
-					explorer.saveQueryModal?.open ||
-					explorer.confirmModal ||
-					exportModalState
-			);
-			if (!hasModalOpen && activeTab) {
-				e.preventDefault();
-				e.stopPropagation();
-				explorer.closeTab(activeTab.id);
-			}
+		if (hasBlockingDbModal()) return;
+
+		if (store.matchesKeybind(e, 'db.newConsole')) {
+			e.preventDefault();
+			explorer.openConsoleTab();
+			return;
+		}
+
+		if (store.matchesKeybind(e, 'db.closeTab') && activeTab) {
+			e.preventDefault();
+			e.stopPropagation();
+			explorer.closeTab(activeTab.id);
+			return;
+		}
+
+		if (store.matchesKeybind(e, 'db.prevTab')) {
+			e.preventDefault();
+			cycleDbTab(-1);
+			return;
+		}
+
+		if (store.matchesKeybind(e, 'db.nextTab')) {
+			e.preventDefault();
+			cycleDbTab(1);
+			return;
+		}
+
+		if (store.matchesKeybind(e, 'db.toggleHistory')) {
+			e.preventDefault();
+			explorer.historyOpen = !explorer.historyOpen;
 		}
 	}
 </script>
@@ -471,7 +501,7 @@
 	<!-- Primary Workspace Sheet -->
 	<Sheet minHeight={false} class="relative flex-1">
 		<!-- ROW 1: Tabs -->
-		<div class="flex h-9 flex-none items-stretch gap-1 border-b border-line bg-panel px-2">
+		<div class="flex h-9 flex-none items-stretch gap-1 border-b border-line bg-panel">
 			<div class="relative flex min-w-0 flex-1 items-stretch">
 				<div
 					bind:this={tabListEl}
@@ -542,7 +572,9 @@
 							size="sm"
 							iconOnly
 							aria-label="New SQL console tab"
-							tooltip="New SQL console"
+							tooltip={store.formatKeybind('db.newConsole')
+								? `New SQL console (${store.formatKeybind('db.newConsole')})`
+								: 'New SQL console'}
 							onclick={() => explorer.openConsoleTab()}
 						>
 							<PhIcon name="plus" size={15} />
@@ -557,17 +589,6 @@
 					activeTabId={activeTab?.id}
 					getTabLabel={getTabDisplayLabel}
 				/>
-				<Button
-					variant="ghost"
-					size="sm"
-					class="gap-1.5 text-ink-muted"
-					aria-label="Quick jump (Cmd+K)"
-					tooltip="Jump to any table, view, or custom from (⌘K)"
-					onclick={() => (explorer.commandPaletteOpen = true)}
-				>
-					<PhIcon name="magnifying-glass" size={14} />
-					<Kbd class="hidden sm:inline-flex">⌘K</Kbd>
-				</Button>
 			</div>
 		</div>
 

@@ -8,6 +8,7 @@
 		SshConnection,
 		ThemeMode
 	} from '$lib/types/workspace';
+	import KeybindsSettingsPanel from './KeybindsSettingsPanel.svelte';
 	import McpSettingsPanel from './McpSettingsPanel.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import {
@@ -148,6 +149,7 @@
 	const navItems: Array<{ id: SettingsSection; label: string; icon: string }> = [
 		{ id: 'connections', label: 'Connections', icon: 'plugs-connected' },
 		{ id: 'mcp', label: 'MCP', icon: 'cpu' },
+		{ id: 'keybinds', label: 'Keybinds', icon: 'keyboard' },
 		{ id: 'general', label: 'General', icon: 'sliders-horizontal' }
 	];
 
@@ -594,6 +596,8 @@
 			</div>
 		{:else if store.settingsSection === 'mcp'}
 			<McpSettingsPanel {store} />
+		{:else if store.settingsSection === 'keybinds'}
+			<KeybindsSettingsPanel {store} />
 		{:else}
 			<div class="flex-1 overflow-auto p-5">
 				<div class="max-w-narrow divide-y divide-line">

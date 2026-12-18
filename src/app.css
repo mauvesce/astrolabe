@@ -50,18 +50,22 @@
 	--accent-mint-hover: #99f8bb;
 	--accent-mint-ink: #0a1a10;
 	--accent-mint-soft: rgba(134, 244, 173, 0.14);
+	--accent-mint-border: rgba(134, 244, 173, 0.32);
 
 	--warn: #f0cf52;
 	--warn-ink: #141308;
 	--warn-soft: rgba(240, 207, 82, 0.14);
+	--warn-border: rgba(240, 207, 82, 0.3);
 
 	--info: #68aefd;
 	--info-ink: #081728;
 	--info-soft: rgba(104, 174, 253, 0.14);
+	--info-border: rgba(104, 174, 253, 0.3);
 
 	--danger: #f38282;
 	--danger-strong: #e55353;
 	--danger-soft: rgba(239, 103, 103, 0.14);
+	--danger-border: rgba(239, 103, 103, 0.3);
 
 	/* Legacy alias tokens mapped cleanly to Matte Obsidian */
 	--bg: var(--canvas-bg);
@@ -156,18 +160,22 @@
 	--accent-mint-hover: #126b3d;
 	--accent-mint-ink: #ffffff;
 	--accent-mint-soft: rgba(22, 128, 73, 0.12);
+	--accent-mint-border: rgba(22, 128, 73, 0.32);
 
 	--warn: #a16207;
 	--warn-ink: #ffffff;
 	--warn-soft: rgba(161, 98, 7, 0.12);
+	--warn-border: rgba(161, 98, 7, 0.3);
 
 	--info: #1d64c8;
 	--info-ink: #ffffff;
 	--info-soft: rgba(29, 100, 200, 0.12);
+	--info-border: rgba(29, 100, 200, 0.3);
 
 	--danger: #c63636;
 	--danger-strong: #b02828;
 	--danger-soft: rgba(198, 54, 54, 0.11);
+	--danger-border: rgba(198, 54, 54, 0.3);
 
 	--bg: var(--canvas-bg);
 	--sheet: var(--surface-panel);

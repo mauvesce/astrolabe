@@ -12,6 +12,7 @@
 		ImporterWriteMode
 	} from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
+	import WorkspaceSidebarHeader from './WorkspaceSidebarHeader.svelte';
 	import {
 		Button,
 		Checkbox,
@@ -848,6 +849,9 @@
 		searchPlaceholder="Search presets…"
 		searchAriaLabel="Search presets"
 	>
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} />
+		{/snippet}
 		{#if !presetFilter.trim() || 'unsaved import'.includes(presetFilter.trim().toLowerCase())}
 			<SidebarItem active={!store.impPresetSel} onclick={() => store.startAdhocImportPreset()}>
 				{#snippet leading()}

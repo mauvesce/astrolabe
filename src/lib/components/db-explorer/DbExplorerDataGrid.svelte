@@ -1138,7 +1138,7 @@
 								<!-- Resize handle -->
 								<!-- svelte-ignore a11y_no_static_element_interactions -->
 								<div
-									class="absolute bottom-0 right-0 top-0 w-1.5 cursor-col-resize hover:bg-acc/40"
+									class="absolute bottom-0 right-0 top-0 w-1.5 cursor-col-resize hover:bg-acc-border"
 									onmousedown={(e) => startResize(e, col)}
 								></div>
 							</th>

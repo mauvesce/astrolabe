@@ -4,6 +4,7 @@
 	import PhIcon from './PhIcon.svelte';
 	import {
 		Button,
+		ConfirmModal,
 		EmptyState,
 		Field,
 		Input,
@@ -204,18 +205,45 @@
 		store.settingsSection = 'connections';
 		store.modal = 'settings';
 	}
+
+	let confirmDeleteOpen = $state<boolean>(false);
+	let deleting = $state<boolean>(false);
+
+	async function handleDeleteWorkspace() {
+		deleting = true;
+		try {
+			await store.deleteSyncWorkspace(workspace.id);
+			confirmDeleteOpen = false;
+			onClose();
+		} finally {
+			deleting = false;
+		}
+	}
 </script>
 
 <Modal
 	{open}
 	{onClose}
-	title="Sync directories"
-	subtitle={workspace.name || 'Sync workspace'}
+	title="Sync workspace"
+	subtitle={workspace.name || 'Workspace settings'}
 	size="lg"
 >
 	<div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-		<!-- Left Column: Directory List -->
-		<div class="flex max-h-56 flex-none flex-col overflow-hidden p-3 shadow-inset-line lg:max-h-none lg:w-modal-side lg:shadow-inset-right">
+		<!-- Left Column: Workspace Name & Directory List -->
+		<div class="flex max-h-64 flex-none flex-col overflow-hidden p-3 shadow-inset-line lg:max-h-none lg:w-modal-side lg:shadow-inset-right">
+			<Field label="Workspace name" class="mb-3 border-b border-line pb-3">
+				<Input
+					size="sm"
+					aria-label="Sync workspace name"
+					placeholder="Sync workspace name"
+					value={workspace.name}
+					oninput={(e: Event) => {
+						workspace.name = (e.currentTarget as HTMLInputElement).value;
+						store.debouncePersist(() => store.persistSyncWorkspace(workspace));
+					}}
+				/>
+			</Field>
+
 			<div class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 text-xs font-semibold text-ink-muted">
 				<span>Directories ({workspace.targets.length})</span>
 				<Button
@@ -479,4 +507,33 @@
 			{/if}
 		</div>
 	</div>
+
+	{#snippet footer()}
+		<div class="flex w-full items-center justify-between gap-2">
+			<div>
+				<Button
+					variant="ghost"
+					danger
+					onclick={() => (confirmDeleteOpen = true)}
+				>
+					<PhIcon name="trash" size={14} />
+					<span>Delete</span>
+				</Button>
+			</div>
+			<div class="flex items-center gap-2">
+				<Button variant="primary" onclick={onClose}>Done</Button>
+			</div>
+		</div>
+	{/snippet}
 </Modal>
+
+<ConfirmModal
+	open={confirmDeleteOpen}
+	title={`Delete "${workspace.name || 'Sync workspace'}"?`}
+	message="This will remove this sync workspace and its directory mappings. Remote and local files will not be deleted."
+	confirmLabel="Delete workspace"
+	danger
+	loading={deleting}
+	onCancel={() => (confirmDeleteOpen = false)}
+	onConfirm={handleDeleteWorkspace}
+/>

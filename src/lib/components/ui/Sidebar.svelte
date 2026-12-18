@@ -10,6 +10,7 @@
 		expandLabel?: string;
 		collapseLabel?: string;
 		title?: string;
+		top?: Snippet;
 		titleSlot?: Snippet;
 		addLabel?: string;
 		onAdd?: () => void;
@@ -29,6 +30,7 @@
 		expandLabel = 'Expand sidebar',
 		collapseLabel = 'Collapse sidebar',
 		title,
+		top,
 		titleSlot,
 		addLabel = 'Add',
 		onAdd,
@@ -63,6 +65,9 @@
 			{/if}
 		</div>
 	{:else}
+		{#if top}
+			{@render top()}
+		{/if}
 		{#if titleSlot}
 			{@render titleSlot()}
 		{:else if title || onAdd || headerActions || onToggleCollapse}

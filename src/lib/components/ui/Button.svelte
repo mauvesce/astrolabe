@@ -17,6 +17,7 @@
 		type?: HTMLButtonAttributes['type'];
 		disabled?: boolean;
 		class?: string;
+		ref?: HTMLButtonElement | null;
 		children?: Snippet;
 		onclick?: (e: MouseEvent) => void;
 		[key: string]: unknown;
@@ -36,6 +37,7 @@
 		class: extraClass = '',
 		children,
 		onclick,
+		ref = $bindable(null),
 		...rest
 	}: Props = $props();
 
@@ -97,6 +99,7 @@
 	</a>
 {:else}
 	<button
+		bind:this={ref}
 		{type}
 		{disabled}
 		class={mergedClass}

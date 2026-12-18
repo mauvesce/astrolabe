@@ -5,6 +5,7 @@
 	import CredentialPicker from './CredentialPicker.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import ResponseViewer from './ResponseViewer.svelte';
+	import WorkspaceSidebarHeader from './WorkspaceSidebarHeader.svelte';
 	import {
 		Button,
 		CodeMirror,
@@ -211,6 +212,9 @@
 		searchPlaceholder="Search endpoints…"
 		searchAriaLabel="Search endpoints"
 	>
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} />
+		{/snippet}
 		{#if api}
 			{#if filteredEndpoints.length === 0 && endpointFilter.trim()}
 				<EmptyState compact description="No matching endpoints." />
@@ -275,7 +279,9 @@
 
 					<Button
 						variant="accent"
-						tooltip="Ctrl or Cmd + Enter"
+						tooltip={store.formatKeybind('action.runPrimary')
+							? `Send (${store.formatKeybind('action.runPrimary')})`
+							: 'Send request'}
 						disabled={store.responseLoading}
 						onclick={() => store.sendRequest()}
 					>

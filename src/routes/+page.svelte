@@ -16,22 +16,21 @@
 	import SyncProgressModal from '$lib/components/SyncProgressModal.svelte';
 	import SyncView from '$lib/components/SyncView.svelte';
 	import TooltipLayer from '$lib/components/TooltipLayer.svelte';
-	import TopBar from '$lib/components/TopBar.svelte';
 	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
 	import UpdateModal from '$lib/components/UpdateModal.svelte';
 	import WorkspaceSetupModal from '$lib/components/WorkspaceSetupModal.svelte';
 	import { NavRail, type NavRailItem } from '$lib/components/ui';
 	import { WorkspaceStore } from '$lib/stores/workspace.svelte';
-	import type { AppMode, DbConnection } from '$lib/types/workspace';
+	import type { ApiTab, AppMode, DbConnection, DbTab } from '$lib/types/workspace';
 	import { onMount, untrack } from 'svelte';
 	import type { PageData } from './$types';
 
-	const modeItems: NavRailItem[] = [
-		{ id: 'api', label: 'API', icon: 'globe' },
-		{ id: 'command', label: 'Command', icon: 'terminal-window' },
-		{ id: 'sync', label: 'Sync', icon: 'arrows-left-right' },
-		{ id: 'export', label: 'Database', icon: 'database' }
-	];
+	function withHint(label: string, hint: string): string {
+		return hint ? `${label} (${hint})` : label;
+	}
+
+	const apiTabOrder: ApiTab[] = ['explorer', 'scenarios', 'credentials'];
+	const dbTabOrder: DbTab[] = ['explorer', 'migration', 'importer'];
 
 	interface Props {
 		data: PageData;
@@ -148,6 +147,23 @@
 		});
 	});
 
+	let modeItems = $derived<NavRailItem[]>([
+		{ id: 'api', label: 'API', icon: 'globe', tooltip: withHint('API', store.formatKeybind('nav.modeApi')) },
+		{
+			id: 'command',
+			label: 'Command',
+			icon: 'terminal-window',
+			tooltip: withHint('Command', store.formatKeybind('nav.modeCommand'))
+		},
+		{ id: 'sync', label: 'Sync', icon: 'arrows-left-right', tooltip: withHint('Sync', store.formatKeybind('nav.modeSync')) },
+		{
+			id: 'export',
+			label: 'Database',
+			icon: 'database',
+			tooltip: withHint('Database', store.formatKeybind('nav.modeDatabase'))
+		}
+	]);
+
 	let railFooterItems = $derived.by<NavRailItem[]>(() => {
 		const items: NavRailItem[] = [];
 		if (store.updater.hasUpdate) {
@@ -172,38 +188,61 @@
 							: `Update ${tag} available`
 			});
 		}
+		const activeConnCount = store.activeConnections.length + store.activeDbConnections.length;
 		items.push(
 			{
 				id: 'ai-prompts',
 				label: 'AI Prompts',
 				icon: 'sparkle',
 				active: store.modal === 'ai-prompts',
-				tooltip: 'AI workspace prompts'
+				tooltip: withHint('AI workspace prompts', store.formatKeybind('global.openAiPrompts'))
 			},
 			{
 				id: 'connections',
 				label: 'Connections',
 				icon: 'plugs-connected',
-				badge:
-					store.activeConnections.length + store.activeDbConnections.length > 0
-						? store.activeConnections.length + store.activeDbConnections.length
-						: undefined,
+				badge: activeConnCount > 0 ? activeConnCount : undefined,
 				active: store.modal === 'connections',
-				tooltip:
-					store.activeConnections.length + store.activeDbConnections.length > 0
-						? `Active connections (${store.activeConnections.length + store.activeDbConnections.length})`
-						: 'Active connections'
+				tooltip: withHint(
+					activeConnCount > 0 ? `Active connections (${activeConnCount})` : 'Active connections',
+					store.formatKeybind('global.openConnections')
+				)
 			},
 			{
 				id: 'settings',
 				label: 'Settings',
 				icon: 'sliders-horizontal',
 				active: store.modal === 'settings',
-				tooltip: 'Settings'
+				tooltip: withHint('Settings', store.formatKeybind('global.openSettings'))
 			}
 		);
 		return items;
 	});
+
+	function focusActiveSearchInput(): boolean {
+		const candidates = Array.from(
+			document.querySelectorAll<HTMLInputElement>(
+				'main input[aria-label*="Search" i], main input[aria-label*="Filter" i], aside input[aria-label*="Search" i], aside input[aria-label*="Filter" i]'
+			)
+		);
+		const visible = candidates.find((el) => !el.disabled && el.offsetParent !== null);
+		if (visible) {
+			visible.focus();
+			visible.select();
+			return true;
+		}
+		return false;
+	}
+
+	function cycleSubTab(delta: 1 | -1) {
+		if (store.mode === 'api') {
+			const idx = apiTabOrder.indexOf(store.tab);
+			store.tab = apiTabOrder[(idx + delta + apiTabOrder.length) % apiTabOrder.length];
+		} else if (store.mode === 'export') {
+			const idx = dbTabOrder.indexOf(store.dbTab);
+			store.dbTab = dbTabOrder[(idx + delta + dbTabOrder.length) % dbTabOrder.length];
+		}
+	}
 
 	function handleKeydown(ev: KeyboardEvent) {
 		if (ev.key === 'Escape' && store.exportSettingsModalOpen) {
@@ -226,7 +265,73 @@
 			store.modal = null;
 			return;
 		}
-		if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter' && !store.modal) {
+
+		// Global modal toggles
+		if (store.matchesKeybind(ev, 'global.openSettings')) {
+			ev.preventDefault();
+			store.modal = store.modal === 'settings' ? null : 'settings';
+			return;
+		}
+		if (store.matchesKeybind(ev, 'global.openConnections')) {
+			ev.preventDefault();
+			store.modal = store.modal === 'connections' ? null : 'connections';
+			return;
+		}
+		if (store.matchesKeybind(ev, 'global.openAiPrompts')) {
+			ev.preventDefault();
+			store.modal = store.modal === 'ai-prompts' ? null : 'ai-prompts';
+			return;
+		}
+
+		if (store.modal || store.updater.modalOpen) return;
+
+		// Workspace mode navigation
+		if (store.matchesKeybind(ev, 'nav.modeApi')) {
+			ev.preventDefault();
+			store.mode = 'api';
+			return;
+		}
+		if (store.matchesKeybind(ev, 'nav.modeCommand')) {
+			ev.preventDefault();
+			store.mode = 'command';
+			return;
+		}
+		if (store.matchesKeybind(ev, 'nav.modeSync')) {
+			ev.preventDefault();
+			store.mode = 'sync';
+			return;
+		}
+		if (store.matchesKeybind(ev, 'nav.modeDatabase')) {
+			ev.preventDefault();
+			store.mode = 'export';
+			return;
+		}
+
+		// Sidebar & sub-tab navigation
+		if (store.matchesKeybind(ev, 'nav.toggleSidebar')) {
+			ev.preventDefault();
+			store.toggleActiveSidebar();
+			return;
+		}
+		if (store.matchesKeybind(ev, 'nav.prevSubTab')) {
+			ev.preventDefault();
+			cycleSubTab(-1);
+			return;
+		}
+		if (store.matchesKeybind(ev, 'nav.nextSubTab')) {
+			ev.preventDefault();
+			cycleSubTab(1);
+			return;
+		}
+		if (store.matchesKeybind(ev, 'nav.focusSearch')) {
+			if (focusActiveSearchInput()) {
+				ev.preventDefault();
+			}
+			return;
+		}
+
+		// Primary execution action
+		if (store.matchesKeybind(ev, 'action.runPrimary')) {
 			if (store.mode === 'api' && store.tab === 'explorer' && !store.responseLoading) {
 				ev.preventDefault();
 				void store.sendRequest();
@@ -264,9 +369,7 @@
 		}}
 	/>
 
-	<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden">
-		<TopBar {store} />
-
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 		{#key activeViewKey}
 			<div class="flex min-h-0 flex-1 flex-col">
 				{#if store.mode === 'command'}

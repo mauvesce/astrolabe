@@ -64,8 +64,20 @@ function normalizeSidebarWidths(raw: unknown): Record<string, number> | undefine
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function normalizeKeybinds(raw: unknown): Record<string, string> | undefined {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+		if (typeof k === 'string' && k.trim() && typeof v === 'string') {
+			out[k.trim()] = v.trim();
+		}
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): WorkspaceSettings {
 	const sidebarWidths = normalizeSidebarWidths(raw?.sidebarWidths);
+	const keybinds = normalizeKeybinds(raw?.keybinds);
 	const dbExplorerCopyFormat =
 		typeof raw?.dbExplorerCopyFormat === 'string' && raw.dbExplorerCopyFormat.trim()
 			? raw.dbExplorerCopyFormat.trim()
@@ -75,7 +87,8 @@ function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): 
 		dataDir: typeof raw?.dataDir === 'string' ? raw.dataDir.trim() : '',
 		defaultApi: typeof raw?.defaultApi === 'string' ? raw.defaultApi : '',
 		...(sidebarWidths ? { sidebarWidths } : {}),
-		...(dbExplorerCopyFormat ? { dbExplorerCopyFormat } : {})
+		...(dbExplorerCopyFormat ? { dbExplorerCopyFormat } : {}),
+		...(keybinds ? { keybinds } : {})
 	};
 }
 
