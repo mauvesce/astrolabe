@@ -1495,11 +1495,14 @@
 												onkeydown={(e: KeyboardEvent) => {
 													if (e.key === 'Enter') {
 														e.preventDefault();
+														e.stopPropagation();
 														commitInlineEdit();
+														gridScrollEl?.focus({ preventScroll: true });
 													} else if (e.key === 'Escape') {
 														e.preventDefault();
 														e.stopPropagation();
 														cancelInlineEdit();
+														gridScrollEl?.focus({ preventScroll: true });
 													}
 												}}
 												onblur={handleEditorBlur}
@@ -1537,11 +1540,14 @@
 												onkeydown={(e: KeyboardEvent) => {
 													if (e.key === 'Enter') {
 														e.preventDefault();
+														e.stopPropagation();
 														commitInlineEdit();
+														gridScrollEl?.focus({ preventScroll: true });
 													} else if (e.key === 'Escape') {
 														e.preventDefault();
 														e.stopPropagation();
 														cancelInlineEdit();
+														gridScrollEl?.focus({ preventScroll: true });
 													}
 												}}
 												onblur={handleEditorBlur}
@@ -1676,11 +1682,14 @@
 						onkeydown={(e: KeyboardEvent) => {
 							if (e.key === 'Enter') {
 								e.preventDefault();
+								e.stopPropagation();
 								commitInlineEdit();
+								gridScrollEl?.focus({ preventScroll: true });
 							} else if (e.key === 'Escape') {
 								e.preventDefault();
 								e.stopPropagation();
 								cancelInlineEdit();
+								gridScrollEl?.focus({ preventScroll: true });
 							}
 						}}
 						onblur={handleEditorBlur}
@@ -1715,11 +1724,14 @@
 						onkeydown={(e: KeyboardEvent) => {
 							if (e.key === 'Enter') {
 								e.preventDefault();
+								e.stopPropagation();
 								commitInlineEdit();
+								gridScrollEl?.focus({ preventScroll: true });
 							} else if (e.key === 'Escape') {
 								e.preventDefault();
 								e.stopPropagation();
 								cancelInlineEdit();
+								gridScrollEl?.focus({ preventScroll: true });
 							}
 						}}
 						onblur={handleEditorBlur}

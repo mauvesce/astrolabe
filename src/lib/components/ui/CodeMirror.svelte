@@ -4,7 +4,7 @@
 	import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 	import { keymap, placeholder as cmPlaceholder, tooltips } from '@codemirror/view';
 	import { indentWithTab } from '@codemirror/commands';
-	import { acceptCompletion } from '@codemirror/autocomplete';
+	import { acceptCompletion, closeCompletion, completionStatus } from '@codemirror/autocomplete';
 	import { indentUnit, LanguageDescription } from '@codemirror/language';
 	import { languages } from '@codemirror/language-data';
 	import { catppuccinLatte, catppuccinMocha } from '@catppuccin/codemirror';
@@ -450,6 +450,19 @@
 							};
 						}
 					}),
+					Prec.highest(
+						EditorView.domEventHandlers({
+							keydown(e, editorView) {
+								if (e.key === 'Escape' && completionStatus(editorView.state) !== null) {
+									closeCompletion(editorView);
+									e.preventDefault();
+									e.stopPropagation();
+									return true;
+								}
+								return false;
+							}
+						})
+					),
 					Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
 					...(singleLine ? [singleLineFilter] : [keymap.of([indentWithTab])]),
 					indentUnit.of(' '.repeat(Math.max(1, tabSize))),

@@ -52,7 +52,7 @@
 	});
 
 	function handleKeydown(e: KeyboardEvent) {
-		if (open && closeOnEscape && e.key === 'Escape') {
+		if (open && closeOnEscape && e.key === 'Escape' && !e.defaultPrevented) {
 			e.stopPropagation();
 			onClose?.();
 		}

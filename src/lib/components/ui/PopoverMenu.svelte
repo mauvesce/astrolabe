@@ -61,7 +61,7 @@
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
-		if (open && e.key === 'Escape') {
+		if (open && e.key === 'Escape' && !e.defaultPrevented) {
 			e.stopPropagation();
 			open = false;
 		}
