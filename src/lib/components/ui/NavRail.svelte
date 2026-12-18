@@ -81,7 +81,7 @@
 					data-tip={item.tooltip || item.label}
 					data-position="right"
 					class="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-ui active:scale-[0.96] {active
-						? 'bg-primary text-primary-ink'
+						? 'bg-acc-soft text-acc'
 						: 'bg-transparent text-ink-subtle hover:bg-hover hover:text-ink-strong'}"
 					onclick={() => onChange?.(item.id)}
 				>
