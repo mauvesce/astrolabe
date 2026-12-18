@@ -1566,9 +1566,9 @@
 									{:else}
 										<span
 											class="block w-full truncate {isDefault
-												? 'italic text-ink-muted/75'
+												? 'italic text-ink-muted'
 												: isNull
-													? 'italic text-ink-muted/70'
+													? 'italic text-ink-muted'
 													: typeof val === 'boolean'
 														? 'text-syntax-bool'
 														: isNumeric
