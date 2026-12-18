@@ -12,19 +12,16 @@
   <br />
 
   [Showcase](#showcase) &nbsp;|&nbsp; [Features](#features) &nbsp;|&nbsp; [Installation](#installation) &nbsp;|&nbsp; [Keybinds](#keybinds)
+</div>
 
-  <br />
-  <br />
-
-  <div align="left">
+<br />
 
 > [!WARNING]
 > **This entire project is vibecoded.** It is my first time fully vibe coding something, expect rough edges, quirks, and breaking changes. Use at your own risk.
 
-  </div>
+<br />
 
-  <br />
-
+<div align="center">
   <img src="docs/screenshots/05-db-explorer.png" alt="Astrolabe Database Explorer" width="880" />
 
   <sub>Browse Postgres, MySQL, and SQL Server tables, edit rows with staged SQL previews, inspect foreign keys, and export visible columns directly.</sub>
