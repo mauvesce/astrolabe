@@ -164,6 +164,7 @@ export class WorkspaceStore {
 		sync: boolean;
 		export: boolean;
 		importer: boolean;
+		migration: boolean;
 		dbExplorer: boolean;
 	}>({
 		explorer: false,
@@ -173,6 +174,7 @@ export class WorkspaceStore {
 		sync: false,
 		export: false,
 		importer: false,
+		migration: false,
 		dbExplorer: false
 	});
 
@@ -666,13 +668,31 @@ export class WorkspaceStore {
 	}
 
 	toggleSidebar(
-		key: 'explorer' | 'scenarios' | 'credentials' | 'command' | 'sync' | 'export' | 'importer' | 'dbExplorer'
+		key:
+			| 'explorer'
+			| 'scenarios'
+			| 'credentials'
+			| 'command'
+			| 'sync'
+			| 'export'
+			| 'importer'
+			| 'migration'
+			| 'dbExplorer'
 	): void {
 		this.sidebarCollapsed[key] = !this.sidebarCollapsed[key];
 	}
 
 	setSidebarWidth(
-		key: 'explorer' | 'scenarios' | 'credentials' | 'command' | 'sync' | 'export' | 'importer' | 'dbExplorer',
+		key:
+			| 'explorer'
+			| 'scenarios'
+			| 'credentials'
+			| 'command'
+			| 'sync'
+			| 'export'
+			| 'importer'
+			| 'migration'
+			| 'dbExplorer',
 		width: number | null
 	): void {
 		const next: Record<string, number> = { ...(this.data.settings.sidebarWidths ?? {}) };
@@ -1342,6 +1362,8 @@ export class WorkspaceStore {
 		} else if (this.mode === 'export') {
 			if (this.dbTab === 'importer') {
 				this.toggleSidebar('importer');
+			} else if (this.dbTab === 'migration') {
+				this.toggleSidebar('migration');
 			} else if (this.dbTab === 'explorer') {
 				this.toggleSidebar('dbExplorer');
 			}

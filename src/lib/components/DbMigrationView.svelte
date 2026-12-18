@@ -29,10 +29,12 @@
 		SegmentedControl,
 		Select,
 		Sheet,
+		Sidebar,
 		StatItem,
 		StatusNotice,
 		Tabs,
 		ToggleChip,
+		Toolbar,
 		type SegmentedItem,
 		type SelectOption,
 		type TabItem
@@ -275,235 +277,257 @@
 	const td = 'border-b border-line-subtle px-3 py-2';
 </script>
 
-<main class="flex min-h-0 flex-1 flex-col">
-	<Sheet minHeight={false} class="flex-1">
-		<!-- Header: workspace & module switcher + mode switch + actions, then source -> target pickers -->
-		<div class="flex flex-col gap-2 border-b border-line bg-panel px-3 py-2">
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="flex flex-wrap items-center gap-2">
-					<WorkspaceSidebarHeader {store} layout="inline" />
-					<span aria-hidden="true" class="mx-0.5 hidden h-5 w-px bg-line sm:inline-block"></span>
-					<SegmentedControl
-						items={sections}
-						bind:value={store.migSection}
-						size="sm"
-						ariaLabel="Migration sections"
-					/>
+<main
+	class="grid min-h-0 flex-1 grid-cols-1 gap-2.5 {store.sidebarCollapsed.migration
+		? 'lg:grid-cols-split-collapsed'
+		: 'lg:grid-cols-split'}"
+>
+	<!-- Left Sidebar: Workspace Switcher + Source & Target Pickers -->
+	<Sidebar
+		collapsed={store.sidebarCollapsed.migration}
+		onToggleCollapse={() => store.toggleSidebar('migration')}
+		expandLabel="Expand migration sidebar"
+		collapseLabel="Collapse sidebar"
+		title="Source & Target"
+	>
+		{#snippet top()}
+			<WorkspaceSidebarHeader {store} />
+		{/snippet}
 
-					{#if dbConnections.length === 0}
+		<div class="flex flex-col gap-3 p-1">
+			{#if dbConnections.length === 0}
+				<StatusNotice tone="warning" compact>
+					<div class="flex flex-col gap-2">
+						<span>No database connections configured.</span>
 						<Button
-							variant="ghost"
-							size="sm"
-							class="text-warn"
+							size="xs"
 							onclick={() => {
 								store.settingsSection = 'connections';
 								store.modal = 'settings';
 							}}
 						>
-							<PhIcon name="warning" size={14} />
+							<PhIcon name="sliders-horizontal" size={13} />
 							<span>Configure connections</span>
 						</Button>
-					{/if}
-				</div>
+					</div>
+				</StatusNotice>
+			{/if}
 
-				<div class="ml-auto flex flex-wrap items-center gap-1.5">
-					{#if store.migSection === 'schema'}
-						<Button
-							variant="accent"
-							size="sm"
-							disabled={store.migComparing || !canCompare}
-							onclick={() => store.compareMigrationSchemas()}
-						>
-							<PhIcon name="arrows-clockwise" size={14} class={store.migComparing ? 'animate-spin' : ''} />
-							<span>{store.migComparing ? 'Comparing…' : 'Compare'}</span>
-						</Button>
-					{:else}
-						<Button
-							variant="ghost"
-							size="sm"
-							disabled={store.migDataPreviewLoading || !store.migSourceConnId || !store.migSourceTable}
-							onclick={() => {
-								dataPaneTab = 'preview';
-								void store.previewMigrationData();
-							}}
-						>
-							<PhIcon name="eye" size={14} />
-							<span>{store.migDataPreviewLoading ? 'Loading…' : 'Preview rows'}</span>
-						</Button>
-						<Button
-							variant="primary"
-							size="sm"
-							disabled={store.migDataRunning || !canCompare || store.migDataColumns.length === 0}
-							onclick={() => handleRunDataMigration()}
-						>
-							<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
-							<span>{store.migDataRunning ? 'Migrating…' : 'Run migration'}</span>
-						</Button>
-					{/if}
-				</div>
-			</div>
-
-			<div class="grid grid-cols-1 items-center gap-1.5 lg:grid-cols-row-map">
-				<!-- Source -->
-				<div class="flex min-w-0 items-center gap-1.5">
-					<span class="w-12 shrink-0 text-xs font-medium text-ink-muted">Source</span>
-					<Select
-						size="sm"
-						searchable
-						searchPlaceholder="Search connections…"
-						placeholder="— Connection —"
-						aria-label="Source database connection"
-						class="min-w-0 flex-1 bg-field font-medium"
-						disabled={dbConnections.length === 0}
-						options={dbConnectionOptions}
-						value={store.migSourceConnId}
-						onChange={(val) => {
-							store.migSourceConnId = val;
-							void store.loadMigrationMetadata('source');
-						}}
-					/>
-
-					<Select
-						size="sm"
-						searchable
-						searchPlaceholder="Search databases…"
-						placeholder="— Database —"
-						aria-label="Source database"
-						class="min-w-0 flex-1 bg-field"
-						disabled={!store.migSourceConnId || store.migSourceDatabases.length === 0}
-						options={sourceDbOptions}
-						value={store.migSourceDb}
-						onChange={(val) => {
-							store.migSourceDb = val;
-							void store.loadMigrationTables('source');
-						}}
-					/>
-
-					<Select
-						size="sm"
-						mono
-						searchable
-						searchPlaceholder="Search tables…"
-						placeholder="— Table —"
-						aria-label="Source table"
-						class="min-w-0 flex-1 bg-field font-medium"
-						disabled={!store.migSourceConnId || !store.migSourceDb || store.migSourceTables.length === 0}
-						options={sourceTableOptions}
-						value={store.migSourceTable}
-						onChange={(val) => {
-							store.migSourceTable = val;
-							store.migComparison = null;
-							store.migApplyResult = null;
-							store.migDataPreview = null;
-							store.migDataResult = null;
-							if (val && store.migTargetTable) {
-								void store.compareMigrationSchemas();
-							}
-						}}
-					/>
-
+			<!-- Source -->
+			<div class="flex flex-col gap-2">
+				<div class="flex items-center justify-between px-0.5">
+					<span class="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+						Source
+					</span>
 					<Button
 						variant="ghost"
-						size="sm"
+						size="xs"
 						iconOnly
-						class="shrink-0"
 						disabled={!store.migSourceConnId}
 						aria-label="Refresh source catalog"
 						tooltip="Refresh source databases, tables & cached schemas"
 						onclick={() => store.loadMigrationMetadata('source', true)}
 					>
-						<PhIcon name="arrows-clockwise" size={14} />
+						<PhIcon name="arrows-clockwise" size={13} />
 					</Button>
 				</div>
 
+				<Select
+					size="sm"
+					searchable
+					searchPlaceholder="Search connections…"
+					placeholder="— Connection —"
+					aria-label="Source database connection"
+					class="w-full bg-field font-medium"
+					disabled={dbConnections.length === 0}
+					options={dbConnectionOptions}
+					value={store.migSourceConnId}
+					onChange={(val) => {
+						store.migSourceConnId = val;
+						void store.loadMigrationMetadata('source');
+					}}
+				/>
+
+				<Select
+					size="sm"
+					searchable
+					searchPlaceholder="Search databases…"
+					placeholder="— Database —"
+					aria-label="Source database"
+					class="w-full bg-field"
+					disabled={!store.migSourceConnId || store.migSourceDatabases.length === 0}
+					options={sourceDbOptions}
+					value={store.migSourceDb}
+					onChange={(val) => {
+						store.migSourceDb = val;
+						void store.loadMigrationTables('source');
+					}}
+				/>
+
+				<Select
+					size="sm"
+					mono
+					searchable
+					searchPlaceholder="Search tables…"
+					placeholder="— Table —"
+					aria-label="Source table"
+					class="w-full bg-field font-medium"
+					disabled={!store.migSourceConnId || !store.migSourceDb || store.migSourceTables.length === 0}
+					options={sourceTableOptions}
+					value={store.migSourceTable}
+					onChange={(val) => {
+						store.migSourceTable = val;
+						store.migComparison = null;
+						store.migApplyResult = null;
+						store.migDataPreview = null;
+						store.migDataResult = null;
+						if (val && store.migTargetTable) {
+							void store.compareMigrationSchemas();
+						}
+					}}
+				/>
+			</div>
+
+			<!-- Swap divider -->
+			<div class="flex items-center gap-2 py-0.5">
+				<div class="h-px flex-1 bg-line"></div>
 				<Button
 					variant="ghost"
-					size="sm"
-					iconOnly
-					class="justify-self-center"
+					size="xs"
 					aria-label="Swap source and target"
 					tooltip="Swap source and target"
 					onclick={() => store.swapMigrationSides()}
 				>
-					<PhIcon name="swap" size={15} />
+					<PhIcon name="arrows-down-up" size={13} />
+					<span>Swap</span>
 				</Button>
+				<div class="h-px flex-1 bg-line"></div>
+			</div>
 
-				<!-- Target -->
-				<div class="flex min-w-0 items-center gap-1.5">
-					<span class="w-12 shrink-0 text-xs font-medium text-ink-muted">Target</span>
-					<Select
-						size="sm"
-						searchable
-						searchPlaceholder="Search connections…"
-						placeholder="— Connection —"
-						aria-label="Target database connection"
-						class="min-w-0 flex-1 bg-field font-medium"
-						disabled={dbConnections.length === 0}
-						options={dbConnectionOptions}
-						value={store.migTargetConnId}
-						onChange={(val) => {
-							store.migTargetConnId = val;
-							void store.loadMigrationMetadata('target');
-						}}
-					/>
-
-					<Select
-						size="sm"
-						searchable
-						searchPlaceholder="Search databases…"
-						placeholder="— Database —"
-						aria-label="Target database"
-						class="min-w-0 flex-1 bg-field"
-						disabled={!store.migTargetConnId || store.migTargetDatabases.length === 0}
-						options={targetDbOptions}
-						value={store.migTargetDb}
-						onChange={(val) => {
-							store.migTargetDb = val;
-							void store.loadMigrationTables('target');
-						}}
-					/>
-
-					<Select
-						size="sm"
-						mono
-						searchable
-						searchPlaceholder="Search tables…"
-						placeholder="— Table —"
-						aria-label="Target table"
-						class="min-w-0 flex-1 bg-field font-medium"
-						disabled={!store.migTargetConnId || !store.migTargetDb || store.migTargetTables.length === 0}
-						options={targetTableOptions}
-						value={store.migTargetTable}
-						onChange={(val) => {
-							store.migTargetTable = val;
-							store.migComparison = null;
-							store.migApplyResult = null;
-							store.migDataResult = null;
-							if (val && store.migSourceTable) {
-								void store.compareMigrationSchemas();
-							}
-						}}
-					/>
-
+			<!-- Target -->
+			<div class="flex flex-col gap-2">
+				<div class="flex items-center justify-between px-0.5">
+					<span class="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+						Target
+					</span>
 					<Button
 						variant="ghost"
-						size="sm"
+						size="xs"
 						iconOnly
-						class="shrink-0"
 						disabled={!store.migTargetConnId}
 						aria-label="Refresh target catalog"
 						tooltip="Refresh target databases, tables & cached schemas"
 						onclick={() => store.loadMigrationMetadata('target', true)}
 					>
-						<PhIcon name="arrows-clockwise" size={14} />
+						<PhIcon name="arrows-clockwise" size={13} />
 					</Button>
 				</div>
-			</div>
 
-			{#if store.migError}
-				<StatusNotice tone="error" compact>{store.migError}</StatusNotice>
-			{/if}
+				<Select
+					size="sm"
+					searchable
+					searchPlaceholder="Search connections…"
+					placeholder="— Connection —"
+					aria-label="Target database connection"
+					class="w-full bg-field font-medium"
+					disabled={dbConnections.length === 0}
+					options={dbConnectionOptions}
+					value={store.migTargetConnId}
+					onChange={(val) => {
+						store.migTargetConnId = val;
+						void store.loadMigrationMetadata('target');
+					}}
+				/>
+
+				<Select
+					size="sm"
+					searchable
+					searchPlaceholder="Search databases…"
+					placeholder="— Database —"
+					aria-label="Target database"
+					class="w-full bg-field"
+					disabled={!store.migTargetConnId || store.migTargetDatabases.length === 0}
+					options={targetDbOptions}
+					value={store.migTargetDb}
+					onChange={(val) => {
+						store.migTargetDb = val;
+						void store.loadMigrationTables('target');
+					}}
+				/>
+
+				<Select
+					size="sm"
+					mono
+					searchable
+					searchPlaceholder="Search tables…"
+					placeholder="— Table —"
+					aria-label="Target table"
+					class="w-full bg-field font-medium"
+					disabled={!store.migTargetConnId || !store.migTargetDb || store.migTargetTables.length === 0}
+					options={targetTableOptions}
+					value={store.migTargetTable}
+					onChange={(val) => {
+						store.migTargetTable = val;
+						store.migComparison = null;
+						store.migApplyResult = null;
+						store.migDataResult = null;
+						if (val && store.migSourceTable) {
+							void store.compareMigrationSchemas();
+						}
+					}}
+				/>
+			</div>
 		</div>
+	</Sidebar>
+
+	<!-- Right Main Sheet: Normal-sized Toolbar + Schema Diff / Data Migration -->
+	<Sheet minHeight={false} class="flex-1">
+		<Toolbar borderBottom class="min-h-12 flex-wrap gap-2">
+			<SegmentedControl
+				items={sections}
+				bind:value={store.migSection}
+				ariaLabel="Migration sections"
+			/>
+
+			<div class="ml-auto flex flex-wrap items-center gap-2">
+				{#if store.migSection === 'schema'}
+					<Button
+						variant="accent"
+						disabled={store.migComparing || !canCompare}
+						onclick={() => store.compareMigrationSchemas()}
+					>
+						<PhIcon name="arrows-clockwise" size={15} class={store.migComparing ? 'animate-spin' : ''} />
+						<span>{store.migComparing ? 'Comparing…' : 'Compare'}</span>
+					</Button>
+				{:else}
+					<Button
+						variant="ghost"
+						disabled={store.migDataPreviewLoading || !store.migSourceConnId || !store.migSourceTable}
+						onclick={() => {
+							dataPaneTab = 'preview';
+							void store.previewMigrationData();
+						}}
+					>
+						<PhIcon name="eye" size={15} />
+						<span>{store.migDataPreviewLoading ? 'Loading…' : 'Preview rows'}</span>
+					</Button>
+					<Button
+						variant="primary"
+						disabled={store.migDataRunning || !canCompare || store.migDataColumns.length === 0}
+						onclick={() => handleRunDataMigration()}
+					>
+						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
+						<span>{store.migDataRunning ? 'Migrating…' : 'Run migration'}</span>
+					</Button>
+				{/if}
+			</div>
+		</Toolbar>
+
+		{#if store.migError}
+			<div class="px-3 pt-2">
+				<StatusNotice tone="error" compact>{store.migError}</StatusNotice>
+			</div>
+		{/if}
 
 		<!-- Body -->
 		{#if store.migSection === 'schema'}
