@@ -78,6 +78,12 @@ export async function readUiState(dataDir?: string): Promise<WorkspaceUiState> {
 		dbExplorerCopyFormat:
 			typeof raw.dbExplorerCopyFormat === 'string' && raw.dbExplorerCopyFormat.trim()
 				? raw.dbExplorerCopyFormat.trim()
+				: undefined,
+		sqlConsoleHeight:
+			typeof raw.sqlConsoleHeight === 'number' &&
+			Number.isFinite(raw.sqlConsoleHeight) &&
+			raw.sqlConsoleHeight > 0
+				? Math.round(raw.sqlConsoleHeight)
 				: undefined
 	};
 }
@@ -97,6 +103,16 @@ export async function updateUiState(
 				: {}),
 			...(typeof patch.dbExplorerCopyFormat === 'string' && patch.dbExplorerCopyFormat.trim()
 				? { dbExplorerCopyFormat: patch.dbExplorerCopyFormat.trim() }
+				: {}),
+			...(patch.sqlConsoleHeight !== undefined
+				? {
+						sqlConsoleHeight:
+							typeof patch.sqlConsoleHeight === 'number' &&
+							Number.isFinite(patch.sqlConsoleHeight) &&
+							patch.sqlConsoleHeight > 0
+								? Math.round(patch.sqlConsoleHeight)
+								: undefined
+					}
 				: {}),
 			...(patch.lastWorkspaces
 				? {

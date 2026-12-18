@@ -316,6 +316,7 @@ export class WorkspaceStore {
 	modal = $state<null | 'settings' | 'import' | 'api-import' | 'connections' | 'ai-prompts'>(null);
 	paletteMode = $state<null | 'tables' | 'commands'>(null);
 	quickJumpTrigger = $state<number>(0);
+	sqlConsoleHeight = $state<number | null>(null);
 	pendingDbExportRequest = $state<{ tabId: string; initialView: 'confirm' | 'settings' } | null>(
 		null
 	);
@@ -369,6 +370,12 @@ export class WorkspaceStore {
 			uiState?.dbExplorerCopyFormat?.trim() ||
 			initial.settings.dbExplorerCopyFormat?.trim() ||
 			'csv';
+		this.sqlConsoleHeight =
+			typeof uiState?.sqlConsoleHeight === 'number' &&
+			Number.isFinite(uiState.sqlConsoleHeight) &&
+			uiState.sqlConsoleHeight > 0
+				? Math.round(uiState.sqlConsoleHeight)
+				: null;
 		this.dbExplorer.onCopyFormatChange = (format: string) => {
 			this.setDbExplorerCopyFormat(format);
 		};
@@ -715,6 +722,16 @@ export class WorkspaceStore {
 		if (this.persistedUiState.dbExplorerCopyFormat === trimmed) return;
 		this.persistedUiState = { ...this.persistedUiState, dbExplorerCopyFormat: trimmed };
 		this.patchUiState({ dbExplorerCopyFormat: trimmed });
+	}
+
+	setSqlConsoleHeight(height: number | null): void {
+		const normalized =
+			typeof height === 'number' && Number.isFinite(height) && height > 0
+				? Math.round(height)
+				: null;
+		this.sqlConsoleHeight = normalized;
+		this.persistedUiState = { ...this.persistedUiState, sqlConsoleHeight: normalized };
+		this.patchUiState({ sqlConsoleHeight: normalized });
 	}
 
 	toggleScenarioBreakpoint(scenarioId: string, stepIndex: number): void {

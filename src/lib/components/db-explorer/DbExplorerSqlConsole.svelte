@@ -793,10 +793,12 @@
       <!-- Flush SQL Editor (+ optional right-docked :param Arguments rail) -->
       <ResizableContainer
         direction="vertical"
+        bind:size={store.sqlConsoleHeight}
         minSize={128}
         maxRatio={0.75}
         defaultSizeClass="h-48 lg:h-56"
         handleLabel="Resize SQL editor"
+        onSizeCommit={(next) => store.setSqlConsoleHeight(next)}
         class="flex min-h-32 flex-col overflow-hidden md:flex-row"
       >
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
