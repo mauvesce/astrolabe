@@ -84,6 +84,16 @@ export async function readUiState(dataDir?: string): Promise<WorkspaceUiState> {
 			Number.isFinite(raw.sqlConsoleHeight) &&
 			raw.sqlConsoleHeight > 0
 				? Math.round(raw.sqlConsoleHeight)
+				: undefined,
+		schemaSqlPreviewHeight:
+			typeof raw.schemaSqlPreviewHeight === 'number' &&
+			Number.isFinite(raw.schemaSqlPreviewHeight) &&
+			raw.schemaSqlPreviewHeight > 0
+				? Math.round(raw.schemaSqlPreviewHeight)
+				: undefined,
+		schemaSqlPreviewCollapsed:
+			typeof raw.schemaSqlPreviewCollapsed === 'boolean'
+				? raw.schemaSqlPreviewCollapsed
 				: undefined
 	};
 }
@@ -113,6 +123,19 @@ export async function updateUiState(
 								? Math.round(patch.sqlConsoleHeight)
 								: undefined
 					}
+				: {}),
+			...(patch.schemaSqlPreviewHeight !== undefined
+				? {
+						schemaSqlPreviewHeight:
+							typeof patch.schemaSqlPreviewHeight === 'number' &&
+							Number.isFinite(patch.schemaSqlPreviewHeight) &&
+							patch.schemaSqlPreviewHeight > 0
+								? Math.round(patch.schemaSqlPreviewHeight)
+								: undefined
+					}
+				: {}),
+			...(patch.schemaSqlPreviewCollapsed !== undefined
+				? { schemaSqlPreviewCollapsed: Boolean(patch.schemaSqlPreviewCollapsed) }
 				: {}),
 			...(patch.lastWorkspaces
 				? {

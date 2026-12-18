@@ -171,6 +171,9 @@ export class DbExplorerStore {
 	copyScripts = $state<DbExplorerCopyScript[]>([]);
 	selectedCopyFormat = $state<string>('csv');
 	onCopyFormatChange?: (format: string) => void;
+	schemaSqlPreviewHeight = $state<number>(176);
+	schemaSqlPreviewCollapsed = $state<boolean>(false);
+	onSchemaSqlPreviewChange?: (height: number, collapsed: boolean) => void;
 	history = $state<DbExplorerQueryHistoryEntry[]>([]);
 
 	// Sidebar tree expansion state (no connections auto-expanded on launch — strictly lazy)
@@ -2732,6 +2735,13 @@ export class DbExplorerStore {
 		const next = format.trim() || 'csv';
 		this.selectedCopyFormat = next;
 		this.onCopyFormatChange?.(next);
+	}
+
+	setSchemaSqlPreview(height: number, collapsed: boolean): void {
+		const normalized = Number.isFinite(height) ? Math.max(96, Math.min(480, Math.round(height))) : 176;
+		this.schemaSqlPreviewHeight = normalized;
+		this.schemaSqlPreviewCollapsed = collapsed;
+		this.onSchemaSqlPreviewChange?.(normalized, collapsed);
 	}
 
 	async deleteCopyScript(filename: string): Promise<void> {

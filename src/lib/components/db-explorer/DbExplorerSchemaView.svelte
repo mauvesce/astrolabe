@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
@@ -89,6 +90,145 @@
 					JSON.stringify($state.snapshot(draft)) !== JSON.stringify($state.snapshot(modal.original)))
 		)
 	);
+
+	const LENGTH_TYPES = new Set([
+		'varchar',
+		'char',
+		'character varying',
+		'character',
+		'numeric',
+		'decimal',
+		'bit',
+		'varbit'
+	]);
+
+	const AUTO_INCREMENT_TYPES = new Set([
+		'bigint',
+		'integer',
+		'int',
+		'smallint',
+		'tinyint',
+		'mediumint'
+	]);
+
+	function supportsLength(type: string): boolean {
+		return LENGTH_TYPES.has(type.trim().toLowerCase());
+	}
+
+	function lengthPlaceholder(type: string): string {
+		const norm = type.trim().toLowerCase();
+		if (norm === 'numeric' || norm === 'decimal') return '10,2';
+		if (norm === 'varchar' || norm === 'char' || norm === 'character varying' || norm === 'character') {
+			return '255';
+		}
+		if (LENGTH_TYPES.has(norm)) return 'length';
+		return '—';
+	}
+
+	function supportsAutoIncrement(type: string): boolean {
+		return AUTO_INCREMENT_TYPES.has(type.trim().toLowerCase());
+	}
+
+	let originalColumnIds = $derived(
+		new Set((modal.original?.columns ?? []).map((c) => c.id))
+	);
+
+	function canReorderColumn(col: DbExplorerColumn): boolean {
+		if (!modal.isNew && engine === 'postgres' && originalColumnIds.has(col.id)) {
+			return false;
+		}
+		return true;
+	}
+
+	let validation = $derived.by(() => {
+		const emptyTableName = !draft.name.trim();
+		const emptyColumnIds = new Set<string>();
+		const duplicateColumnIds = new Set<string>();
+		const nameCounts = new Map<string, string[]>();
+
+		for (const col of draft.columns) {
+			const norm = col.name.trim().toLowerCase();
+			if (!norm) {
+				emptyColumnIds.add(col.id);
+				continue;
+			}
+			const ids = nameCounts.get(norm) ?? [];
+			ids.push(col.id);
+			nameCounts.set(norm, ids);
+		}
+
+		let firstDuplicateName = '';
+		for (const [norm, ids] of nameCounts.entries()) {
+			if (ids.length > 1) {
+				if (!firstDuplicateName) firstDuplicateName = norm;
+				for (const id of ids) duplicateColumnIds.add(id);
+			}
+		}
+
+		let firstIssue = '';
+		if (emptyTableName) {
+			firstIssue = 'Table name is required';
+		} else if (draft.columns.length === 0) {
+			firstIssue = 'Add at least one column';
+		} else if (emptyColumnIds.size > 0) {
+			firstIssue = 'Every column must have a name';
+		} else if (duplicateColumnIds.size > 0) {
+			firstIssue = `Duplicate column name: "${firstDuplicateName}"`;
+		}
+
+		return {
+			emptyTableName,
+			emptyColumnIds,
+			duplicateColumnIds,
+			hasIssues: Boolean(firstIssue),
+			firstIssue
+		};
+	});
+
+	let previewLineCount = $derived(preview.sql ? preview.sql.split('\n').length : 0);
+
+	// Resizable & collapsible SQL Preview pane (persisted via explorer -> ui-state.json)
+	let previewHeight = $state<number>(176);
+	let previewCollapsed = $state<boolean>(false);
+	let resizingPreview = $state<boolean>(false);
+	let columnsScrollEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		previewHeight = explorer.schemaSqlPreviewHeight;
+		previewCollapsed = explorer.schemaSqlPreviewCollapsed;
+	});
+
+	function togglePreviewCollapsed() {
+		previewCollapsed = !previewCollapsed;
+		explorer.setSchemaSqlPreview(previewHeight, previewCollapsed);
+	}
+
+	function startPreviewResize(e: PointerEvent) {
+		if (e.button !== 0 || previewCollapsed) return;
+		e.preventDefault();
+		resizingPreview = true;
+		const startY = e.clientY;
+		const startHeight = previewHeight;
+		const target = e.currentTarget as HTMLElement;
+		target.setPointerCapture?.(e.pointerId);
+
+		const onMove = (ev: PointerEvent) => {
+			const delta = startY - ev.clientY;
+			previewHeight = Math.max(96, Math.min(480, Math.round(startHeight + delta)));
+		};
+
+		const onUp = () => {
+			resizingPreview = false;
+			window.removeEventListener('pointermove', onMove);
+			window.removeEventListener('pointerup', onUp);
+			window.removeEventListener('pointercancel', onUp);
+			explorer.setSchemaSqlPreview(previewHeight, previewCollapsed);
+		};
+
+		window.addEventListener('pointermove', onMove);
+		window.addEventListener('pointerup', onUp);
+		window.addEventListener('pointercancel', onUp);
+	}
 
 	let hasDestructive = $derived(
 		preview.hasDestructive || /\bDROP\s+(COLUMN|INDEX|CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY)\b/i.test(preview.sql)
@@ -203,7 +343,7 @@
 		}
 	}
 
-	function addColumn() {
+	async function addColumn(focusNew = true) {
 		const nextCol: DbExplorerColumn = {
 			id: `col_${Math.random().toString(36).slice(2, 8)}`,
 			name: `column_${draft.columns.length + 1}`,
@@ -216,6 +356,35 @@
 			comment: ''
 		};
 		draft.columns.push(nextCol);
+		if (focusNew) {
+			await tick();
+			const input = columnsScrollEl?.querySelector<HTMLInputElement>(
+				`input[data-col-name-id="${nextCol.id}"]`
+			);
+			if (input) {
+				input.scrollIntoView({ block: 'nearest' });
+				input.focus();
+				input.select();
+			}
+		}
+	}
+
+	function handleColumnTypeChange(col: DbExplorerColumn, nextType: string) {
+		col.type = nextType;
+		if (!supportsLength(nextType)) {
+			col.length = undefined;
+		}
+		if (!supportsAutoIncrement(nextType)) {
+			col.autoIncrement = false;
+		}
+	}
+
+	function handleColumnsKeydown(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+			e.preventDefault();
+			e.stopPropagation();
+			void addColumn(true);
+		}
 	}
 
 	function removeColumn(idx: number) {
@@ -360,8 +529,12 @@
 			<Input
 				size="sm"
 				mono
-				class="w-36 shrink-0 font-semibold sm:w-48"
+				class="w-36 shrink-0 font-semibold sm:w-48 {validation.emptyTableName
+					? '!border-danger/70 focus:!border-danger'
+					: ''}"
 				aria-label="Table name"
+				aria-invalid={validation.emptyTableName}
+				title={validation.emptyTableName ? 'Table name is required' : undefined}
 				placeholder="table_name"
 				bind:value={draft.name}
 			/>
@@ -405,23 +578,11 @@
 			>
 				<PhIcon name="arrow-u-up-left" size={15} />
 			</Button>
-			{#if !modal.isNew}
-				<Button
-					variant="ghost"
-					size="sm"
-					iconOnly
-					danger
-					aria-label="Drop table"
-					tooltip="Drop table"
-					onclick={() => explorer.requestDropTable(modal.connectionId, modal.database, modal.objectName)}
-				>
-					<PhIcon name="trash" size={15} />
-				</Button>
-			{/if}
 			<Button
 				variant="primary"
 				size="sm"
-				disabled={!hasChanges}
+				disabled={!hasChanges || validation.hasIssues}
+				tooltip={validation.firstIssue || undefined}
 				onclick={handleSave}
 			>
 				<PhIcon name="floppy-disk" size={14} />
@@ -452,150 +613,208 @@
 
 	<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
 		{#if activeSubTab === 'columns'}
-			<div class="min-h-0 flex-1 overflow-auto p-4">
-				<div class="overflow-x-auto">
-					<table class="w-full min-w-[860px] border-collapse text-left text-xs">
-						<thead class="text-ink-muted shadow-inset-line">
-							<tr class="h-8">
-								<th class="w-12 px-1.5 font-medium">Order</th>
-								<th class="px-1.5 font-medium">Column name</th>
-								<th class="w-36 px-1.5 font-medium">Type</th>
-								<th class="w-24 px-1.5 font-medium">Length</th>
-								<th class="w-14 px-1.5 text-center font-medium">Null</th>
-								<th class="w-12 px-1.5 text-center font-medium">PK</th>
-								<th class="w-14 px-1.5 text-center font-medium">Auto</th>
-								<th class="w-36 px-1.5 font-medium">Default</th>
-								<th class="px-1.5 font-medium">Comment</th>
-								<th class="w-10 px-1.5"></th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-line">
-							{#each draft.columns as col, idx (col.id)}
-								<tr class="h-10 transition-colors duration-100 ease-ui hover:bg-hover/40">
-									<td class="px-1">
-										<div class="flex items-center gap-0.5">
-											<Button
-												variant="ghost"
-												size="xs"
-												iconOnly
-												disabled={idx === 0}
-												aria-label="Move column up"
-												onclick={() => moveColumn(idx, -1)}
-											>
-												<PhIcon name="arrow-up" size={12} />
-											</Button>
-											<Button
-												variant="ghost"
-												size="xs"
-												iconOnly
-												disabled={idx === draft.columns.length - 1}
-												aria-label="Move column down"
-												onclick={() => moveColumn(idx, 1)}
-											>
-												<PhIcon name="arrow-down" size={12} />
-											</Button>
-										</div>
-									</td>
-									<td class="px-1.5">
-										<Input size="sm" mono bind:value={col.name} placeholder="col_name" />
-									</td>
-									<td class="px-1.5">
-										<Select
-											size="sm"
-											mono
-											searchable
-											options={typeOptions}
-											value={col.type}
-											onChange={(v) => (col.type = v)}
-										/>
-									</td>
-									<td class="px-1.5">
-										<Input
-											size="sm"
-											mono
-											value={col.length ?? ''}
-											placeholder="e.g. 255"
-											oninput={(e: Event) =>
-												(col.length = (e.currentTarget as HTMLInputElement).value || undefined)}
-										/>
-									</td>
-									<td class="px-1.5 text-center">
-										<div class="inline-flex justify-center">
-											<Checkbox
-												checked={col.nullable}
-												disabled={col.primaryKey}
-												ariaLabel="Nullable"
-												onChange={(v) => (col.nullable = v)}
-											/>
-										</div>
-									</td>
-									<td class="px-1.5 text-center">
-										<div class="inline-flex justify-center">
-											<Checkbox
-												checked={col.primaryKey}
-												ariaLabel="Primary key"
-												onChange={(v) => {
-													col.primaryKey = v;
-													if (v) col.nullable = false;
-													syncPrimaryIndexFromColumns();
-												}}
-											/>
-										</div>
-									</td>
-									<td class="px-1.5 text-center">
-										<div class="inline-flex justify-center">
-											<Checkbox
-												checked={col.autoIncrement}
-												ariaLabel="Auto increment"
-												onChange={(v) => (col.autoIncrement = v)}
-											/>
-										</div>
-									</td>
-									<td class="px-1.5">
-										<Input
-											size="sm"
-											mono
-											value={col.defaultValue ?? ''}
-											placeholder="NULL"
-											oninput={(e: Event) => {
-												const v = (e.currentTarget as HTMLInputElement).value;
-												col.defaultValue = v === '' ? null : v;
-											}}
-										/>
-									</td>
-									<td class="px-1.5">
-										<Input
-											size="sm"
-											value={col.comment ?? ''}
-											placeholder="Optional note"
-											oninput={(e: Event) =>
-												(col.comment = (e.currentTarget as HTMLInputElement).value)}
-										/>
-									</td>
-									<td class="px-1 text-right">
-										<Button
-											variant="ghost"
-											size="xs"
-											iconOnly
-											danger
-											aria-label="Remove column"
-											tooltip="Drop column"
-											onclick={() => removeColumn(idx)}
-										>
-											<PhIcon name="trash" size={13} />
-										</Button>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="flex min-h-0 flex-1 flex-col overflow-hidden"
+				onkeydown={handleColumnsKeydown}
+			>
+				<div class="flex flex-none items-center justify-between gap-2 border-b border-line bg-elevated/60 px-4 py-2">
+					<div class="flex items-center gap-2.5 text-xs text-ink-muted">
+						<span class="tabular-nums">{draft.columns.length} {draft.columns.length === 1 ? 'column' : 'columns'}</span>
+						{#if validation.firstIssue}
+							<span class="text-danger">{validation.firstIssue}</span>
+						{/if}
+					</div>
+					<div class="flex items-center gap-2">
+						<span class="hidden text-[11px] text-ink-subtle sm:inline">⌘/Ctrl+Enter to add</span>
+						<Button size="xs" variant="default" onclick={() => void addColumn(true)}>
+							<PhIcon name="plus" size={13} />
+							<span>Add column</span>
+						</Button>
+					</div>
 				</div>
 
-				<div class="mt-3">
-					<Button size="sm" variant="ghost" onclick={addColumn}>
-						<PhIcon name="plus" size={14} />
-						<span>Add column</span>
-					</Button>
+				<div bind:this={columnsScrollEl} class="min-h-0 flex-1 overflow-auto p-4 pt-3">
+					<div class="overflow-x-auto">
+						<table class="w-full min-w-[860px] border-collapse text-left text-xs">
+							<thead class="text-ink-muted shadow-inset-line">
+								<tr class="h-8">
+									<th class="w-12 px-1.5 font-medium">Order</th>
+									<th class="px-1.5 font-medium">Column name</th>
+									<th class="w-36 px-1.5 font-medium">Type</th>
+									<th class="w-24 px-1.5 font-medium">Length</th>
+									<th class="w-14 px-1.5 text-center font-medium">Null</th>
+									<th class="w-12 px-1.5 text-center font-medium">PK</th>
+									<th class="w-14 px-1.5 text-center font-medium">Auto</th>
+									<th class="w-36 px-1.5 font-medium">Default</th>
+									<th class="px-1.5 font-medium">Comment</th>
+									<th class="w-10 px-1.5"></th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-line">
+								{#each draft.columns as col, idx (col.id)}
+									{@const lengthAllowed = supportsLength(col.type)}
+									{@const autoAllowed = supportsAutoIncrement(col.type)}
+									{@const reorderAllowed = canReorderColumn(col)}
+									{@const isEmptyName = validation.emptyColumnIds.has(col.id)}
+									{@const isDuplicateName = validation.duplicateColumnIds.has(col.id)}
+									{@const colNameIssue = isEmptyName
+										? 'Column name is required'
+										: isDuplicateName
+											? 'Duplicate column name'
+											: undefined}
+									<tr class="h-10 transition-colors duration-100 ease-ui hover:bg-hover/40">
+										<td class="px-1">
+											<div class="flex items-center gap-0.5">
+												<Button
+													variant="ghost"
+													size="xs"
+													iconOnly
+													disabled={!reorderAllowed || idx === 0}
+													tooltip={!reorderAllowed
+														? 'PostgreSQL does not support reordering existing columns'
+														: 'Move column up'}
+													aria-label="Move column up"
+													onclick={() => moveColumn(idx, -1)}
+												>
+													<PhIcon name="arrow-up" size={12} />
+												</Button>
+												<Button
+													variant="ghost"
+													size="xs"
+													iconOnly
+													disabled={!reorderAllowed || idx === draft.columns.length - 1}
+													tooltip={!reorderAllowed
+														? 'PostgreSQL does not support reordering existing columns'
+														: 'Move column down'}
+													aria-label="Move column down"
+													onclick={() => moveColumn(idx, 1)}
+												>
+													<PhIcon name="arrow-down" size={12} />
+												</Button>
+											</div>
+										</td>
+										<td class="px-1.5">
+											<Input
+												size="sm"
+												mono
+												data-col-name-id={col.id}
+												aria-invalid={Boolean(colNameIssue)}
+												title={colNameIssue}
+												class={colNameIssue ? '!border-danger/70 focus:!border-danger' : ''}
+												bind:value={col.name}
+												placeholder="col_name"
+											/>
+										</td>
+										<td class="px-1.5">
+											<Select
+												size="sm"
+												mono
+												searchable
+												options={typeOptions}
+												value={col.type}
+												onChange={(v) => handleColumnTypeChange(col, v)}
+											/>
+										</td>
+										<td class="px-1.5">
+											<Input
+												size="sm"
+												mono
+												disabled={!lengthAllowed}
+												title={lengthAllowed
+													? undefined
+													: `${col.type} does not accept a length parameter`}
+												class={!lengthAllowed ? 'opacity-45' : ''}
+												value={lengthAllowed ? (col.length ?? '') : ''}
+												placeholder={lengthPlaceholder(col.type)}
+												oninput={(e: Event) =>
+													(col.length = (e.currentTarget as HTMLInputElement).value || undefined)}
+											/>
+										</td>
+										<td class="px-1.5 text-center">
+											<div class="inline-flex justify-center">
+												<Checkbox
+													checked={col.nullable}
+													disabled={col.primaryKey}
+													ariaLabel="Nullable"
+													onChange={(v) => (col.nullable = v)}
+												/>
+											</div>
+										</td>
+										<td class="px-1.5 text-center">
+											<div class="inline-flex justify-center">
+												<Checkbox
+													checked={col.primaryKey}
+													ariaLabel="Primary key"
+													onChange={(v) => {
+														col.primaryKey = v;
+														if (v) col.nullable = false;
+														syncPrimaryIndexFromColumns();
+													}}
+												/>
+											</div>
+										</td>
+										<td class="px-1.5 text-center">
+											<div
+												class="inline-flex justify-center"
+												title={autoAllowed
+													? 'Auto-increment / Identity'
+													: `${col.type} does not support auto-increment`}
+											>
+												<Checkbox
+													checked={autoAllowed ? col.autoIncrement : false}
+													disabled={!autoAllowed}
+													ariaLabel="Auto increment"
+													onChange={(v) => (col.autoIncrement = v)}
+												/>
+											</div>
+										</td>
+										<td class="px-1.5">
+											<Input
+												size="sm"
+												mono
+												value={col.defaultValue ?? ''}
+												placeholder="NULL"
+												oninput={(e: Event) => {
+													const v = (e.currentTarget as HTMLInputElement).value;
+													col.defaultValue = v === '' ? null : v;
+												}}
+											/>
+										</td>
+										<td class="px-1.5">
+											<Input
+												size="sm"
+												value={col.comment ?? ''}
+												placeholder="Optional note"
+												oninput={(e: Event) =>
+													(col.comment = (e.currentTarget as HTMLInputElement).value)}
+											/>
+										</td>
+										<td class="px-1 text-right">
+											<Button
+												variant="ghost"
+												size="xs"
+												iconOnly
+												danger
+												aria-label="Remove column"
+												tooltip="Drop column"
+												onclick={() => removeColumn(idx)}
+											>
+												<PhIcon name="trash" size={13} />
+											</Button>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+
+					<div class="mt-3">
+						<Button size="sm" variant="ghost" onclick={() => void addColumn(true)}>
+							<PhIcon name="plus" size={14} />
+							<span>Add column</span>
+						</Button>
+					</div>
 				</div>
 			</div>
 		{:else if activeSubTab === 'indexes'}
@@ -795,7 +1014,13 @@
 			<div class="min-h-0 flex-1 overflow-auto p-5">
 				<div class="grid max-w-2xl grid-cols-1 gap-3.5 sm:grid-cols-2">
 					<Field label="Table name">
-						<Input mono bind:value={draft.name} />
+						<Input
+							mono
+							aria-invalid={validation.emptyTableName}
+							title={validation.emptyTableName ? 'Table name is required' : undefined}
+							class={validation.emptyTableName ? '!border-danger/70 focus:!border-danger' : ''}
+							bind:value={draft.name}
+						/>
 					</Field>
 					<Field label={engine === 'mysql' ? 'Schema / Database' : 'Schema'}>
 						<Input
@@ -848,6 +1073,28 @@
 						/>
 					</Field>
 				</div>
+
+				{#if !modal.isNew}
+					<div class="mt-6 max-w-2xl border-t border-line pt-5">
+						<div class="flex flex-wrap items-center justify-between gap-3">
+							<div class="min-w-0">
+								<div class="text-xs font-medium text-danger">Danger zone</div>
+								<p class="mt-0.5 text-xs text-ink-muted">
+									Permanently drop <span class="font-mono text-ink">{modal.objectName}</span> and all of its data.
+								</p>
+							</div>
+							<Button
+								size="sm"
+								danger
+								onclick={() =>
+									explorer.requestDropTable(modal.connectionId, modal.database, modal.objectName)}
+							>
+								<PhIcon name="trash" size={14} />
+								<span>Drop table</span>
+							</Button>
+						</div>
+					</div>
+				{/if}
 			</div>
 		{/if}
 
@@ -857,38 +1104,78 @@
 			</div>
 		{/if}
 
-		<!-- Always-visible bottom SQL Preview pane -->
-		<div class="flex h-44 flex-none flex-col overflow-hidden shadow-inset-top">
-			<div class="flex items-center justify-between bg-field/40 px-4 py-1.5 text-xs text-ink-muted shadow-inset-line">
-				<div class="flex items-center gap-2">
+		<!-- Collapsible & drag-resizable bottom SQL Preview pane -->
+		<div
+			class="relative flex flex-none flex-col overflow-hidden shadow-inset-top"
+			style:height={previewCollapsed ? undefined : `${previewHeight}px`}
+		>
+			{#if !previewCollapsed}
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					class="absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize transition-colors duration-100 {resizingPreview
+						? 'bg-acc/40'
+						: 'hover:bg-acc/25'}"
+					onpointerdown={startPreviewResize}
+					title="Drag to resize SQL preview"
+				></div>
+			{/if}
+			<div class="flex flex-none items-center justify-between bg-field/40 px-4 py-1.5 text-xs text-ink-muted shadow-inset-line">
+				<button
+					type="button"
+					class="flex min-w-0 items-center gap-2 border-0 bg-transparent p-0 text-left text-xs text-ink-muted hover:text-ink"
+					aria-expanded={!previewCollapsed}
+					onclick={togglePreviewCollapsed}
+				>
+					<PhIcon
+						name={previewCollapsed ? 'caret-right' : 'caret-down'}
+						size={12}
+						class="shrink-0 text-ink-subtle"
+					/>
 					<span class="font-medium text-ink">SQL Preview</span>
+					<span class="font-mono text-[11px] tabular-nums text-ink-subtle">
+						{previewLineCount} {previewLineCount === 1 ? 'line' : 'lines'}
+					</span>
 					{#if hasDestructive}
 						<span class="font-mono text-method text-danger">Includes destructive changes</span>
 					{/if}
+				</button>
+				<div class="flex items-center gap-1">
+					<Button
+						variant="ghost"
+						size="xs"
+						iconOnly
+						aria-label="Copy SQL"
+						tooltip="Copy SQL"
+						onclick={async () => {
+							await navigator.clipboard?.writeText(preview.sql);
+							explorer.showToast('Copied SQL', 'info');
+						}}
+					>
+						<PhIcon name="copy" size={13} />
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						iconOnly
+						aria-label={previewCollapsed ? 'Expand SQL preview' : 'Collapse SQL preview'}
+						tooltip={previewCollapsed ? 'Expand SQL preview' : 'Collapse SQL preview'}
+						onclick={togglePreviewCollapsed}
+					>
+						<PhIcon name={previewCollapsed ? 'caret-up' : 'caret-down'} size={13} />
+					</Button>
 				</div>
-				<Button
-					variant="ghost"
-					size="xs"
-					iconOnly
-					aria-label="Copy SQL"
-					tooltip="Copy SQL"
-					onclick={async () => {
-						await navigator.clipboard?.writeText(preview.sql);
-						explorer.showToast('Copied SQL', 'info');
-					}}
-				>
-					<PhIcon name="copy" size={13} />
-				</Button>
 			</div>
-			<CodeMirror
-				value={preview.sql}
-				language="sql"
-				readonly
-				compact
-				surface="transparent"
-				lineWrapping
-				class="min-h-0 flex-1"
-			/>
+			{#if !previewCollapsed}
+				<CodeMirror
+					value={preview.sql}
+					language="sql"
+					readonly
+					compact
+					surface="transparent"
+					lineWrapping
+					class="min-h-0 flex-1"
+				/>
+			{/if}
 		</div>
 	</div>
 </div>

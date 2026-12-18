@@ -379,6 +379,19 @@ export class WorkspaceStore {
 		this.dbExplorer.onCopyFormatChange = (format: string) => {
 			this.setDbExplorerCopyFormat(format);
 		};
+		if (
+			typeof uiState?.schemaSqlPreviewHeight === 'number' &&
+			Number.isFinite(uiState.schemaSqlPreviewHeight) &&
+			uiState.schemaSqlPreviewHeight > 0
+		) {
+			this.dbExplorer.schemaSqlPreviewHeight = Math.round(uiState.schemaSqlPreviewHeight);
+		}
+		if (typeof uiState?.schemaSqlPreviewCollapsed === 'boolean') {
+			this.dbExplorer.schemaSqlPreviewCollapsed = uiState.schemaSqlPreviewCollapsed;
+		}
+		this.dbExplorer.onSchemaSqlPreviewChange = (height: number, collapsed: boolean) => {
+			this.setSchemaSqlPreviewState(height, collapsed);
+		};
 		this.activeApiId =
 			initial.apis.find((a) => a.id === initial.settings.defaultApi)?.id ||
 			initial.apis[0]?.id ||
@@ -732,6 +745,19 @@ export class WorkspaceStore {
 		this.sqlConsoleHeight = normalized;
 		this.persistedUiState = { ...this.persistedUiState, sqlConsoleHeight: normalized };
 		this.patchUiState({ sqlConsoleHeight: normalized });
+	}
+
+	setSchemaSqlPreviewState(height: number, collapsed: boolean): void {
+		const normalized = Number.isFinite(height) && height > 0 ? Math.round(height) : 176;
+		this.persistedUiState = {
+			...this.persistedUiState,
+			schemaSqlPreviewHeight: normalized,
+			schemaSqlPreviewCollapsed: collapsed
+		};
+		this.patchUiState({
+			schemaSqlPreviewHeight: normalized,
+			schemaSqlPreviewCollapsed: collapsed
+		});
 	}
 
 	toggleScenarioBreakpoint(scenarioId: string, stepIndex: number): void {

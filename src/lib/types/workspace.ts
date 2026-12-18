@@ -1025,6 +1025,8 @@ export interface WorkspaceUiState {
 	exportSheetTipDismissed?: boolean;
 	dbExplorerCopyFormat?: string;
 	sqlConsoleHeight?: number | null;
+	schemaSqlPreviewHeight?: number | null;
+	schemaSqlPreviewCollapsed?: boolean;
 }
 
 
