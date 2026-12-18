@@ -560,7 +560,7 @@ export class WorkspaceStore {
 		if (this.activeCredId !== 'q' && !creds.some((c) => c.id === this.activeCredId)) {
 			this.activeCredId = creds[0]?.id || '';
 			this.activeCredTag =
-				creds.find((c) => c.id === this.activeCredId)?.queryConfig.tag || '';
+				creds.find((c) => c.id === this.activeCredId)?.queryConfig?.tag || '';
 		}
 		if (!creds.some((c) => c.id === this.credSel)) {
 			this.credSel = creds[0]?.id || '';
