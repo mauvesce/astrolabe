@@ -1,6 +1,6 @@
 pkgbase = astrolabe-bin
 	pkgdesc = Desktop utility suite for testing REST/SOAP APIs, exploring & migrating databases, running scripts, and syncing remote files
-	pkgver = 0.3.0
+	pkgver = 0.3.1
 	pkgrel = 1
 	url = https://github.com/mauvesce/astrolabe
 	arch = x86_64
@@ -14,8 +14,8 @@ pkgbase = astrolabe-bin
 	provides = astrolabe
 	conflicts = astrolabe
 	options = !strip
-	source_x86_64 = astrolabe-bin-0.3.0-amd64.deb::https://github.com/mauvesce/astrolabe/releases/download/v0.3.0/Astrolabe_0.3.0_amd64.deb
-	source_x86_64 = LICENSE-0.3.0::https://raw.githubusercontent.com/mauvesce/astrolabe/v0.3.0/LICENSE
+	source_x86_64 = astrolabe-bin-0.3.1-amd64.deb::https://github.com/mauvesce/astrolabe/releases/download/v0.3.1/Astrolabe_0.3.1_amd64.deb
+	source_x86_64 = LICENSE-0.3.1::https://raw.githubusercontent.com/mauvesce/astrolabe/v0.3.1/LICENSE
 	sha256sums_x86_64 = SKIP
 	sha256sums_x86_64 = SKIP
 
