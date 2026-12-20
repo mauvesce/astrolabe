@@ -1,7 +1,7 @@
 # Maintainer: Christian Belmonte <mauvesce@users.noreply.github.com>
 
 pkgname=astrolabe-bin
-pkgver=0.3.2
+pkgver=0.3.3
 pkgrel=1
 pkgdesc="Desktop utility suite for testing REST/SOAP APIs, exploring & migrating databases, running scripts, and syncing remote files"
 arch=('x86_64')
