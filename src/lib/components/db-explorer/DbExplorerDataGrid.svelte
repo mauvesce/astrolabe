@@ -1,3 +1,7 @@
+<script module lang="ts">
+	const scrollXMemory = new Map<string, number>();
+</script>
+
 <script lang="ts">
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
@@ -67,6 +71,11 @@
 
 	let selectedRowKeySet = $derived(new Set(tab.selectedRowKeys));
 	let selectedColumnSet = $derived(new Set(tab.selectedColumns));
+	let deletedRowKeySet = $derived(new Set(tab.deletedRowKeys));
+	let rowByKeyMap = $derived(new Map(displayRows.map((r) => [r.__rowKey, r])));
+
+	// Single hovered cell state — avoids mounting <PhIcon> action overlays in every <td>
+	let hoveredCell = $state<{ rowKey: string; column: string } | null>(null);
 
 	let effectiveSelectedRows = $derived.by((): DbExplorerRowRecord[] => {
 		if (tab.selectedRowKeys.length === 0) return [];
@@ -317,44 +326,6 @@
 		}, FK_HOVER_DELAY_MS);
 	}
 
-	const GRID_SCROLL_X_STORAGE_KEY = 'db_explorer_grid_scroll_x_v1';
-	let scrollXMemory = new Map<string, number>();
-
-	function readSavedScrollX(tabId: string): number {
-		if (typeof sessionStorage !== 'undefined') {
-			try {
-				const raw = sessionStorage.getItem(GRID_SCROLL_X_STORAGE_KEY);
-				if (raw) {
-					const parsed = JSON.parse(raw) as Record<string, unknown>;
-					const val = parsed?.[tabId];
-					if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
-						scrollXMemory.set(tabId, val);
-						return val;
-					}
-				}
-			} catch {
-				// ignore storage errors
-			}
-		}
-		return scrollXMemory.get(tabId) ?? 0;
-	}
-
-	function writeSavedScrollX(tabId: string, scrollLeft: number) {
-		const normalized = Math.max(0, Math.round(scrollLeft));
-		scrollXMemory.set(tabId, normalized);
-		if (typeof sessionStorage !== 'undefined') {
-			try {
-				const raw = sessionStorage.getItem(GRID_SCROLL_X_STORAGE_KEY);
-				const parsed: Record<string, number> =
-					raw ? (JSON.parse(raw) as Record<string, number>) : {};
-				parsed[tabId] = normalized;
-				sessionStorage.setItem(GRID_SCROLL_X_STORAGE_KEY, JSON.stringify(parsed));
-			} catch {
-				// ignore storage quota/security errors
-			}
-		}
-	}
-
 	$effect(() => {
 		const scroller = gridScrollEl;
 		const activeTabId = tab.id;
@@ -364,19 +335,31 @@
 		if (!scroller) return;
 
 		let restoring = true;
-		const targetX = readSavedScrollX(activeTabId);
+		const targetX = scrollXMemory.get(activeTabId) ?? 0;
 		scroller.scrollLeft = targetX;
+		let lastScrollLeft = scroller.scrollLeft;
+
 		const rafId = requestAnimationFrame(() => {
 			if (gridScrollEl === scroller) {
 				scroller.scrollLeft = targetX;
+				lastScrollLeft = scroller.scrollLeft;
 			}
 			restoring = false;
 		});
 
 		const onScroll = () => {
-			cancelFkHoverIntent(true);
+			if (fkHoverTimer || fkPopover?.mode === 'hover') {
+				cancelFkHoverIntent(true);
+			}
+			if (hoveredCell) {
+				hoveredCell = null;
+			}
 			if (!restoring) {
-				writeSavedScrollX(activeTabId, scroller.scrollLeft);
+				const curLeft = scroller.scrollLeft;
+				if (curLeft !== lastScrollLeft) {
+					lastScrollLeft = curLeft;
+					scrollXMemory.set(activeTabId, Math.max(0, Math.round(curLeft)));
+				}
 			}
 		};
 
@@ -484,7 +467,17 @@
 		void _tabId;
 		colPickerOpen = false;
 		colPickerQuery = '';
+		hoveredCell = null;
 	});
+
+	interface ColumnMeta {
+		col: DbExplorerColumn;
+		width: number;
+		isNumeric: boolean;
+		fkTarget: FkTargetInfo | null;
+		hasDefault: boolean;
+		temporalKind: TemporalKind;
+	}
 
 	function getColumnWidth(col: DbExplorerColumn): number {
 		if (tab.columnWidths[col.name]) return tab.columnWidths[col.name];
@@ -493,6 +486,114 @@
 		if (/timestamp|date|email|url/i.test(col.name) || /timestamp/i.test(col.type)) return 190;
 		if (/numeric|decimal|int|bool/i.test(col.type)) return 124;
 		return 156;
+	}
+
+	// Precompute per-column metadata once per column change instead of per-cell on every row
+	let orderedColumnMeta = $derived.by((): ColumnMeta[] =>
+		orderedColumns.map((col) => ({
+			col,
+			width: getColumnWidth(col),
+			isNumeric: /(int|numeric|decimal|float|double)/i.test(col.type),
+			fkTarget: col.isForeignKey ? resolveForeignKeyTarget(col) : null,
+			hasDefault: hasSchemaDefault(col),
+			temporalKind: getTemporalKind(col)
+		}))
+	);
+
+	let columnMetaByName = $derived(new Map(orderedColumnMeta.map((m) => [m.col.name, m])));
+
+	function handleTbodyPointerOver(e: PointerEvent) {
+		const td = (e.target as HTMLElement | null)?.closest<HTMLTableCellElement>(
+			'td[data-row-key][data-col-name]'
+		);
+		if (!td) {
+			if (hoveredCell) hoveredCell = null;
+			if (fkHoverTimer || fkPopover?.mode === 'hover') cancelFkHoverIntent(true);
+			return;
+		}
+		const rowKey = td.dataset.rowKey;
+		const colName = td.dataset.colName;
+		if (!rowKey || !colName) return;
+		if (hoveredCell?.rowKey === rowKey && hoveredCell?.column === colName) return;
+
+		hoveredCell = { rowKey, column: colName };
+		if (fkHoverTimer || fkPopover?.mode === 'hover') {
+			cancelFkHoverIntent(true);
+		}
+		const meta = columnMetaByName.get(colName);
+		if (meta?.fkTarget) {
+			const row = rowByKeyMap.get(rowKey);
+			if (row) {
+				const val = getEffectiveValue(row, colName);
+				if (val !== null && val !== undefined && !(row.__isNew && meta.hasDefault && val === undefined)) {
+					scheduleFkHoverIntent(row, meta.col, val, td);
+				}
+			}
+		}
+	}
+
+	function handleTbodyPointerLeave() {
+		hoveredCell = null;
+		if (fkHoverTimer || fkPopover?.mode === 'hover') {
+			cancelFkHoverIntent(true);
+		}
+	}
+
+	function handleTbodyClick(e: MouseEvent) {
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('button, input, label')) return;
+
+		const gutterTd = target?.closest<HTMLTableCellElement>('td[data-row-gutter]');
+		if (gutterTd?.dataset.rowGutter) {
+			const row = rowByKeyMap.get(gutterTd.dataset.rowGutter);
+			if (row) handleRowGutterClick(e, row);
+			return;
+		}
+
+		const cellTd = target?.closest<HTMLTableCellElement>('td[data-row-key][data-col-name]');
+		if (!cellTd) return;
+		const rowKey = cellTd.dataset.rowKey;
+		const colName = cellTd.dataset.colName;
+		if (!rowKey || !colName) return;
+		const row = rowByKeyMap.get(rowKey);
+		const meta = columnMetaByName.get(colName);
+		if (!row || !meta) return;
+		cancelFkHoverIntent(true);
+		handleCellClick(e, row, meta.col);
+	}
+
+	function handleTbodyDblClick(e: MouseEvent) {
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('button, input, label')) return;
+
+		const cellTd = target?.closest<HTMLTableCellElement>('td[data-row-key][data-col-name]');
+		if (!cellTd) return;
+		const rowKey = cellTd.dataset.rowKey;
+		const colName = cellTd.dataset.colName;
+		if (!rowKey || !colName) return;
+		const row = rowByKeyMap.get(rowKey);
+		const meta = columnMetaByName.get(colName);
+		if (!row || !meta) return;
+		cancelFkHoverIntent(true);
+		startInlineEdit(row, meta.col, cellTd);
+	}
+
+	function handleTbodyContextMenu(e: MouseEvent) {
+		const target = e.target as HTMLElement | null;
+
+		const gutterTd = target?.closest<HTMLTableCellElement>('td[data-row-gutter]');
+		if (gutterTd?.dataset.rowGutter) {
+			openRowContextMenu(e, gutterTd.dataset.rowGutter);
+			return;
+		}
+
+		const cellTd = target?.closest<HTMLTableCellElement>('td[data-row-key][data-col-name]');
+		if (!cellTd) return;
+		const rowKey = cellTd.dataset.rowKey;
+		const colName = cellTd.dataset.colName;
+		if (!rowKey || !colName) return;
+		cancelFkHoverIntent(true);
+		openCellContextMenu(e, rowKey, colName);
 	}
 
 	function getEffectiveValue(row: DbExplorerRowRecord, colName: string): unknown {
@@ -506,7 +607,7 @@
 	}
 
 	function isRowDeleted(row: DbExplorerRowRecord): boolean {
-		return tab.deletedRowKeys.includes(row.__rowKey);
+		return deletedRowKeySet.has(row.__rowKey);
 	}
 
 	function formatCellPreview(val: unknown, isDefault = false): string {
@@ -1273,12 +1374,13 @@
 		<div
 			bind:this={gridScrollEl}
 			class="min-h-0 flex-1 overflow-auto bg-table focus:outline-none {tab.loading ? 'opacity-65' : ''}"
+			style="contain: layout style;"
 			tabindex="0"
 			role="grid"
 			aria-label={`${tab.objectName} data grid`}
 			onkeydown={handleGridKeydown}
 		>
-			<table class="w-max min-w-full border-collapse text-left text-[12.5px] tabular-nums">
+			<table class="w-max min-w-full table-fixed border-collapse text-left text-[12.5px] tabular-nums">
 				<thead class="sticky top-0 z-20 border-b border-line bg-table-header">
 					<tr class="h-9">
 						<!-- Sticky row gutter header / Column picker -->
@@ -1396,13 +1498,22 @@
 					</tr>
 				</thead>
 
-				<tbody class="divide-y divide-line">
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<tbody
+					class="divide-y divide-line"
+					onclick={handleTbodyClick}
+					ondblclick={handleTbodyDblClick}
+					oncontextmenu={handleTbodyContextMenu}
+					onpointerover={handleTbodyPointerOver}
+					onpointerleave={handleTbodyPointerLeave}
+				>
 					{#each displayRows as row, rIdx (row.__rowKey)}
 						{@const isNew = Boolean(row.__isNew)}
-						{@const isDel = isRowDeleted(row)}
-						{@const isRowSel = tab.selectedRowKeys.includes(row.__rowKey)}
+						{@const isDel = deletedRowKeySet.has(row.__rowKey)}
+						{@const isRowSel = selectedRowKeySet.has(row.__rowKey)}
 						<tr
-							class="row-reveal h-8 transition-colors duration-100 ease-ui {isDel
+							class="h-8 {isDel
 								? 'diff-row-rem line-through opacity-75'
 								: isNew
 									? 'diff-row-add'
@@ -1412,15 +1523,14 @@
 						>
 							<!-- Sticky row number + row menu -->
 							<td
-								class="sticky left-0 z-10 cursor-pointer select-none px-1 py-0.5 shadow-inset-right {isDel
+								data-row-gutter={row.__rowKey}
+								class="sticky left-0 z-10 cursor-pointer select-none border-r border-line px-1 py-0.5 {isDel
 									? 'diff-row-rem text-ink-muted'
 									: isNew
 										? 'diff-row-add text-ink-muted'
 										: isRowSel
 											? 'bg-acc-soft text-acc'
 											: 'bg-sheet text-ink-muted'}"
-								onclick={(e) => handleRowGutterClick(e, row)}
-								oncontextmenu={(e) => openRowContextMenu(e, row.__rowKey)}
 							>
 								<div class="flex items-center justify-between">
 									<span class="w-full shrink-0 text-center text-method text-ink-muted">
@@ -1429,9 +1539,10 @@
 								</div>
 							</td>
 
-							{#each orderedColumns as col (col.name)}
+							{#each orderedColumnMeta as colMeta (colMeta.col.name)}
+								{@const col = colMeta.col}
 								{@const val = getEffectiveValue(row, col.name)}
-								{@const isDefault = isCellUsingDefault(row, col, val)}
+								{@const isDefault = Boolean(isNew && colMeta.hasDefault && val === undefined)}
 								{@const isNull = !isDefault && (val === null || val === undefined)}
 								{@const isEditing =
 									editingCell?.rowKey === row.__rowKey && editingCell?.column === col.name}
@@ -1439,17 +1550,16 @@
 									tab.selectedCell?.rowKey === row.__rowKey && tab.selectedCell?.column === col.name}
 								{@const isInSelection = isCellInSelection(row.__rowKey, col.name)}
 								{@const modified = isCellModified(row, col.name)}
-								{@const isNumeric = /(int|numeric|decimal|float|double)/i.test(col.type)}
-								{@const isExpandable = !isDefault && isLongOrStructuredValue(val)}
-								{@const inferredFmt = isExpandable ? inferValueFormat(val) : 'text'}
-								{@const fkTarget = col.isForeignKey ? resolveForeignKeyTarget(col) : null}
+								{@const isNumeric = colMeta.isNumeric}
+								{@const fkTarget = colMeta.fkTarget}
 								{@const canInspectFk = Boolean(fkTarget && !isNull && !isDefault)}
-								{@const w = getColumnWidth(col)}
+								{@const isHoveredCell =
+									hoveredCell?.rowKey === row.__rowKey && hoveredCell?.column === col.name}
 
 								<td
 									data-row-key={row.__rowKey}
 									data-col-name={col.name}
-									class="group/cell relative select-none px-2 py-0.5 align-middle shadow-inset-right {isNumeric
+									class="group/cell relative overflow-hidden select-none border-r border-line px-2 py-0.5 align-middle {isNumeric
 										? 'text-right'
 										: 'text-left'} {isSelCell
 										? 'bg-acc-soft shadow-inset-focus-plain'
@@ -1458,31 +1568,6 @@
 											: modified
 												? 'bg-sel'
 												: ''}"
-									style:width="{w}px"
-									style:min-width="{w}px"
-									style:max-width="{w}px"
-									onclick={(e) => {
-										cancelFkHoverIntent(true);
-										handleCellClick(e, row, col);
-									}}
-									ondblclick={(e) => {
-										cancelFkHoverIntent(true);
-										startInlineEdit(row, col, e.currentTarget as HTMLTableCellElement);
-									}}
-									oncontextmenu={(e) => {
-										cancelFkHoverIntent(true);
-										openCellContextMenu(e, row.__rowKey, col.name);
-									}}
-									onpointerenter={(e) => {
-										if (canInspectFk) {
-											scheduleFkHoverIntent(row, col, val, e.currentTarget as HTMLTableCellElement);
-										}
-									}}
-									onpointerleave={() => {
-										if (canInspectFk || fkPopover?.mode === 'hover') {
-											cancelFkHoverIntent(true);
-										}
-									}}
 								>
 									{#if isEditing && editingCell}
 										{#if editingCell.temporalKind === 'date'}
@@ -1583,55 +1668,59 @@
 											{formatCellPreview(val, isDefault)}
 										</span>
 
-										<!-- Zero-layout-width hover/focus overlay for cell actions -->
-										<div
-											class="pointer-events-none absolute inset-y-0.5 right-1 z-[1] flex items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-ui group-focus-within/cell:pointer-events-auto group-focus-within/cell:opacity-100 group-hover/cell:pointer-events-auto group-hover/cell:opacity-100"
-										>
-											{#if canInspectFk && fkTarget}
-												<button
-													type="button"
-													class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-acc shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover active:scale-[0.97]"
-													aria-label={`Open ${fkTarget.refTable} filtered`}
-													data-tip={`Open ${fkTarget.refTable} (${fkTarget.refColumn} = ${formatCellPreview(val)})`}
-													onclick={(e) => {
-														e.stopPropagation();
-														cancelFkHoverIntent(true);
-														openFkFilteredTab(col, val);
-													}}
-												>
-													<PhIcon name="arrow-square-out" size={11} />
-												</button>
-											{/if}
-											{#if isExpandable}
-												<button
-													type="button"
-													class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-acc active:scale-[0.97]"
-													aria-label={`Inspect ${col.name} value`}
-													data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
-													onclick={(e) => {
-														e.stopPropagation();
-														explorer.openInspector({
-															tabId: tab.id,
-															rowKey: row.__rowKey,
-															column: col.name,
-															mode: 'field'
-														});
-													}}
-												>
-													<PhIcon name="arrows-out-simple" size={11} />
-												</button>
-											{/if}
-											<button
-												type="button"
-												class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-ink active:scale-[0.97]"
-												aria-label="Cell actions"
-												data-tip="Cell menu"
-												onclick={(e) =>
-													openCellContextMenu(e, row.__rowKey, col.name, e.currentTarget)}
+										<!-- Action overlay mounted only on the single hovered cell -->
+										{#if isHoveredCell}
+											{@const isExpandable = !isDefault && isLongOrStructuredValue(val)}
+											{@const inferredFmt = isExpandable ? inferValueFormat(val) : 'text'}
+											<div
+												class="absolute inset-y-0.5 right-1 z-[1] flex items-center gap-0.5"
 											>
-												<PhIcon name="dots-three" size={12} />
-											</button>
-										</div>
+												{#if canInspectFk && fkTarget}
+													<button
+														type="button"
+														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-acc shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover active:scale-[0.97]"
+														aria-label={`Open ${fkTarget.refTable} filtered`}
+														data-tip={`Open ${fkTarget.refTable} (${fkTarget.refColumn} = ${formatCellPreview(val)})`}
+														onclick={(e) => {
+															e.stopPropagation();
+															cancelFkHoverIntent(true);
+															openFkFilteredTab(col, val);
+														}}
+													>
+														<PhIcon name="arrow-square-out" size={11} />
+													</button>
+												{/if}
+												{#if isExpandable}
+													<button
+														type="button"
+														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-acc active:scale-[0.97]"
+														aria-label={`Inspect ${col.name} value`}
+														data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
+														onclick={(e) => {
+															e.stopPropagation();
+															explorer.openInspector({
+																tabId: tab.id,
+																rowKey: row.__rowKey,
+																column: col.name,
+																mode: 'field'
+															});
+														}}
+													>
+														<PhIcon name="arrows-out-simple" size={11} />
+													</button>
+												{/if}
+												<button
+													type="button"
+													class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-ink active:scale-[0.97]"
+													aria-label="Cell actions"
+													data-tip="Cell menu"
+													onclick={(e) =>
+														openCellContextMenu(e, row.__rowKey, col.name, e.currentTarget)}
+												>
+													<PhIcon name="dots-three" size={12} />
+												</button>
+											</div>
+										{/if}
 									{/if}
 
 									{#if modified}

@@ -1658,7 +1658,7 @@
 									class="h-full"
 								/>
 							{:else if store.impPreview}
-								<div class="min-h-0 flex-1 overflow-auto">
+								<div class="min-h-0 flex-1 overflow-auto" style="contain: layout style;">
 									<table class="w-full min-w-max border-separate border-spacing-0 text-code-ui">
 										<thead>
 											<tr>
@@ -1671,7 +1671,7 @@
 										</thead>
 										<tbody class="[&>tr:last-child>td]:border-b-0">
 											{#each filteredPreviewRows as row (row.rowIndex)}
-												<tr class="transition-colors duration-100 hover:bg-hover motion-reduce:transition-none">
+												<tr class="hover:bg-hover">
 													<td class="{td} font-mono tabular-nums text-ink-muted">{row.rowIndex}</td>
 													<td class="{td} whitespace-nowrap text-xs">
 														<span

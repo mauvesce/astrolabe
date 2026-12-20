@@ -1073,7 +1073,7 @@
                   {#if splitCollapse !== "left"}
                     <div
                       class="flex min-w-0 px-2 {splitCollapse === 'none'
-                        ? 'shadow-inset-right'
+                        ? 'border-r border-line'
                         : ''} {row.kind === 'added' || row.kind === 'modified'
                         ? 'diff-row-add'
                         : ''}"
