@@ -242,7 +242,7 @@
 	aria-hidden={!visible}
 >
 	<div
-		class="bench-tooltip relative max-w-xs break-words text-balance rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium leading-snug text-zinc-50 shadow-md dark:bg-zinc-50 dark:text-zinc-900"
+		class="bench-tooltip relative max-w-xs break-words text-balance rounded-md px-3 py-1.5 text-xs font-medium leading-snug shadow-md"
 		data-state={visible ? 'open' : 'closed'}
 		data-side={placement}
 		data-instant={instant ? '' : undefined}
@@ -251,7 +251,7 @@
 	>
 		{text}
 		<span
-			class="bench-tooltip-arrow pointer-events-none absolute h-2 w-2 rounded-[1.5px] bg-zinc-900 dark:bg-zinc-50"
+			class="bench-tooltip-arrow pointer-events-none absolute h-2 w-2 rounded-[1.5px]"
 			style:left={placement === 'top' || placement === 'bottom' ? `${arrowPos}px` : undefined}
 			style:top={placement === 'left' || placement === 'right' ? `${arrowPos}px` : undefined}
 			aria-hidden="true"
@@ -293,6 +293,10 @@
 
 	.bench-tooltip[data-instant] {
 		transition-duration: 0ms;
+	}
+
+	.bench-tooltip-arrow {
+		background: var(--tip-bg);
 	}
 
 	/* Directional arrow placement */

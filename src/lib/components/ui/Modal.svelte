@@ -3,7 +3,7 @@
 	import { fade } from 'svelte/transition';
 	import PhIcon from '../PhIcon.svelte';
 	import Button from './Button.svelte';
-	import { DIALOG_IN, DIALOG_OUT, PALETTE_IN, PALETTE_OUT, easeCriticallyDamped, subtleShift } from './transitions';
+	import { DIALOG_IN, DIALOG_OUT, PALETTE_IN, PALETTE_OUT, easeOutStrong, subtleShift } from './transitions';
 
 	type ModalSize = 'xs' | 'sm' | 'md' | 'lg' | 'full';
 
@@ -116,8 +116,9 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
-		in:fade={{ duration: transitionPreset === 'palette' ? 100 : 130, easing: easeCriticallyDamped }}
-		out:fade={{ duration: transitionPreset === 'palette' ? 80 : 100, easing: easeCriticallyDamped }}
+		in:fade|global={{ duration: transitionPreset === 'palette' ? 0 : 170, easing: easeOutStrong }}
+		out:fade|global={{ duration: transitionPreset === 'palette' ? 0 : 125, easing: easeOutStrong }}
+		onoutrostart={(e) => e.currentTarget.classList.add('pointer-events-none')}
 		class="fixed inset-0 z-40 bg-scrim {align === 'top'
 			? 'flex items-start justify-center px-3 pb-6 pt-[10vh]'
 			: 'grid place-items-center p-3'}"
@@ -129,9 +130,9 @@
 		}}
 	>
 		<div
-			in:subtleShift={transitionPreset === 'palette' ? PALETTE_IN : DIALOG_IN}
-			out:subtleShift={transitionPreset === 'palette' ? PALETTE_OUT : DIALOG_OUT}
-			class="flex flex-col overflow-hidden rounded-[14px] {align === 'top'
+			in:subtleShift|global={transitionPreset === 'palette' ? PALETTE_IN : DIALOG_IN}
+			out:subtleShift|global={transitionPreset === 'palette' ? PALETTE_OUT : DIALOG_OUT}
+			class="flex flex-col overflow-hidden rounded-lg {align === 'top'
 				? 'max-h-[82vh]'
 				: ''} {transitionPreset === 'palette'
 				? 'overlay-bloom-cool origin-top'
@@ -181,8 +182,9 @@
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
-			in:fade={{ duration: 110, easing: easeCriticallyDamped }}
-			out:fade={{ duration: 80, easing: easeCriticallyDamped }}
+			in:fade|global={{ duration: 150, easing: easeOutStrong }}
+			out:fade|global={{ duration: 110, easing: easeOutStrong }}
+			onoutrostart={(e) => e.currentTarget.classList.add('pointer-events-none')}
 			class="fixed inset-0 z-50 grid place-items-center bg-scrim p-3"
 			role="presentation"
 			onclick={(e) => {
@@ -192,9 +194,9 @@
 			}}
 		>
 			<div
-				in:subtleShift={DIALOG_IN}
-				out:subtleShift={DIALOG_OUT}
-				class="flex w-full max-w-[400px] flex-col overflow-hidden rounded-[14px] border border-line-overlay bg-elevated shadow-pop origin-center"
+				in:subtleShift|global={DIALOG_IN}
+				out:subtleShift|global={DIALOG_OUT}
+				class="flex w-full max-w-[400px] flex-col overflow-hidden rounded-lg border border-line-overlay bg-elevated shadow-pop origin-center"
 				role="alertdialog"
 				aria-modal="true"
 				aria-label={confirmDiscardTitle}

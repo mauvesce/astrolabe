@@ -36,12 +36,12 @@
 	<span
 		class="relative inline-flex h-[22px] w-[40px] shrink-0 items-center rounded-full border transition-colors duration-150 ease-ui {checked
 			? 'border-transparent bg-acc'
-			: 'border-line bg-[#2a2a2e] dark:bg-[#2a2a2e]'}"
+			: 'border-line bg-tab-active'}"
 	>
 		<span
 			class="block h-4 w-4 rounded-full shadow-sm transition-transform duration-150 ease-ui {checked
-				? 'translate-x-[20px] bg-[#0a1a10]'
-				: 'translate-x-[2px] bg-[#f4f4f6]'}"
+				? 'translate-x-[20px] bg-acc-ink'
+				: 'translate-x-[2px] bg-ink-strong'}"
 		></span>
 	</span>
 	{#if label}

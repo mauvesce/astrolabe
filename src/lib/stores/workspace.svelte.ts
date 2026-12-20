@@ -1,3 +1,4 @@
+import type { UserTheme } from '$lib/types/theme';
 import type {
 	ActiveDbSessionInfo,
 	ActiveSshSessionInfo,
@@ -137,6 +138,39 @@ export class WorkspaceStore {
 	dbTab = $state<DbTab>('explorer');
 	dbExplorer = new DbExplorerStore();
 	updater = new UpdaterStore();
+
+	themes = $state<UserTheme[]>([]);
+	themesDir = $state<string>('');
+	/** Live unsaved preview theme while editing in ThemeEditorDrawer. */
+	previewTheme = $state<UserTheme | null>(null);
+	/** Active slide-over theme editor drawer state. */
+	themeEditor = $state<{
+		mode: 'create' | 'edit';
+		theme: UserTheme | null;
+		returnToSettings?: boolean;
+	} | null>(null);
+	/** Tracks OS dark preference for defaulting when no explicit color scheme has been chosen yet. */
+	systemPrefersDark = $state<boolean>(true);
+
+	activeTheme = $derived.by((): UserTheme | null => {
+		const id = this.data.settings.customTheme?.trim();
+		if (id) {
+			const match = this.themes.find((t) => t.id === id);
+			if (match) return match;
+		}
+		const fallbackId =
+			this.data.settings.theme === 'light'
+				? 'obsidian-light'
+				: this.data.settings.theme === 'dark'
+					? 'obsidian'
+					: this.systemPrefersDark
+						? 'obsidian'
+						: 'obsidian-light';
+		return this.themes.find((t) => t.id === fallbackId) ?? this.themes[0] ?? null;
+	});
+
+	/** Effective theme currently rendered (live preview takes priority over saved theme). */
+	effectiveTheme = $derived<UserTheme | null>(this.previewTheme ?? this.activeTheme);
 
 	activeApiId = $state<string>('reb');
 	epIndex = $state<number>(0);
@@ -1329,8 +1363,102 @@ export class WorkspaceStore {
 		});
 	}
 
+	initThemes(themes: UserTheme[], themesDir: string): void {
+		this.themes = themes;
+		this.themesDir = themesDir;
+	}
+
+	async setCustomTheme(themeId: string | null): Promise<{ ok: boolean; error?: string }> {
+		if (themeId) {
+			const target = this.themes.find((t) => t.id === themeId);
+			this.data.settings.customTheme = themeId;
+			if (target) {
+				this.data.settings.theme = target.base;
+			}
+		} else {
+			delete this.data.settings.customTheme;
+		}
+		return this.persistSettings();
+	}
+
+	async refreshThemes(): Promise<{ ok: boolean; error?: string }> {
+		try {
+			const res = await fetch('/api/themes');
+			const body = (await res.json().catch(() => null)) as {
+				themes?: UserTheme[];
+				themesDir?: string;
+				error?: string;
+			} | null;
+			if (!res.ok) {
+				return { ok: false, error: body?.error || `Failed to reload themes (HTTP ${res.status}).` };
+			}
+			if (body?.themes) {
+				this.themes = body.themes;
+			}
+			if (typeof body?.themesDir === 'string') {
+				this.themesDir = body.themesDir;
+			}
+			return { ok: true };
+		} catch (err) {
+			return {
+				ok: false,
+				error: err instanceof Error ? err.message : 'Failed to reload themes.'
+			};
+		}
+	}
+
+	async saveCustomTheme(
+		theme: unknown
+	): Promise<{ ok: boolean; theme?: UserTheme; error?: string }> {
+		const res = await fetch('/api/themes', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(theme)
+		});
+		const body = (await res.json().catch(() => ({}))) as {
+			ok?: boolean;
+			theme?: UserTheme;
+			themes?: UserTheme[];
+			themesDir?: string;
+			error?: string;
+		};
+		if (!res.ok || body.ok === false) {
+			return { ok: false, error: body.error || 'Failed to save theme.' };
+		}
+		if (body.themes) this.themes = body.themes;
+		if (typeof body.themesDir === 'string') this.themesDir = body.themesDir;
+		return { ok: true, theme: body.theme };
+	}
+
+	async deleteCustomTheme(id: string): Promise<{ ok: boolean; error?: string }> {
+		const res = await fetch('/api/themes', {
+			method: 'DELETE',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ id })
+		});
+		const body = (await res.json().catch(() => ({}))) as {
+			ok?: boolean;
+			themes?: UserTheme[];
+			themesDir?: string;
+			error?: string;
+		};
+		if (!res.ok || body.ok === false) {
+			return { ok: false, error: body.error || 'Failed to delete theme.' };
+		}
+		if (body.themes) this.themes = body.themes;
+		if (typeof body.themesDir === 'string') this.themesDir = body.themesDir;
+		if (this.data.settings.customTheme === id) {
+			delete this.data.settings.customTheme;
+			await this.persistSettings();
+		}
+		return { ok: true };
+	}
+
 	async persistSettings(theme?: ThemeMode, reloadWorkspace = false): Promise<{ ok: boolean; error?: string }> {
-		if (theme) this.data.settings.theme = theme;
+		if (theme) {
+			this.data.settings.theme = theme;
+			delete this.data.settings.customTheme;
+		}
 		const res = await fetch('/api/workspace', {
 			method: 'PUT',
 			headers: { 'Content-Type': 'application/json' },

@@ -28,7 +28,7 @@
 	);
 
 	let mergedClass = $derived(
-		`flex ${minHeight ? 'min-h-sheet-sm' : 'min-h-0'} min-w-0 flex-col overflow-hidden rounded-[14px] border border-line ${bgClass} ${extraClass}`
+		`flex ${minHeight ? 'min-h-sheet-sm' : 'min-h-0'} min-w-0 flex-col overflow-hidden rounded-lg border border-line ${bgClass} ${extraClass}`
 	);
 </script>
 

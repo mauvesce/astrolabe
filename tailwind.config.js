@@ -99,7 +99,7 @@ export default {
 				'inset-right': 'inset -1px 0 var(--border-hairline)',
 				'inset-left': 'inset 1px 0 var(--border-hairline)',
 				'inset-field': 'inset 0 0 0 1px var(--border-subtle)',
-				'inset-focus': 'inset 0 0 0 1px var(--border-focus), 0 0 0 2px rgba(255, 255, 255, 0.08)',
+				'inset-focus': 'inset 0 0 0 1px var(--border-focus), 0 0 0 2px var(--focus-ring)',
 				'inset-focus-plain': 'inset 0 0 0 1px var(--border-focus)',
 				'inset-tab': 'inset 0 -2px var(--ink-strong)',
 				'inset-pri': 'none'

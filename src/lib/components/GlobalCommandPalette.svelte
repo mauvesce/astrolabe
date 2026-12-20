@@ -405,13 +405,23 @@
 			},
 			{
 				id: 'act::cycleTheme',
-				label: `Switch Theme (current: ${store.data.settings.theme})`,
+				label: `Switch Theme (current: ${store.activeTheme?.name ?? 'Matte Obsidian'})`,
 				pathSegments: ['Settings', 'Theme'],
 				category: 'Action',
 				icon: 'moon',
-				keywords: 'dark light system appearance color',
+				keywords: 'dark light obsidian appearance color scheme',
 				isCommand: true
-			}
+			},
+			...store.themes.map((t) => ({
+				id: `act::theme::${t.id}`,
+				label: `Theme: ${t.name}`,
+				pathSegments: ['Settings', 'Theme', t.base],
+				category: 'Action' as const,
+				icon: 'palette',
+				meta: store.activeTheme?.id === t.id ? 'active' : t.builtIn ? 'preset' : 'custom',
+				keywords: `theme color appearance ${t.base} ${t.author ?? ''} ${t.id}`,
+				isCommand: true
+			}))
 		);
 
 		// 4. Workspaces
@@ -556,10 +566,15 @@
 			} else if (action === 'toggleSidebar') {
 				store.toggleActiveSidebar();
 			} else if (action === 'cycleTheme') {
-				const order = ['dark', 'light', 'system'] as const;
-				const idx = order.indexOf(store.data.settings.theme);
-				store.data.settings.theme = order[(idx + 1) % order.length];
-				void store.persistSettings();
+				if (store.themes.length > 0) {
+					const curId = store.activeTheme?.id;
+					const idx = store.themes.findIndex((t) => t.id === curId);
+					const next = store.themes[(idx + 1) % store.themes.length];
+					if (next) void store.setCustomTheme(next.id);
+				}
+			} else if (action.startsWith('theme::')) {
+				const themeId = action.slice('theme::'.length);
+				void store.setCustomTheme(themeId);
 			} else if (action === 'db.export' && activeDbTab) {
 				store.pendingDbExportRequest = { tabId: activeDbTab.id, initialView: 'confirm' };
 			} else if (action === 'db.exportSettings' && activeDbTab) {

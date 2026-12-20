@@ -16,6 +16,7 @@
 	import SqlExportProgressModal from '$lib/components/SqlExportProgressModal.svelte';
 	import SyncProgressModal from '$lib/components/SyncProgressModal.svelte';
 	import SyncView from '$lib/components/SyncView.svelte';
+	import ThemeEditorDrawer from '$lib/components/ThemeEditorDrawer.svelte';
 	import TooltipLayer from '$lib/components/TooltipLayer.svelte';
 	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
 	import UpdateModal from '$lib/components/UpdateModal.svelte';
@@ -23,6 +24,7 @@
 	import { NavRail, type NavRailItem } from '$lib/components/ui';
 	import { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ApiTab, AppMode, DbConnection, DbTab } from '$lib/types/workspace';
+	import { buildThemeStyleSheet } from '$lib/utils/themes';
 	import { onMount, untrack } from 'svelte';
 	import type { PageData } from './$types';
 
@@ -42,6 +44,15 @@
 	const store = new WorkspaceStore();
 	untrack(() => {
 		store.init(data.workspace, data.uiState);
+		store.initThemes(data.themes, data.themesDir);
+	});
+
+	let activeThemeStyleTag = $derived.by(() => {
+		const current = store.effectiveTheme;
+		if (!current) return '';
+		const css = buildThemeStyleSheet(current, Boolean(store.previewTheme));
+		if (!css) return '';
+		return `<${'style'} id="astrolabe-custom-theme">${css}</${'style'}>`;
 	});
 
 	let hashReady = $state<boolean>(false);
@@ -127,18 +138,29 @@
 	});
 
 	$effect(() => {
-		const themeSetting = store.data.settings.theme;
 		const mq = window.matchMedia('(prefers-color-scheme: dark)');
-
-		const apply = () => {
-			const resolved =
-				themeSetting === 'system' ? (mq.matches ? 'dark' : 'light') : themeSetting;
-			document.documentElement.dataset.theme = resolved;
+		const syncSystem = () => {
+			store.systemPrefersDark = mq.matches;
 		};
+		syncSystem();
+		mq.addEventListener('change', syncSystem);
+		return () => mq.removeEventListener('change', syncSystem);
+	});
 
-		apply();
-		mq.addEventListener('change', apply);
-		return () => mq.removeEventListener('change', apply);
+	$effect(() => {
+		const effective = store.effectiveTheme;
+		const isPreview = Boolean(store.previewTheme);
+		if (effective) {
+			document.documentElement.dataset.theme = effective.base;
+			if (isPreview || (effective.id !== 'obsidian' && effective.id !== 'obsidian-light')) {
+				document.documentElement.dataset.customTheme = effective.id;
+			} else {
+				delete document.documentElement.dataset.customTheme;
+			}
+		} else {
+			delete document.documentElement.dataset.customTheme;
+			document.documentElement.dataset.theme = store.systemPrefersDark ? 'dark' : 'light';
+		}
 	});
 
 	$effect(() => {
@@ -210,7 +232,7 @@
 					ust.phase === 'downloading'
 						? `Downloading ${tag} (${ust.percent}%)`
 						: ust.phase === 'ready'
-							? `Update ${tag} ready — will install on close`
+							? `Update ${tag} ready to install on close`
 							: `Update ${tag} available`
 			});
 		}
@@ -344,7 +366,7 @@
 			return;
 		}
 
-		if (store.modal || store.updater.modalOpen || store.paletteMode !== null) return;
+		if (store.modal || store.updater.modalOpen || store.paletteMode !== null || store.themeEditor) return;
 
 		// Workspace mode navigation
 		if (store.matchesKeybind(ev, 'nav.modeApi')) {
@@ -411,6 +433,12 @@
 				: store.mode
 	);
 </script>
+
+<svelte:head>
+	{#if activeThemeStyleTag}
+		{@html activeThemeStyleTag}
+	{/if}
+</svelte:head>
 
 <svelte:window onkeydown={handleKeydown} />
 
@@ -490,6 +518,24 @@
 
 {#if store.exportProgressModalOpen}
 	<SqlExportProgressModal {store} onClose={() => (store.exportProgressModalOpen = false)} />
+{/if}
+
+{#if store.themeEditor}
+	<ThemeEditorDrawer
+		{store}
+		mode={store.themeEditor.mode}
+		initialTheme={store.themeEditor.theme}
+		onClose={() => (store.themeEditor = null)}
+		onBackToSettings={store.themeEditor.returnToSettings
+			? () => {
+					store.themeEditor = null;
+					setTimeout(() => {
+						store.settingsSection = 'general';
+						store.modal = 'settings';
+					}, 120);
+				}
+			: undefined}
+	/>
 {/if}
 
 <DbWorkspaceModal {store} />

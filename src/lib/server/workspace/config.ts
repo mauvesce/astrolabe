@@ -82,8 +82,13 @@ function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): 
 		typeof raw?.dbExplorerCopyFormat === 'string' && raw.dbExplorerCopyFormat.trim()
 			? raw.dbExplorerCopyFormat.trim()
 			: undefined;
+	const customTheme =
+		typeof raw?.customTheme === 'string' && raw.customTheme.trim()
+			? raw.customTheme.trim()
+			: undefined;
 	return {
 		theme: raw?.theme === 'light' || raw?.theme === 'dark' || raw?.theme === 'system' ? raw.theme : 'system',
+		...(customTheme ? { customTheme } : {}),
 		dataDir: typeof raw?.dataDir === 'string' ? raw.dataDir.trim() : '',
 		defaultApi: typeof raw?.defaultApi === 'string' ? raw.defaultApi : '',
 		...(sidebarWidths ? { sidebarWidths } : {}),

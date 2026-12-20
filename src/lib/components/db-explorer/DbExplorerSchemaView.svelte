@@ -841,8 +841,8 @@
 											active={Boolean(idxObj.isPrimary)}
 											size={16}
 											class={idxObj.isPrimary
-												? 'text-amber-500'
-												: 'text-ink-muted hover:text-amber-500'}
+												? 'text-warn'
+												: 'text-ink-muted hover:text-warn'}
 										/>
 									</Button>
 									<Input

@@ -393,7 +393,7 @@
 	</Sidebar>
 
 	<!-- Scenario Flow Stage -->
-	<section class="min-w-0 overflow-auto rounded-[14px] border border-line bg-surface-float">
+	<section class="min-w-0 overflow-auto rounded-lg border border-line bg-surface-float">
 		{#if scenario && api}
 			<div class="px-5 py-4">
 				<div class="flex flex-wrap items-center gap-2 pb-3">

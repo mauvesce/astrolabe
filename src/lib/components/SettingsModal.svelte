@@ -1,18 +1,20 @@
 <script lang="ts">
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
+	import type { UserTheme } from '$lib/types/theme';
 	import type {
 		DbConnection,
 		SettingsSection,
 		SqlEngine,
 		SshAuthMethod,
-		SshConnection,
-		ThemeMode
+		SshConnection
 	} from '$lib/types/workspace';
+	import { exportThemeJson, getThemeSwatches } from '$lib/utils/themes';
 	import KeybindsSettingsPanel from './KeybindsSettingsPanel.svelte';
 	import McpSettingsPanel from './McpSettingsPanel.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import {
 		Button,
+		ConfirmModal,
 		EmptyState,
 		Field,
 		Input,
@@ -39,6 +41,12 @@
 	let pickingDataDir = $state<boolean>(false);
 	let dataDirNotice = $state<string>('');
 	let dataDirError = $state<string>('');
+	let themeFileInput = $state<HTMLInputElement | null>(null);
+	let themeNotice = $state<string>('');
+	let themeError = $state<string>('');
+	let reloadingThemes = $state<boolean>(false);
+	let pendingDeleteTheme = $state<UserTheme | null>(null);
+	let deletingTheme = $state<boolean>(false);
 
 	let selectedConn = $derived(store.data.connections.find((c) => c.id === store.connSel));
 	let filteredConns = $derived(
@@ -158,16 +166,98 @@
 		{ id: 'ssh', label: 'SSH' }
 	];
 
-	const themeItems: SegmentedItem[] = [
-		{ id: 'system', label: 'System' },
-		{ id: 'light', label: 'Light' },
-		{ id: 'dark', label: 'Dark' }
-	];
-
 	const sshAuthItems: SegmentedItem[] = [
 		{ id: 'key', label: 'Key file' },
 		{ id: 'password', label: 'Password' }
 	];
+
+	async function handleImportThemeFile(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		themeError = '';
+		themeNotice = '';
+		try {
+			const text = await file.text();
+			const parsed = JSON.parse(text) as unknown;
+			const result = await store.saveCustomTheme(parsed);
+			if (!result.ok || !result.theme) {
+				themeError = result.error || 'Failed to import theme.';
+				return;
+			}
+			await store.setCustomTheme(result.theme.id);
+			themeNotice = `Imported and applied "${result.theme.name}".`;
+		} catch (err) {
+			themeError = err instanceof Error ? err.message : 'Invalid JSON file.';
+		}
+	}
+
+	async function handleReloadThemes() {
+		reloadingThemes = true;
+		themeError = '';
+		themeNotice = '';
+		try {
+			const res = await store.refreshThemes();
+			if (res.ok) {
+				themeNotice = 'Reloaded themes from disk.';
+			} else {
+				themeError = res.error || 'Failed to reload themes.';
+			}
+		} finally {
+			reloadingThemes = false;
+		}
+	}
+
+	async function handleSelectTheme(theme: UserTheme) {
+		themeNotice = '';
+		themeError = '';
+		const res = await store.setCustomTheme(theme.id);
+		if (!res.ok) {
+			themeError = res.error || `Failed to apply "${theme.name}".`;
+		}
+	}
+
+	function openThemeEditor(mode: 'create' | 'edit', theme: UserTheme | null) {
+		themeNotice = '';
+		themeError = '';
+		onClose();
+		setTimeout(() => {
+			store.themeEditor = { mode, theme, returnToSettings: true };
+		}, 90);
+	}
+
+	function handleExportTheme(theme: UserTheme) {
+		const json = exportThemeJson(theme);
+		const blob = new Blob([json], { type: 'application/json' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `${theme.id}.json`;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+	}
+
+	async function confirmDeleteTheme() {
+		const target = pendingDeleteTheme;
+		if (!target) return;
+		deletingTheme = true;
+		themeError = '';
+		themeNotice = '';
+		try {
+			const res = await store.deleteCustomTheme(target.id);
+			if (!res.ok) {
+				themeError = res.error || 'Failed to delete theme.';
+			} else {
+				themeNotice = `Deleted "${target.name}".`;
+			}
+		} finally {
+			deletingTheme = false;
+			pendingDeleteTheme = null;
+		}
+	}
 
 	async function browseDataDir() {
 		pickingDataDir = true;
@@ -255,6 +345,8 @@
 	{onClose}
 	size="lg"
 	showClose={false}
+	closeOnEscape={!pendingDeleteTheme}
+	closeOnBackdrop={!pendingDeleteTheme}
 	ariaLabel="Settings"
 	class="lg:flex-row"
 >
@@ -600,19 +692,156 @@
 			<KeybindsSettingsPanel {store} />
 		{:else}
 			<div class="flex-1 overflow-auto p-5">
-				<div class="max-w-narrow divide-y divide-line">
+				<div class="max-w-flow divide-y divide-line">
 					<!-- Appearance -->
 					<section class="pb-5">
-						<div class="mb-1 text-xs font-semibold text-ink">Appearance</div>
-						<p class="mb-3 text-xs text-ink-muted">
-							Match your OS theme or lock Astrolabe to light or dark mode.
-						</p>
-						<SegmentedControl
-							items={themeItems}
-							value={store.data.settings.theme}
-							ariaLabel="Theme"
-							onChange={(id) => store.persistSettings(id as ThemeMode)}
-						/>
+						<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+							<div>
+								<div class="text-xs font-semibold text-ink">Color scheme</div>
+							</div>
+							<div class="flex items-center gap-1.5">
+								<input
+									bind:this={themeFileInput}
+									type="file"
+									accept=".json,application/json"
+									class="hidden"
+									onchange={handleImportThemeFile}
+								/>
+								<Button
+									variant="ghost"
+									size="sm"
+									iconOnly
+									disabled={reloadingThemes}
+									onclick={handleReloadThemes}
+									aria-label="Reload themes from disk"
+									tooltip="Reload custom themes from disk"
+								>
+									<PhIcon
+										name="arrows-clockwise"
+										size={14}
+										class={reloadingThemes ? 'animate-spin' : ''}
+									/>
+								</Button>
+								<Button
+									variant="outline"
+									size="sm"
+									onclick={() => themeFileInput?.click()}
+								>
+									<PhIcon name="upload-simple" size={14} />
+									Import JSON
+								</Button>
+								<Button
+									variant="primary"
+									size="sm"
+									onclick={() => openThemeEditor('create', store.activeTheme)}
+								>
+									<PhIcon name="plus" size={14} />
+									New theme
+								</Button>
+							</div>
+						</div>
+
+						<div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+							{#each store.themes as theme (theme.id)}
+								{@const active = store.activeTheme?.id === theme.id}
+								{@const swatches = getThemeSwatches(theme)}
+								<div
+									class="row-reveal group flex items-center justify-between gap-2 rounded-r2 border px-3 py-2 transition-colors {active
+										? 'border-acc-border bg-acc-soft'
+										: 'border-line-subtle bg-recessed hover:border-line-interactive'}"
+								>
+									<button
+										type="button"
+										aria-pressed={active}
+										class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+										onclick={() => handleSelectTheme(theme)}
+									>
+										<span
+											class="flex shrink-0 items-center -space-x-1"
+											aria-hidden="true"
+										>
+											{#each swatches as swatch, idx (idx)}
+												<span
+													class="h-3.5 w-3.5 rounded-full border border-line"
+													style:background-color={swatch}
+												></span>
+											{/each}
+										</span>
+										<span class="min-w-0 flex-1">
+											<span class="flex items-center gap-1.5">
+												<span class="truncate text-xs font-medium text-ink-strong">
+													{theme.name}
+												</span>
+												{#if !theme.builtIn}
+													<span class="rounded-md bg-sel px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+														Custom
+													</span>
+												{/if}
+											</span>
+											<span class="block truncate text-[11px] text-ink-subtle">
+												{theme.base === 'dark' ? 'Dark' : 'Light'}{theme.author ? ` · ${theme.author}` : ''}
+											</span>
+										</span>
+									</button>
+									<div class="flex shrink-0 items-center gap-0.5">
+										<div class="row-action flex items-center gap-0.5">
+											<Button
+												variant="ghost"
+												size="sm"
+												iconOnly
+												aria-label={theme.builtIn ? `Duplicate ${theme.name}` : `Edit ${theme.name}`}
+												tooltip={theme.builtIn ? 'Duplicate as custom theme' : 'Edit theme'}
+												onclick={() =>
+													openThemeEditor(theme.builtIn ? 'create' : 'edit', theme)}
+											>
+												<PhIcon name={theme.builtIn ? 'copy' : 'pencil-simple'} size={14} />
+											</Button>
+											<Button
+												variant="ghost"
+												size="sm"
+												iconOnly
+												aria-label={`Export ${theme.name} JSON`}
+												tooltip="Export JSON"
+												onclick={() => handleExportTheme(theme)}
+											>
+												<PhIcon name="download-simple" size={14} />
+											</Button>
+											{#if !theme.builtIn}
+												<Button
+													variant="ghost"
+													danger
+													size="sm"
+													iconOnly
+													disabled={deletingTheme}
+													aria-label={`Delete ${theme.name}`}
+													tooltip="Delete theme"
+													onclick={() => (pendingDeleteTheme = theme)}
+												>
+													<PhIcon name="trash" size={14} />
+												</Button>
+											{/if}
+										</div>
+									</div>
+								</div>
+							{/each}
+						</div>
+
+						{#if store.themesDir}
+							<p class="mt-2.5 text-[11px] text-ink-subtle">
+								Custom <code class="font-mono text-ink-muted">.json</code> themes are stored in
+								<code class="break-all font-mono text-ink-muted">{store.themesDir}</code>.
+							</p>
+						{/if}
+						{#if themeNotice}
+							<div class="mt-2">
+								<StatusNotice tone="success">{themeNotice}</StatusNotice>
+							</div>
+						{/if}
+						{#if themeError}
+							<div class="mt-2">
+								<StatusNotice tone="error">{themeError}</StatusNotice>
+							</div>
+						{/if}
 					</section>
 
 					<!-- Workspace Storage -->
@@ -763,3 +992,16 @@
 		{/if}
 	</div>
 </Modal>
+
+<ConfirmModal
+	open={Boolean(pendingDeleteTheme)}
+	danger
+	loading={deletingTheme}
+	title={pendingDeleteTheme ? `Delete "${pendingDeleteTheme.name}"?` : 'Delete theme?'}
+	message={pendingDeleteTheme
+		? `Removes ${pendingDeleteTheme.id}.json from your themes folder. This cannot be undone.`
+		: ''}
+	confirmLabel="Delete theme"
+	onCancel={() => (pendingDeleteTheme = null)}
+	onConfirm={confirmDeleteTheme}
+/>

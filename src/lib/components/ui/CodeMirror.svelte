@@ -5,9 +5,9 @@
 	import { keymap, placeholder as cmPlaceholder, tooltips } from '@codemirror/view';
 	import { indentWithTab } from '@codemirror/commands';
 	import { acceptCompletion, closeCompletion, completionStatus } from '@codemirror/autocomplete';
-	import { indentUnit, LanguageDescription } from '@codemirror/language';
+	import { HighlightStyle, indentUnit, LanguageDescription, syntaxHighlighting } from '@codemirror/language';
 	import { languages } from '@codemirror/language-data';
-	import { catppuccinLatte, catppuccinMocha } from '@catppuccin/codemirror';
+	import { tags as t } from '@lezer/highlight';
 
 	export type CodeMirrorLanguage =
 		| 'auto'
@@ -261,13 +261,32 @@
 		}
 	};
 
+	const tokenHighlightStyle = HighlightStyle.define([
+		{ tag: [t.keyword, t.modifier, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: 'var(--cm-keyword)' },
+		{ tag: [t.operatorKeyword, t.operator, t.compareOperator, t.logicOperator, t.arithmeticOperator, t.bitwiseOperator, t.updateOperator], color: 'var(--cm-operator)' },
+		{ tag: [t.string, t.special(t.string), t.regexp, t.escape], color: 'var(--cm-string)' },
+		{ tag: [t.number, t.integer, t.float, t.bool, t.null, t.atom], color: 'var(--cm-number)' },
+		{ tag: [t.propertyName, t.attributeName, t.labelName, t.tagName], color: 'var(--cm-property)' },
+		{ tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: 'var(--cm-function)' },
+		{ tag: [t.typeName, t.className, t.namespace, t.macroName, t.standard(t.typeName)], color: 'var(--cm-type)' },
+		{ tag: [t.variableName, t.self, t.special(t.variableName)], color: 'var(--cm-variable)' },
+		{ tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: 'var(--cm-comment)', fontStyle: 'italic' },
+		{ tag: [t.punctuation, t.separator, t.bracket, t.angleBracket, t.squareBracket, t.paren, t.brace], color: 'var(--cm-punctuation)' },
+		{ tag: [t.meta, t.processingInstruction], color: 'var(--info)' },
+		{ tag: [t.heading, t.strong], color: 'var(--ink-strong)', fontWeight: '600' },
+		{ tag: t.emphasis, fontStyle: 'italic' },
+		{ tag: t.link, color: 'var(--accent)', textDecoration: 'underline' },
+		{ tag: t.invalid, color: 'var(--cm-invalid)' }
+	]);
+
+	const tokenSyntaxExt = syntaxHighlighting(tokenHighlightStyle);
+
 	function buildThemeExt(
 		isDark: boolean,
 		isCompact: boolean,
 		showGutter: boolean,
 		isSingleLine: boolean
 	): Extension {
-		const catppuccin = isDark ? catppuccinMocha : catppuccinLatte;
 		if (isSingleLine) {
 			const singleLineTheme = EditorView.theme(
 				{
@@ -295,6 +314,12 @@
 						padding: '0',
 						caretColor: 'var(--ink)'
 					},
+					'.cm-cursor, .cm-dropCursor': {
+						borderLeftColor: 'var(--ink-strong)'
+					},
+					'&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+						backgroundColor: 'var(--cm-selection)'
+					},
 					'.cm-line': {
 						padding: '0'
 					},
@@ -306,7 +331,7 @@
 				},
 				{ dark: isDark }
 			);
-			return [catppuccin, Prec.highest(singleLineTheme)];
+			return [tokenSyntaxExt, Prec.highest(singleLineTheme)];
 		}
 
 		// Override only backgrounds and font integration to fit the app's design tokens seamlessly
@@ -331,7 +356,29 @@
 					minHeight: '0'
 				},
 				'.cm-content': {
-					padding: isCompact ? '6px 0' : '10px 0'
+					padding: isCompact ? '6px 0' : '10px 0',
+					caretColor: 'var(--ink-strong)'
+				},
+				'.cm-cursor, .cm-dropCursor': {
+					borderLeftColor: 'var(--ink-strong)'
+				},
+				'&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+					backgroundColor: 'var(--cm-selection)'
+				},
+				'.cm-selectionMatch': {
+					backgroundColor: 'var(--accent-soft)'
+				},
+				'&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket': {
+					backgroundColor: 'var(--surface-active)',
+					outline: '1px solid var(--border-interactive)'
+				},
+				'.cm-searchMatch': {
+					backgroundColor: 'var(--warn-soft)',
+					outline: '1px solid var(--warn-border)'
+				},
+				'.cm-searchMatch.cm-searchMatch-selected': {
+					backgroundColor: 'var(--accent-soft)',
+					outline: '1px solid var(--accent-border)'
 				},
 				'.cm-line': {
 					paddingLeft: showGutter ? '8px' : '10px',
@@ -370,7 +417,7 @@
 			},
 			{ dark: isDark }
 		);
-		return [catppuccin, Prec.highest(bgOverride)];
+		return [tokenSyntaxExt, Prec.highest(bgOverride)];
 	}
 
 	function buildModEnterExt(handler?: () => void): Extension {

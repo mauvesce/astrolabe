@@ -47,25 +47,25 @@
 	--primary-ink: #111112;
 
 	--accent: #cba6f7;
-	--accent-hover: #d8b9fa;
+	--accent-hover: color-mix(in srgb, var(--accent) 82%, #ffffff);
 	--accent-ink: #160d24;
-	--accent-soft: rgba(203, 166, 247, 0.14);
-	--accent-border: rgba(203, 166, 247, 0.32);
+	--accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+	--accent-border: color-mix(in srgb, var(--accent) 32%, transparent);
 
 	--warn: #f0cf52;
 	--warn-ink: #141308;
-	--warn-soft: rgba(240, 207, 82, 0.14);
-	--warn-border: rgba(240, 207, 82, 0.3);
+	--warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+	--warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
 
 	--info: #68aefd;
 	--info-ink: #081728;
-	--info-soft: rgba(104, 174, 253, 0.14);
-	--info-border: rgba(104, 174, 253, 0.3);
+	--info-soft: color-mix(in srgb, var(--info) 14%, transparent);
+	--info-border: color-mix(in srgb, var(--info) 30%, transparent);
 
 	--danger: #f38282;
-	--danger-strong: #e55353;
-	--danger-soft: rgba(239, 103, 103, 0.14);
-	--danger-border: rgba(239, 103, 103, 0.3);
+	--danger-strong: color-mix(in srgb, var(--danger) 85%, #000000);
+	--danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+	--danger-border: color-mix(in srgb, var(--danger) 30%, transparent);
 
 	/* Interactive & Button Tokens (Dark) */
 	--focus-ring: rgba(255, 255, 255, 0.08);
@@ -80,18 +80,18 @@
 	--btn-pri-ink: #ffffff;
 	--btn-pri-hover-bg: rgba(255, 255, 255, 0.22);
 	--btn-pri-hover-border: rgba(255, 255, 255, 0.38);
-	--btn-acc-bg: rgba(134, 244, 173, 0.14);
-	--btn-acc-border: rgba(134, 244, 173, 0.3);
-	--btn-acc-ink: #86f4ad;
-	--btn-acc-hover-bg: rgba(134, 244, 173, 0.22);
-	--btn-acc-hover-border: rgba(134, 244, 173, 0.46);
-	--btn-acc-hover-ink: #a3f7c0;
+	--btn-acc-bg: color-mix(in srgb, var(--get) 14%, transparent);
+	--btn-acc-border: color-mix(in srgb, var(--get) 30%, transparent);
+	--btn-acc-ink: var(--get);
+	--btn-acc-hover-bg: color-mix(in srgb, var(--get) 22%, transparent);
+	--btn-acc-hover-border: color-mix(in srgb, var(--get) 46%, transparent);
+	--btn-acc-hover-ink: color-mix(in srgb, var(--get) 80%, #ffffff);
 	--btn-gh-hover-bg: rgba(255, 255, 255, 0.07);
-	--btn-danger-bg: rgba(239, 103, 103, 0.13);
-	--btn-danger-border: rgba(239, 103, 103, 0.3);
-	--btn-danger-hover-bg: rgba(239, 103, 103, 0.22);
-	--btn-danger-hover-border: rgba(239, 103, 103, 0.46);
-	--btn-danger-hover-ink: #ff9e9e;
+	--btn-danger-bg: color-mix(in srgb, var(--danger) 13%, transparent);
+	--btn-danger-border: color-mix(in srgb, var(--danger) 30%, transparent);
+	--btn-danger-hover-bg: color-mix(in srgb, var(--danger) 22%, transparent);
+	--btn-danger-hover-border: color-mix(in srgb, var(--danger) 46%, transparent);
+	--btn-danger-hover-ink: color-mix(in srgb, var(--danger) 75%, #ffffff);
 
 	/* Legacy alias tokens mapped cleanly to Matte Obsidian */
 	--bg: var(--canvas-bg);
@@ -126,10 +126,24 @@
 	--jn: #f0cf52;
 	--jb: #c9a7ff;
 
-	--diff-add-bg: rgba(134, 244, 173, 0.11);
-	--diff-add-emph: rgba(134, 244, 173, 0.25);
-	--diff-rem-bg: rgba(243, 130, 130, 0.11);
-	--diff-rem-emph: rgba(243, 130, 130, 0.25);
+	/* CodeMirror Syntax Tokens (Catppuccin Mocha defaults) */
+	--cm-keyword: #cba6f7;
+	--cm-string: #a6e3a1;
+	--cm-number: #fab387;
+	--cm-property: #89b4fa;
+	--cm-function: #89b4fa;
+	--cm-type: #f9e2af;
+	--cm-variable: #cdd6f4;
+	--cm-comment: #6c7086;
+	--cm-operator: #89dceb;
+	--cm-punctuation: #9399b2;
+	--cm-invalid: #f38ba8;
+	--cm-selection: color-mix(in srgb, var(--accent) 22%, transparent);
+
+	--diff-add-bg: color-mix(in srgb, var(--get) 11%, transparent);
+	--diff-add-emph: color-mix(in srgb, var(--get) 25%, transparent);
+	--diff-rem-bg: color-mix(in srgb, var(--danger) 11%, transparent);
+	--diff-rem-emph: color-mix(in srgb, var(--danger) 25%, transparent);
 
 	--tip-bg: #1d1d1f;
 	--tip-ink: #f4f4f6;
@@ -183,25 +197,25 @@
 	--primary-ink: #ffffff;
 
 	--accent: #8839ef;
-	--accent-hover: #7525e0;
+	--accent-hover: color-mix(in srgb, var(--accent) 85%, #000000);
 	--accent-ink: #ffffff;
-	--accent-soft: rgba(136, 57, 239, 0.10);
-	--accent-border: rgba(136, 57, 239, 0.28);
+	--accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+	--accent-border: color-mix(in srgb, var(--accent) 28%, transparent);
 
 	--warn: #a16207;
 	--warn-ink: #ffffff;
-	--warn-soft: rgba(161, 98, 7, 0.12);
-	--warn-border: rgba(161, 98, 7, 0.3);
+	--warn-soft: color-mix(in srgb, var(--warn) 12%, transparent);
+	--warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
 
 	--info: #1d64c8;
 	--info-ink: #ffffff;
-	--info-soft: rgba(29, 100, 200, 0.12);
-	--info-border: rgba(29, 100, 200, 0.3);
+	--info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+	--info-border: color-mix(in srgb, var(--info) 30%, transparent);
 
 	--danger: #c63636;
-	--danger-strong: #b02828;
-	--danger-soft: rgba(198, 54, 54, 0.11);
-	--danger-border: rgba(198, 54, 54, 0.3);
+	--danger-strong: color-mix(in srgb, var(--danger) 85%, #000000);
+	--danger-soft: color-mix(in srgb, var(--danger) 11%, transparent);
+	--danger-border: color-mix(in srgb, var(--danger) 30%, transparent);
 
 	/* Interactive & Button Tokens (Light) */
 	--focus-ring: rgba(17, 17, 18, 0.1);
@@ -216,18 +230,18 @@
 	--btn-pri-ink: #ffffff;
 	--btn-pri-hover-bg: #111112;
 	--btn-pri-hover-border: #111112;
-	--btn-acc-bg: rgba(22, 128, 73, 0.12);
-	--btn-acc-border: rgba(22, 128, 73, 0.3);
-	--btn-acc-ink: #126b3d;
-	--btn-acc-hover-bg: rgba(22, 128, 73, 0.19);
-	--btn-acc-hover-border: rgba(22, 128, 73, 0.44);
-	--btn-acc-hover-ink: #0e5832;
+	--btn-acc-bg: color-mix(in srgb, var(--get) 12%, transparent);
+	--btn-acc-border: color-mix(in srgb, var(--get) 30%, transparent);
+	--btn-acc-ink: color-mix(in srgb, var(--get) 85%, #000000);
+	--btn-acc-hover-bg: color-mix(in srgb, var(--get) 19%, transparent);
+	--btn-acc-hover-border: color-mix(in srgb, var(--get) 44%, transparent);
+	--btn-acc-hover-ink: color-mix(in srgb, var(--get) 72%, #000000);
 	--btn-gh-hover-bg: rgba(17, 17, 18, 0.06);
-	--btn-danger-bg: rgba(198, 54, 54, 0.11);
-	--btn-danger-border: rgba(198, 54, 54, 0.3);
-	--btn-danger-hover-bg: rgba(198, 54, 54, 0.18);
-	--btn-danger-hover-border: rgba(198, 54, 54, 0.4);
-	--btn-danger-hover-ink: #9e2222;
+	--btn-danger-bg: color-mix(in srgb, var(--danger) 11%, transparent);
+	--btn-danger-border: color-mix(in srgb, var(--danger) 30%, transparent);
+	--btn-danger-hover-bg: color-mix(in srgb, var(--danger) 18%, transparent);
+	--btn-danger-hover-border: color-mix(in srgb, var(--danger) 40%, transparent);
+	--btn-danger-hover-ink: color-mix(in srgb, var(--danger) 78%, #000000);
 
 	--bg: var(--canvas-bg);
 	--sheet: var(--surface-panel);
@@ -260,10 +274,24 @@
 	--jn: #a16207;
 	--jb: #6d3cc4;
 
-	--diff-add-bg: rgba(22, 128, 73, 0.1);
-	--diff-add-emph: rgba(22, 128, 73, 0.22);
-	--diff-rem-bg: rgba(198, 54, 54, 0.1);
-	--diff-rem-emph: rgba(198, 54, 54, 0.22);
+	/* CodeMirror Syntax Tokens (Catppuccin Latte defaults) */
+	--cm-keyword: #8839ef;
+	--cm-string: #40a02b;
+	--cm-number: #fe640b;
+	--cm-property: #1e66f5;
+	--cm-function: #1e66f5;
+	--cm-type: #df8e1d;
+	--cm-variable: #4c4f69;
+	--cm-comment: #8c8fa1;
+	--cm-operator: #04a5e5;
+	--cm-punctuation: #7c7f93;
+	--cm-invalid: #d20f39;
+	--cm-selection: color-mix(in srgb, var(--accent) 18%, transparent);
+
+	--diff-add-bg: color-mix(in srgb, var(--get) 10%, transparent);
+	--diff-add-emph: color-mix(in srgb, var(--get) 22%, transparent);
+	--diff-rem-bg: color-mix(in srgb, var(--danger) 10%, transparent);
+	--diff-rem-emph: color-mix(in srgb, var(--danger) 22%, transparent);
 
 	--tip-bg: #18181a;
 	--tip-ink: #f4f4f6;

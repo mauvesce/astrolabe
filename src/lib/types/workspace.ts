@@ -176,6 +176,8 @@ export interface CommandScript {
 
 export interface WorkspaceSettings {
 	theme: ThemeMode;
+	/** Optional ID of an active built-in or user-created theme; omitted/empty uses default Matte Obsidian or Light. */
+	customTheme?: string;
 	dataDir: string;
 	defaultApi: string;
 	sidebarWidths?: Record<string, number>;

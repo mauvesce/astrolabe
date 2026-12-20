@@ -6,7 +6,47 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
+ * Strong ease-out matching CSS `cubic-bezier(0.23, 1, 0.32, 1)`.
+ * Instant initial response with smooth deceleration — never sluggish on start.
+ */
+export function easeOutStrong(t: number): number {
+	if (t <= 0) return 0;
+	if (t >= 1) return 1;
+	let u = t;
+	for (let i = 0; i < 5; i++) {
+		const inv = 1 - u;
+		const x = 3 * inv * inv * u * 0.23 + 3 * inv * u * u * 0.32 + u * u * u;
+		const dx =
+			3 * inv * inv * 0.23 + 6 * inv * u * (0.32 - 0.23) + 3 * u * u * (1 - 0.32);
+		if (Math.abs(dx) < 1e-6) break;
+		u = Math.min(1, Math.max(0, u - (x - t) / dx));
+	}
+	const inv = 1 - u;
+	return 1 - inv * inv * inv;
+}
+
+/**
+ * iOS / Vaul drawer curve matching CSS `cubic-bezier(0.32, 0.72, 0, 1)`.
+ */
+export function easeDrawer(t: number): number {
+	if (t <= 0) return 0;
+	if (t >= 1) return 1;
+	let u = t;
+	for (let i = 0; i < 5; i++) {
+		const inv = 1 - u;
+		const x = 3 * inv * inv * u * 0.32 + 3 * inv * u * u * 0.72 + u * u * u;
+		const dx =
+			3 * inv * inv * 0.32 + 6 * inv * u * (0.72 - 0.32) + 3 * u * u * (1 - 0.72);
+		if (Math.abs(dx) < 1e-6) break;
+		u = Math.min(1, Math.max(0, u - (x - t) / dx));
+	}
+	const inv = 1 - u;
+	return 3 * inv * inv * u * 0.72 + 3 * inv * u * u + u * u * u;
+}
+
+/**
  * Critically damped, zero-bounce easing matching CSS `cubic-bezier(0.2, 0, 0, 1)`.
+ * Retained for existing callers; prefer `easeOutStrong` for enter/exit UI transitions.
  */
 export function easeCriticallyDamped(t: number): number {
 	if (t <= 0) return 0;
@@ -34,23 +74,32 @@ export interface SubtleTransitionParams {
 
 /**
  * Interruptible enter/exit transition for modals, popovers, dropdowns, and notices.
- * Uses critically damped ease-out (`cubic-bezier(0.2, 0, 0, 1)`) with zero bounce.
+ * Uses strong ease-out (`cubic-bezier(0.23, 1, 0.32, 1)`) with zero bounce.
  */
 export function subtleShift(
 	node: Element,
 	{ duration = 120, y = 4, scale = 1, blur = 0 }: SubtleTransitionParams = {}
 ): TransitionConfig {
-	if (prefersReducedMotion()) {
+	if (duration <= 0) {
 		return { duration: 0 };
 	}
 
 	const style = getComputedStyle(node);
-	const baseTransform = style.transform === 'none' ? '' : style.transform;
 	const baseOpacity = Number(style.opacity) || 1;
+
+	if (prefersReducedMotion()) {
+		return {
+			duration: Math.min(duration, 110),
+			easing: easeOutStrong,
+			css: (t) => `opacity: ${(t * baseOpacity).toFixed(3)};`
+		};
+	}
+
+	const baseTransform = style.transform === 'none' ? '' : style.transform;
 
 	return {
 		duration,
-		easing: easeCriticallyDamped,
+		easing: easeOutStrong,
 		css: (t, u) => {
 			const dy = u * y;
 			const ds = 1 - u * (1 - scale);
@@ -70,10 +119,11 @@ export function subtleShift(
 	};
 }
 
-export const DIALOG_IN: SubtleTransitionParams = { duration: 150, y: 6, scale: 0.98 };
-export const DIALOG_OUT: SubtleTransitionParams = { duration: 110, y: 4, scale: 0.99 };
-export const PALETTE_IN: SubtleTransitionParams = { duration: 110, y: 3, scale: 0.98 };
-export const PALETTE_OUT: SubtleTransitionParams = { duration: 90, y: 2, scale: 0.98 };
+export const DIALOG_IN: SubtleTransitionParams = { duration: 190, y: 6, scale: 0.965 };
+export const DIALOG_OUT: SubtleTransitionParams = { duration: 135, y: 4, scale: 0.975 };
+/** Keyboard-initiated command palettes run 100+/day — instant open/close with zero friction. */
+export const PALETTE_IN: SubtleTransitionParams = { duration: 0 };
+export const PALETTE_OUT: SubtleTransitionParams = { duration: 0 };
 export const MENU_IN: SubtleTransitionParams = { duration: 110, y: 2, scale: 0.98 };
 export const MENU_OUT: SubtleTransitionParams = { duration: 90, y: 1, scale: 0.98 };
 export const PANEL_IN: SubtleTransitionParams = { duration: 110, y: 2, scale: 0.98 };
