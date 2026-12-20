@@ -883,7 +883,7 @@ export class DbExplorerStore {
 				}
 			}
 		}
-		this.showToast('Refreshed loaded database schemas', 'success');
+		this.showToast('Refreshed sidebar databases & tables', 'success');
 	}
 
 	disconnectConnection(connectionId: string) {
@@ -1639,7 +1639,10 @@ export class DbExplorerStore {
 			connectionId: tab.connectionId,
 			connectionName: conn?.name || tab.connectionId,
 			database: tab.database,
-			sql: tab.kind === 'console' ? tab.sql : `SELECT * FROM ${tab.objectName} (aborted)`,
+			sql:
+				tab.kind === 'console'
+					? (tab.consoleLastRawSql || tab.sql).trim()
+					: `SELECT * FROM ${tab.objectName} (aborted)`,
 			durationMs: 0,
 			rowCount: 0,
 			status: 'aborted',
@@ -2286,6 +2289,67 @@ export class DbExplorerStore {
 		await this.executeConsoleSql(tabId, sql, { resetPage });
 	}
 
+	async countConsoleRows(tabId: string): Promise<void> {
+		const tab = this.tabs.find((t) => t.id === tabId);
+		if (!tab || tab.kind !== 'console' || !tab.result || tab.countingRows) return;
+		const rawSql = (tab.consoleLastRawSql || tab.sql).trim();
+		if (!rawSql) return;
+
+		let typedParams: Record<string, unknown> | undefined;
+		if (tab.consoleParams && tab.consoleParams.length > 0) {
+			const out: Record<string, unknown> = {};
+			for (const p of tab.consoleParams) {
+				const raw = tab.consoleParamValues?.[p.name] ?? p.defaultValue ?? '';
+				if (p.type === 'number') {
+					const trimmed = String(raw).trim();
+					out[p.name] = trimmed !== '' && !Number.isNaN(Number(trimmed)) ? Number(trimmed) : null;
+				} else if (p.type === 'date') {
+					const trimmed = String(raw).trim();
+					out[p.name] = trimmed !== '' ? trimmed : null;
+				} else {
+					out[p.name] = String(raw ?? '');
+				}
+			}
+			typedParams = out;
+		}
+
+		tab.countingRows = true;
+		try {
+			const res = await this.postQuery<{
+				ok: boolean;
+				totalRows: number;
+				totalPages: number;
+				durationMs: number;
+			}>({
+				action: 'count',
+				connectionId: tab.connectionId,
+				database: tab.database || undefined,
+				sql: rawSql,
+				...(typedParams ? { params: typedParams } : {}),
+				pageSize: tab.pageSize,
+				txSessionId: tab.txSessionId || null
+			});
+			if (tab.result) {
+				const hasMore = tab.page < res.totalPages;
+				tab.consoleHasMore = hasMore;
+				tab.result = {
+					...tab.result,
+					totalRows: res.totalRows,
+					totalPages: res.totalPages,
+					exactCount: true,
+					hasMore
+				};
+			}
+		} catch (err) {
+			this.showToast(
+				err instanceof Error ? err.message : 'Failed to count query rows',
+				'error'
+			);
+		} finally {
+			tab.countingRows = false;
+		}
+	}
+
 	async explainConsoleSql(tabId: string, sqlOverride?: string) {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || tab.kind !== 'console') return;
@@ -2446,6 +2510,8 @@ export class DbExplorerStore {
 					page: autoLimited ? tab.page : 1,
 					pageSize: autoLimited ? tab.pageSize : Math.max(25, displayRows.length),
 					totalPages,
+					hasMore: autoLimited ? hasMore : false,
+					exactCount: !autoLimited || !hasMore,
 					durationMs: res.durationMs,
 					generatedSql: normalizedSql,
 					editable: false,

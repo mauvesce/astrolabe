@@ -200,8 +200,8 @@
 			variant="ghost"
 			iconOnly
 			size="sm"
-			aria-label="Refresh schemas"
-			tooltip="Refresh loaded schemas"
+			aria-label="Refresh sidebar"
+			tooltip="Refresh sidebar"
 			onclick={() => void explorer.refreshCatalog()}
 		>
 			<PhIcon name="arrows-clockwise" size={14} />
@@ -258,17 +258,15 @@
 						iconOnly
 						disabled={isIntrospectingConn}
 						class="{isIntrospectingConn ? '' : 'row-action'} shrink-0"
-						aria-label={`Introspect visible databases on ${conn.name}`}
-						tooltip={isIntrospectingConn
-							? `Introspecting visible databases on ${conn.name}…`
-							: 'Introspect all visible databases for SQL autocomplete'}
+						aria-label={`Index ${conn.name} for autocomplete`}
+						tooltip={isIntrospectingConn ? 'Indexing…' : 'Index for autocomplete'}
 						onclick={(e) => {
 							e.stopPropagation();
 							void explorer.introspectVisibleDatabases(conn.id, true);
 						}}
 					>
 						<PhIcon
-							name="arrows-clockwise"
+							name={isIntrospectingConn ? 'arrows-clockwise' : 'lightning'}
 							size={13}
 							class={isIntrospectingConn ? 'animate-spin text-acc' : ''}
 						/>
@@ -332,7 +330,7 @@
 							}}
 						>
 							<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
-							<span>Refresh databases</span>
+							<span>Refresh database list</span>
 						</button>
 						<button
 							type="button"
@@ -343,7 +341,7 @@
 							}}
 						>
 							<PhIcon name="lightning" size={14} class="text-ink-muted" />
-							<span>Introspect visible DBs</span>
+							<span>Index for SQL autocomplete</span>
 						</button>
 						<button
 							type="button"
@@ -467,8 +465,8 @@
 													void explorer.introspectDatabaseCatalog(conn.id, db.name, true);
 												}}
 											>
-												<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
-												<span>Introspect schema cache</span>
+												<PhIcon name="lightning" size={14} class="text-ink-muted" />
+												<span>Index for SQL autocomplete</span>
 											</button>
 											<button
 												type="button"

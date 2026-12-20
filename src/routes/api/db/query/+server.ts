@@ -91,6 +91,58 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ ok: true, explain });
 		}
 
+		if (action === 'count') {
+			const connectionId = String(body.connectionId || '').trim();
+			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
+			const rawSql = typeof body.sql === 'string' ? body.sql.trim() : '';
+			if (!connectionId) {
+				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+			}
+			if (!rawSql) {
+				return json({ ok: false, error: 'SQL query cannot be empty.' }, { status: 400 });
+			}
+
+			const cleanSql = rawSql.replace(/;\s*$/, '').trim();
+			const countSql = `SELECT COUNT(*) AS __astrolabe_total FROM (${cleanSql}) AS __astrolabe_count_sub`;
+
+			const rawPageSize = Number(body.pageSize);
+			const pageSize =
+				Number.isFinite(rawPageSize) && rawPageSize > 0 ? Math.floor(rawPageSize) : 50;
+
+			const rawTimeout = Number(body.timeoutMs);
+			const timeoutMs =
+				Number.isFinite(rawTimeout) && rawTimeout > 0
+					? Math.max(1000, Math.min(300000, Math.floor(rawTimeout)))
+					: 30000;
+
+			const params =
+				body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+					? (body.params as Record<string, unknown>)
+					: undefined;
+
+			const res = await executeGeneralQuery(workspace, {
+				connectionId,
+				database: database || undefined,
+				sql: countSql,
+				params,
+				txSessionId: typeof body.txSessionId === 'string' && body.txSessionId ? body.txSessionId : null,
+				autoBeginTx: false,
+				timeoutMs
+			});
+
+			const firstRow = res.rows[0] as Record<string, unknown> | undefined;
+			const rawCount = firstRow ? firstRow.__astrolabe_total ?? Object.values(firstRow).find((v) => v !== firstRow.__rowKey) : 0;
+			const totalRows = Math.max(0, Number(rawCount) || 0);
+			const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+
+			return json({
+				ok: true,
+				totalRows,
+				totalPages,
+				durationMs: res.durationMs
+			});
+		}
+
 		if (action === 'execute') {
 			const connectionId = String(body.connectionId || '').trim();
 			const database = typeof body.database === 'string' ? body.database.trim() : undefined;

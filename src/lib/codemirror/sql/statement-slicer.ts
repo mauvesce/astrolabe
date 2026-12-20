@@ -75,10 +75,14 @@ export function sliceAllStatements(doc: string): SlicedStatement[] {
     const { tokens: stmtTokens } = tokenizeSql(raw);
     if (stmtTokens.length === 0) continue;
 
-    const leadingWs = raw.length - raw.trimStart().length;
-    const trimmed = raw.trim();
-    const from = rawFrom + leadingWs;
-    const to = from + trimmed.length;
+    // Slice from first executable SQL token to last token so leading/trailing
+    // commented-out queries are never included in the executed or logged statement.
+    const firstTok = stmtTokens[0];
+    const lastTok = stmtTokens[stmtTokens.length - 1];
+    const from = rawFrom + firstTok.from;
+    const to = rawFrom + lastTok.to;
+    const trimmed = doc.slice(from, to).trim();
+    if (!trimmed) continue;
 
     results.push({
       index: results.length,

@@ -588,3 +588,26 @@ export function getThemeSwatches(theme: UserTheme): [string, string, string, str
 		theme.colors.success || theme.colors.info || fallback[3]
 	];
 }
+
+const DEFAULT_FONT_SANS_STACK =
+	"'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
+const DEFAULT_FONT_MONO_STACK =
+	"'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace";
+
+/**
+ * Sanitizes a user-supplied font family name and prepends it to the bundled fallback stack.
+ * Returns null when empty so the default CSS token applies untouched.
+ */
+export function buildFontFamilyValue(
+	rawFont: string | undefined,
+	kind: 'sans' | 'mono'
+): string | null {
+	const cleaned = (rawFont ?? '')
+		.trim()
+		.replace(/['";{}<>\\]/g, '')
+		.slice(0, 80)
+		.trim();
+	if (!cleaned) return null;
+	const fallback = kind === 'sans' ? DEFAULT_FONT_SANS_STACK : DEFAULT_FONT_MONO_STACK;
+	return `'${cleaned}', ${fallback}`;
+}

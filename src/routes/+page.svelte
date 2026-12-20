@@ -24,7 +24,7 @@
 	import { NavRail, type NavRailItem } from '$lib/components/ui';
 	import { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ApiTab, AppMode, DbConnection, DbTab } from '$lib/types/workspace';
-	import { buildThemeStyleSheet } from '$lib/utils/themes';
+	import { buildFontFamilyValue, buildThemeStyleSheet } from '$lib/utils/themes';
 	import { onMount, untrack } from 'svelte';
 	import type { PageData } from './$types';
 
@@ -48,11 +48,25 @@
 	});
 
 	let activeThemeStyleTag = $derived.by(() => {
+		const parts: string[] = [];
 		const current = store.effectiveTheme;
-		if (!current) return '';
-		const css = buildThemeStyleSheet(current, Boolean(store.previewTheme));
-		if (!css) return '';
-		return `<${'style'} id="astrolabe-custom-theme">${css}</${'style'}>`;
+		if (current) {
+			const css = buildThemeStyleSheet(current, Boolean(store.previewTheme));
+			if (css) parts.push(css);
+		}
+		const sansVal = buildFontFamilyValue(store.data.settings.fontSans, 'sans');
+		const monoVal = buildFontFamilyValue(store.data.settings.fontMono, 'mono');
+		if (sansVal || monoVal) {
+			const decls = [
+				sansVal ? `\t--font-sans: ${sansVal};` : '',
+				monoVal ? `\t--font-mono: ${monoVal};` : ''
+			]
+				.filter(Boolean)
+				.join('\n');
+			parts.push(`:root[data-theme] {\n${decls}\n}`);
+		}
+		if (parts.length === 0) return '';
+		return `<${'style'} id="astrolabe-custom-theme">${parts.join('\n')}</${'style'}>`;
 	});
 
 	let hashReady = $state<boolean>(false);

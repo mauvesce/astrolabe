@@ -362,16 +362,22 @@ function Write-Log([string]$msg) {
     Add-Content -Path $logFile -Value "[$ts] $msg" -ErrorAction SilentlyContinue
 }
 
-# Atomic lock so RunEvent::Exit and fallback cannot run concurrently
+# Lock with stale-PID recovery so RunEvent::Exit and fallback cannot run concurrently
+$lockMarker = Join-Path $lockDir "pid"
 try {
-    [System.IO.Directory]::CreateDirectory($lockDir) | Out-Null
-    $lockMarker = Join-Path $lockDir "pid"
     if (Test-Path $lockMarker) {
-        Write-Log "Another update install is already running; exiting."
-        exit 0
+        $oldPid = (Get-Content -Path $lockMarker -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($oldPid -and (Get-Process -Id ([int]$oldPid) -ErrorAction SilentlyContinue)) {
+            Write-Log "Another update install is already running (pid=$oldPid); exiting."
+            exit 0
+        }
+        Write-Log "Reclaiming stale update lock (pid=$oldPid)."
+        Remove-Item -Path $lockDir -Recurse -Force -ErrorAction SilentlyContinue
     }
+    [System.IO.Directory]::CreateDirectory($lockDir) | Out-Null
     Set-Content -Path $lockMarker -Value $PID
 } catch {
+    Write-Log "Failed to acquire update lock: $($_.Exception.Message)"
     exit 0
 }
 
@@ -383,8 +389,8 @@ try {
     }
 
     $procNames = @("Astrolabe", "astrolabe-desktop", "astrolabe-server")
-    # Wait up to 3s for Tauri/sidecar to finish exiting cleanly
-    for ($i = 0; $i -lt 12; $i++) {
+    # Wait up to 4s for Tauri/sidecar to finish exiting cleanly
+    for ($i = 0; $i -lt 16; $i++) {
         $alive = $procNames | ForEach-Object { Get-Process -Name $_ -ErrorAction SilentlyContinue }
         if (-not $alive) { break }
         Start-Sleep -Milliseconds 250
@@ -397,24 +403,37 @@ try {
 
     Write-Log "Running silent installer: $stagedFile"
     if ($stagedFile -match '\\.msi$') {
-        Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", $stagedFile, "/qn", "/norestart") -Wait
+        $inst = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", "\`"$stagedFile\`"", "/qn", "/norestart") -Wait -PassThru
     } else {
-        Start-Process -FilePath $stagedFile -ArgumentList @("/S") -Wait
+        $inst = Start-Process -FilePath $stagedFile -ArgumentList @("/S") -Wait -PassThru
     }
-    Write-Log "Installer finished."
+    Write-Log "Installer finished with exit code $($inst.ExitCode)."
 
     if ($relaunch) {
-        $candidates = @(
-            (Join-Path $env:LOCALAPPDATA "Astrolabe\\Astrolabe.exe"),
-            (Join-Path $env:LOCALAPPDATA "Programs\\Astrolabe\\Astrolabe.exe"),
-            (Join-Path $env:ProgramFiles "Astrolabe\\Astrolabe.exe")
+        $exeNames = @("astrolabe-desktop.exe", "Astrolabe.exe")
+        $roots = @(
+            (Join-Path $env:LOCALAPPDATA "Astrolabe"),
+            (Join-Path $env:LOCALAPPDATA "Programs\\Astrolabe"),
+            (Join-Path $env:ProgramFiles "Astrolabe"),
+            (Join-Path \${env:ProgramFiles(x86)} "Astrolabe")
         )
-        $exe = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+        $exe = $null
+        foreach ($r in $roots) {
+            if (-not $r) { continue }
+            foreach ($name in $exeNames) {
+                $candidate = Join-Path $r $name
+                if (Test-Path $candidate) {
+                    $exe = $candidate
+                    break
+                }
+            }
+            if ($exe) { break }
+        }
         if ($exe) {
             Write-Log "Relaunching $exe..."
             Start-Process -FilePath $exe
         } else {
-            Write-Log "Could not locate Astrolabe.exe to relaunch."
+            Write-Log "Could not locate Astrolabe executable to relaunch."
         }
     }
 } catch {
@@ -728,7 +747,7 @@ function spawnDetachedInstallScript(scriptPath: string): void {
 			? spawn(
 					'powershell.exe',
 					['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-					{ detached: true, stdio: 'ignore' }
+					{ detached: true, stdio: 'ignore', windowsHide: true }
 				)
 			: spawn('/bin/bash', [scriptPath], {
 					detached: true,

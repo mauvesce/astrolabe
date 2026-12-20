@@ -24,7 +24,7 @@ fn launch_pending_update_if_present(config_dir: &PathBuf) {
     #[cfg(target_os = "windows")]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         let mut cmd = Command::new("powershell.exe");
         cmd.args([
             "-NoProfile",
@@ -38,8 +38,10 @@ fn launch_pending_update_if_present(config_dir: &PathBuf) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-        let _ = cmd.spawn();
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        if let Err(err) = cmd.spawn() {
+            eprintln!("[updater] failed to spawn pending update script: {}", err);
+        }
     }
 
     #[cfg(not(target_os = "windows"))]

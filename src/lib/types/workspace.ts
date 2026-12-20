@@ -178,6 +178,10 @@ export interface WorkspaceSettings {
 	theme: ThemeMode;
 	/** Optional ID of an active built-in or user-created theme; omitted/empty uses default Matte Obsidian or Light. */
 	customTheme?: string;
+	/** Optional custom UI sans-serif font family name (falls back to Plus Jakarta Sans). */
+	fontSans?: string;
+	/** Optional custom monospace font family name (falls back to JetBrains Mono). */
+	fontMono?: string;
 	dataDir: string;
 	defaultApi: string;
 	sidebarWidths?: Record<string, number>;

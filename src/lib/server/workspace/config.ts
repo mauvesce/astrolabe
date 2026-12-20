@@ -86,9 +86,19 @@ function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): 
 		typeof raw?.customTheme === 'string' && raw.customTheme.trim()
 			? raw.customTheme.trim()
 			: undefined;
+	const fontSans =
+		typeof raw?.fontSans === 'string' && raw.fontSans.trim()
+			? raw.fontSans.trim().slice(0, 80)
+			: undefined;
+	const fontMono =
+		typeof raw?.fontMono === 'string' && raw.fontMono.trim()
+			? raw.fontMono.trim().slice(0, 80)
+			: undefined;
 	return {
 		theme: raw?.theme === 'light' || raw?.theme === 'dark' || raw?.theme === 'system' ? raw.theme : 'system',
 		...(customTheme ? { customTheme } : {}),
+		...(fontSans ? { fontSans } : {}),
+		...(fontMono ? { fontMono } : {}),
 		dataDir: typeof raw?.dataDir === 'string' ? raw.dataDir.trim() : '',
 		defaultApi: typeof raw?.defaultApi === 'string' ? raw.defaultApi : '',
 		...(sidebarWidths ? { sidebarWidths } : {}),

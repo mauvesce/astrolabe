@@ -47,6 +47,23 @@
 	let reloadingThemes = $state<boolean>(false);
 	let pendingDeleteTheme = $state<UserTheme | null>(null);
 	let deletingTheme = $state<boolean>(false);
+	let fontSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function scheduleFontPersist() {
+		if (fontSaveTimer) clearTimeout(fontSaveTimer);
+		fontSaveTimer = setTimeout(() => {
+			fontSaveTimer = null;
+			void store.persistSettings();
+		}, 350);
+	}
+
+	function flushFontPersist() {
+		if (fontSaveTimer) {
+			clearTimeout(fontSaveTimer);
+			fontSaveTimer = null;
+		}
+		void store.persistSettings();
+	}
 
 	let selectedConn = $derived(store.data.connections.find((c) => c.id === store.connSel));
 	let filteredConns = $derived(
@@ -842,6 +859,64 @@
 								<StatusNotice tone="error">{themeError}</StatusNotice>
 							</div>
 						{/if}
+					</section>
+
+					<!-- Typography -->
+					<section class="py-5">
+						<div class="mb-2 flex items-center justify-between gap-2">
+							<div>
+								<div class="text-xs font-semibold text-ink">Fonts</div>
+								<p class="mt-0.5 text-xs text-ink-muted">
+									Type any locally installed font name. Leave blank to use the bundled defaults.
+								</p>
+							</div>
+							{#if store.data.settings.fontSans?.trim() || store.data.settings.fontMono?.trim()}
+								<Button
+									variant="ghost"
+									size="sm"
+									onclick={() => {
+										store.data.settings.fontSans = '';
+										store.data.settings.fontMono = '';
+										flushFontPersist();
+									}}
+								>
+									Reset
+								</Button>
+							{/if}
+						</div>
+						<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<Field label="UI font (Sans)">
+								<Input
+									size="sm"
+									placeholder="Plus Jakarta Sans"
+									value={store.data.settings.fontSans ?? ''}
+									oninput={(e: Event) => {
+										store.data.settings.fontSans = (e.currentTarget as HTMLInputElement).value;
+										scheduleFontPersist();
+									}}
+									onblur={flushFontPersist}
+									onkeydown={(e: KeyboardEvent) => {
+										if (e.key === 'Enter') flushFontPersist();
+									}}
+								/>
+							</Field>
+							<Field label="Code font (Mono)">
+								<Input
+									size="sm"
+									mono
+									placeholder="JetBrains Mono"
+									value={store.data.settings.fontMono ?? ''}
+									oninput={(e: Event) => {
+										store.data.settings.fontMono = (e.currentTarget as HTMLInputElement).value;
+										scheduleFontPersist();
+									}}
+									onblur={flushFontPersist}
+									onkeydown={(e: KeyboardEvent) => {
+										if (e.key === 'Enter') flushFontPersist();
+									}}
+								/>
+							</Field>
+						</div>
 					</section>
 
 					<!-- Workspace Storage -->

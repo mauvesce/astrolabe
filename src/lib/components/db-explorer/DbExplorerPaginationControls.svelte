@@ -73,7 +73,7 @@
 			return totalRows.toLocaleString('en-US');
 		}
 		if (hasMore) {
-			return `${(pageRange.end + 1).toLocaleString('en-US')}+`;
+			return `${pageRange.end.toLocaleString('en-US')}+`;
 		}
 		return totalRows.toLocaleString('en-US');
 	});

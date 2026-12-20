@@ -764,9 +764,12 @@
         variant="ghost"
         iconOnly={true}
         disabled={!tab.connectionId || !tab.database || introspecting}
-        tooltip={cachedSqlEntry
-          ? `Schema cached (${cachedSqlTableCount} tables · ${new Date(cachedSqlEntry.cachedAt).toLocaleString()}). Click to re-introspect for SQL autocomplete.`
-          : "Introspect full database schema and cache for SQL autocomplete"}
+        aria-label="Index for autocomplete"
+        tooltip={introspecting
+          ? "Indexing…"
+          : cachedSqlEntry
+            ? `Autocomplete indexed (${cachedSqlTableCount} tables)`
+            : "Index for autocomplete"}
         onclick={() =>
           void explorer.introspectDatabaseCatalog(
             tab.connectionId,
@@ -775,7 +778,7 @@
           )}
       >
         <PhIcon
-          name="arrows-clockwise"
+          name={introspecting ? "arrows-clockwise" : "lightning"}
           size={13}
           class={introspecting
             ? "animate-spin text-acc"
@@ -1076,12 +1079,14 @@
           <div class="flex min-w-0 flex-wrap items-center gap-1">
             <DbExplorerPaginationControls
               page={tab.page}
-              pageSize={tab.pageSize}
+              pageSize={tab.consoleAutoPaginated
+                ? tab.pageSize
+                : (tab.result?.pageSize ?? tab.pageSize)}
               totalRows={tab.result?.totalRows ?? 0}
               totalPages={tab.result?.totalPages ?? 1}
-              hasMore={tab.consoleAutoPaginated
-                ? Boolean(tab.consoleHasMore)
-                : undefined}
+              hasMore={tab.result?.hasMore}
+              exactCount={tab.result?.exactCount}
+              counting={Boolean(tab.countingRows)}
               hasResult={Boolean(tab.result)}
               loading={tab.loading}
               disabled={Boolean(tab.result) && !tab.consoleAutoPaginated}
@@ -1093,6 +1098,9 @@
                 tab.pageSize = nextSize;
                 void explorer.reloadConsolePage(tab.id, true);
               }}
+              onCountClick={tab.consoleAutoPaginated
+                ? () => void explorer.countConsoleRows(tab.id)
+                : undefined}
             />
 
             <span class="mx-1 h-4 w-px bg-line"></span>
