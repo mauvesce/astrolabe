@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import { dereference, upgrade } from '@scalar/openapi-parser';
 import type {
 	ApiDefinition,
@@ -173,7 +174,7 @@ export async function importOpenApi(input: ImportOpenApiInput): Promise<ImportOp
 		: undefined;
 
 	if (input.sshConnectionId && !sshConn) {
-		throw new Error(`SSH connection "${input.sshConnectionId}" not found.`);
+		throw new Error(i18n.srv_ssh_conn_not_found({ id: input.sshConnectionId }));
 	}
 
 	const fetchHeaders: Record<string, string> = {
@@ -189,14 +190,14 @@ export async function importOpenApi(input: ImportOpenApiInput): Promise<ImportOp
 
 	if (!rawSpec) {
 		if (!specUrl) {
-			throw new Error('Provide either an OpenAPI URL or paste a JSON/YAML specification.');
+			throw new Error(i18n.srv_openapi_input_req());
 		}
 		rawSpec = await fetchTextViaOptionalTunnel(specUrl, sshConn, fetchHeaders, sshConnections);
 	}
 
 	const upgraded = upgrade(rawSpec);
 	if (!upgraded.specification) {
-		throw new Error('Could not parse OpenAPI/Swagger specification.');
+		throw new Error(i18n.srv_openapi_parse_failed());
 	}
 	const deref = await dereference(upgraded.specification);
 	const doc = deref.specification as Record<string, unknown> | undefined;
@@ -394,7 +395,7 @@ export async function importOpenApi(input: ImportOpenApiInput): Promise<ImportOp
 	}
 
 	if (endpoints.length === 0) {
-		throw new Error('No GET/POST/PUT/PATCH/DELETE operations found in this OpenAPI document.');
+		throw new Error(i18n.srv_openapi_no_ops());
 	}
 
 	const resolvedName =

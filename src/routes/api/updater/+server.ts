@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	checkForUpdates,
@@ -32,12 +33,15 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ ok: true, state });
 		}
 
-		return json({ ok: false, error: `Unknown updater action "${action}".` }, { status: 400 });
+		return json(
+			{ ok: false, error: i18n.api_err_updater_unknown_action({ action }) },
+			{ status: 400 }
+		);
 	} catch (err) {
 		return json(
 			{
 				ok: false,
-				error: err instanceof Error ? err.message : 'Updater request failed',
+				error: err instanceof Error ? err.message : i18n.api_err_updater_req_failed(),
 				state: getUpdaterState()
 			},
 			{ status: 500 }

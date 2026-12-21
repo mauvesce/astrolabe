@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import pg from 'pg';
 import type { DbConnection } from '$lib/types/workspace';
 import { compileNamedSql, quoteIdentifier } from './sql-helpers';
@@ -15,7 +16,7 @@ const PG_PARAM_BATCH_LIMIT = 500;
 
 function getPgClient(handle: SqlConnectionHandle): pg.Client {
 	if (handle.engine !== 'postgres' || !handle.client) {
-		throw new Error('Invalid PostgreSQL connection handle.');
+		throw new Error(i18n.srv_pg_invalid_handle());
 	}
 	return handle.client as pg.Client;
 }
@@ -133,7 +134,7 @@ export class PostgresDriver implements SqlDriver {
 			new Set(rows.flatMap((r) => Object.keys(r).filter((k) => k.trim().length > 0)))
 		);
 		if (columns.length === 0) {
-			throw new Error('batchInsert requires at least one column.');
+			throw new Error(i18n.srv_sql_batch_col_req());
 		}
 
 		const client = getPgClient(handle);
@@ -188,14 +189,14 @@ export class PostgresDriver implements SqlDriver {
 			return { rows: [], rowCount: 0, affectedRows: 0, durationMs: 0 };
 		}
 		if (!keyColumn.trim()) {
-			throw new Error('upsert requires a key column.');
+			throw new Error(i18n.srv_sql_upsert_key_req());
 		}
 
 		const columns = Array.from(
 			new Set(rows.flatMap((r) => Object.keys(r).filter((k) => k.trim().length > 0)))
 		);
 		if (columns.length === 0) {
-			throw new Error('upsert requires at least one column.');
+			throw new Error(i18n.srv_sql_upsert_col_req());
 		}
 
 		const client = getPgClient(handle);
@@ -260,13 +261,17 @@ export class PostgresDriver implements SqlDriver {
 			return {
 				ok: true,
 				latencyMs: Date.now() - startedAt,
-				message: `Connected to PostgreSQL ${config.host}:${config.port || '5432'}/${config.database}`
+				message: i18n.srv_pg_connected({
+					host: config.host,
+					port: String(config.port || '5432'),
+					db: config.database || ''
+				})
 			};
 		} catch (err) {
 			return {
 				ok: false,
 				latencyMs: Date.now() - startedAt,
-				message: err instanceof Error ? err.message : 'PostgreSQL connection failed'
+				message: err instanceof Error ? err.message : i18n.srv_pg_conn_failed()
 			};
 		} finally {
 			if (handle) await this.close(handle);

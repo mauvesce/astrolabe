@@ -1,6 +1,7 @@
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import * as i18n from '$lib/paraglide/messages';
 import path from 'node:path';
 import type { WorkspaceSettings } from '$lib/types/workspace';
 
@@ -86,6 +87,7 @@ function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): 
 		typeof raw?.customTheme === 'string' && raw.customTheme.trim()
 			? raw.customTheme.trim()
 			: undefined;
+	const locale = raw?.locale === 'en' || raw?.locale === 'es' ? raw.locale : undefined;
 	const fontSans =
 		typeof raw?.fontSans === 'string' && raw.fontSans.trim()
 			? raw.fontSans.trim().slice(0, 80)
@@ -97,6 +99,7 @@ function normalizeSettings(raw: Partial<WorkspaceSettings> | null | undefined): 
 	return {
 		theme: raw?.theme === 'light' || raw?.theme === 'dark' || raw?.theme === 'system' ? raw.theme : 'system',
 		...(customTheme ? { customTheme } : {}),
+		...(locale ? { locale } : {}),
 		...(fontSans ? { fontSans } : {}),
 		...(fontMono ? { fontMono } : {}),
 		dataDir: typeof raw?.dataDir === 'string' ? raw.dataDir.trim() : '',
@@ -155,7 +158,7 @@ export function tryResolveWorkspaceRoot(customDir?: string): string | null {
 export function resolveWorkspaceRoot(customDir?: string): string {
 	const resolved = tryResolveWorkspaceRoot(customDir);
 	if (!resolved) {
-		throw new Error('Workspace directory is not configured. Please select a workspace directory first.');
+		throw new Error(i18n.srv_ws_dir_not_configured());
 	}
 	return resolved;
 }

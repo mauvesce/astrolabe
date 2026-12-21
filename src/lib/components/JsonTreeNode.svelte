@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import JsonTreeNode from './JsonTreeNode.svelte';
 
 	export type CopyKind = 'value' | 'path' | 'both';
@@ -153,7 +154,7 @@
 
 {#if depth === 0 && normalizedQuery && filtered === undefined}
 	<div class="grid place-items-center gap-2.5 px-4 py-10 text-center text-ink-muted">
-		Nothing matches that filter.
+		{m.json_tree_no_match()}
 	</div>
 {:else if isObject}
 	<details bind:open={detailsOpen}>
@@ -171,41 +172,41 @@
 					<button
 						type="button"
 						class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
-						title="Copy JSON value"
+						title={m.json_tree_copy_json_value()}
 						onclick={(e) => {
 							e.preventDefault();
 							e.stopPropagation();
 							triggerCopy('value');
 						}}
 					>
-						Value
+						{m.json_tree_value()}
 					</button>
 					{#if path}
 						<button
 							type="button"
 							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
-							title="Copy path"
+							title={m.json_tree_copy_path()}
 							onclick={(e) => {
 								e.preventDefault();
 								e.stopPropagation();
 								triggerCopy('path');
 							}}
 						>
-							Path
+							{m.json_tree_path()}
 						</button>
 					{/if}
 					{#if keyName !== null && keyName !== ''}
 						<button
 							type="button"
 							class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
-							title="Copy key and value"
+							title={m.json_tree_copy_key_value()}
 							onclick={(e) => {
 								e.preventDefault();
 								e.stopPropagation();
 								triggerCopy('both');
 							}}
 						>
-							Both
+							{m.json_tree_both()}
 						</button>
 					{/if}
 				</span>
@@ -238,7 +239,11 @@
 		<button
 			type="button"
 			class="min-w-0 flex-1 cursor-copy truncate border-0 bg-transparent p-0 text-left"
-			title={`Click to copy ${copyMode}`}
+			title={copyMode === 'path'
+				? m.json_tree_click_copy_path()
+				: copyMode === 'both'
+					? m.json_tree_click_copy_both()
+					: m.json_tree_click_copy_value()}
 			onclick={() => triggerCopy(copyMode)}
 		>
 			{#if keyName !== null && keyName !== ''}
@@ -250,29 +255,29 @@
 			<button
 				type="button"
 				class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
-				title="Copy value"
+				title={m.json_tree_copy_value()}
 				onclick={() => triggerCopy('value')}
 			>
-				Value
+				{m.json_tree_value()}
 			</button>
 			{#if path}
 				<button
 					type="button"
 					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
-					title="Copy path"
+					title={m.json_tree_copy_path()}
 					onclick={() => triggerCopy('path')}
 				>
-					Path
+					{m.json_tree_path()}
 				</button>
 			{/if}
 			{#if keyName !== null && keyName !== ''}
 				<button
 					type="button"
 					class="rounded px-1.5 py-0.5 text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sel hover:text-ink active:scale-[0.98]"
-					title="Copy key and value"
+					title={m.json_tree_copy_key_value()}
 					onclick={() => triggerCopy('both')}
 				>
-					Both
+					{m.json_tree_both()}
 				</button>
 			{/if}
 		</span>

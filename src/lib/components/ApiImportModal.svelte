@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import { untrack } from 'svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
@@ -50,23 +51,23 @@
 
 	let sshOptions = $derived(store.sshConnections);
 	let sshSelectOptions = $derived<SelectOption[]>([
-		{ value: '', label: 'Direct, no SSH tunnel' },
+		{ value: '', label: m.api_import_direct() },
 		...sshOptions.map((ssh) => ({
 			value: ssh.id,
-			label: `Through ${ssh.name} (${ssh.user}@${ssh.host})`,
+			label: m.api_import_through({ name: ssh.name, user: ssh.user, host: ssh.host }),
 			keywords: `${ssh.name} ${ssh.user} ${ssh.host}`
 		}))
 	]);
 
-	const kindItems: SegmentedItem[] = [
-		{ id: 'openapi', label: 'OpenAPI (JSON / YAML)' },
-		{ id: 'wsdl', label: 'SOAP (WSDL)' }
-	];
+	let kindItems = $derived<SegmentedItem[]>([
+		{ id: 'openapi', label: m.api_import_kind_openapi() },
+		{ id: 'wsdl', label: m.api_import_kind_wsdl() }
+	]);
 
-	const sourceItems: SegmentedItem[] = [
-		{ id: 'url', label: 'From URL' },
-		{ id: 'raw', label: 'Paste / File' }
-	];
+	let sourceItems = $derived<SegmentedItem[]>([
+		{ id: 'url', label: m.api_import_source_url() },
+		{ id: 'raw', label: m.api_import_source_raw() }
+	]);
 
 	async function handleFileSelect(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
@@ -81,15 +82,15 @@
 		if (sourceMode === 'url' && !specUrl.trim()) {
 			errorMessage =
 				apiKind === 'openapi'
-					? 'Enter an OpenAPI JSON/YAML URL to fetch.'
-					: 'Enter a WSDL URL to fetch.';
+					? m.api_import_err_url_openapi()
+					: m.api_import_err_url_wsdl();
 			return;
 		}
 		if (sourceMode === 'raw' && !rawContent.trim()) {
 			errorMessage =
 				apiKind === 'openapi'
-					? 'Paste an OpenAPI JSON/YAML spec or select a file first.'
-					: 'Paste WSDL XML or select a .wsdl file first.';
+					? m.api_import_err_raw_openapi()
+					: m.api_import_err_raw_wsdl();
 			return;
 		}
 
@@ -115,21 +116,21 @@
 				});
 			}
 		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : 'Import failed.';
+			errorMessage = err instanceof Error ? err.message : m.api_import_err_failed();
 		} finally {
 			importing = false;
 		}
 	}
 </script>
 
-<Modal bind:this={modalRef} open={true} {onClose} title="Import API" size="sm" dirty={isDirty}>
+<Modal bind:this={modalRef} open={true} {onClose} title={m.api_import_title()} size="sm" dirty={isDirty}>
 	<div class="overflow-auto px-5 py-4">
 		<!-- Protocol & source selectors -->
 		<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 			<SegmentedControl
 				items={kindItems}
 				value={apiKind}
-				ariaLabel="Specification format"
+				ariaLabel={m.api_import_format_aria()}
 				onChange={(id) => {
 					apiKind = id as 'openapi' | 'wsdl';
 					errorMessage = '';
@@ -139,7 +140,7 @@
 			<SegmentedControl
 				items={sourceItems}
 				value={sourceMode}
-				ariaLabel="Specification source"
+				ariaLabel={m.api_import_source_aria()}
 				onChange={(id) => {
 					sourceMode = id as 'url' | 'raw';
 					errorMessage = '';
@@ -148,7 +149,7 @@
 		</div>
 
 		{#if sourceMode === 'url'}
-			<Field label={apiKind === 'openapi' ? 'OpenAPI / Swagger URL' : 'WSDL URL'} class="mb-3">
+			<Field label={apiKind === 'openapi' ? m.api_import_url_label_openapi() : m.api_import_url_label_wsdl()} class="mb-3">
 				<Input
 					mono
 					placeholder={apiKind === 'openapi'
@@ -160,7 +161,7 @@
 				/>
 			</Field>
 		{:else}
-			<Field label={apiKind === 'openapi' ? 'OpenAPI JSON or YAML' : 'WSDL XML'} class="mb-2.5">
+			<Field label={apiKind === 'openapi' ? m.api_import_raw_label_openapi() : m.api_import_raw_label_wsdl()} class="mb-2.5">
 				<CodeMirror
 					language={apiKind === 'wsdl'
 						? 'xml'
@@ -172,9 +173,9 @@
 					lineWrapping
 					class="h-44"
 					placeholder={apiKind === 'openapi'
-						? 'Paste OpenAPI 3.x / Swagger 2.0 JSON or YAML'
-						: 'Paste <wsdl:definitions>...</wsdl:definitions> XML'}
-					ariaLabel={apiKind === 'openapi' ? 'OpenAPI JSON or YAML' : 'WSDL XML'}
+						? m.api_import_raw_placeholder_openapi()
+						: m.api_import_raw_placeholder_wsdl()}
+					ariaLabel={apiKind === 'openapi' ? m.api_import_raw_label_openapi() : m.api_import_raw_label_wsdl()}
 					bind:value={rawContent}
 				/>
 			</Field>
@@ -184,14 +185,14 @@
 				accept={apiKind === 'openapi'
 					? '.json,.yaml,.yml,application/json,text/yaml'
 					: '.wsdl,.xml,application/xml,text/xml'}
-				aria-label="Choose a specification file"
+				aria-label={m.api_import_file_aria()}
 				class="bench-input mb-3 h-auto py-1.5"
 				onchange={handleFileSelect}
 			/>
 		{/if}
 
 		{#if sourceMode === 'url' || apiKind === 'wsdl'}
-			<Field label="SSH tunnel" class="mb-3">
+			<Field label={m.api_import_ssh_label()} class="mb-3">
 				{#snippet hintSlot()}
 					<button
 						type="button"
@@ -201,24 +202,24 @@
 							store.modal = 'settings';
 						}}
 					>
-						Manage SSH connections
+						{m.api_import_ssh_manage()}
 					</button>
 				{/snippet}
 				<Select
 					searchable
-					searchPlaceholder="Search SSH tunnels…"
-					aria-label="Fetch through SSH tunnel"
+					searchPlaceholder={m.api_import_ssh_search()}
+					aria-label={m.api_import_ssh_aria()}
 					options={sshSelectOptions}
 					bind:value={sshConnectionId}
 				/>
 			</Field>
 		{/if}
 
-		<Field label="API name" hint="optional" class="mb-3">
+		<Field label={m.api_import_name_label()} hint={m.api_import_name_hint()} class="mb-3">
 			<Input
 				placeholder={apiKind === 'openapi'
-					? 'Auto-detected from info.title'
-					: 'Auto-detected from WSDL service'}
+					? m.api_import_name_ph_openapi()
+					: m.api_import_name_ph_wsdl()}
 				autocomplete="off"
 				bind:value={apiName}
 			/>
@@ -234,7 +235,7 @@
 					<span class="inline-grid transition-transform duration-150 ease-ui {showAuth ? 'rotate-90' : ''}">
 						<PhIcon name="caret-right" size={13} />
 					</span>
-					<span>Basic auth</span>
+					<span>{m.api_import_basic_auth()}</span>
 				</button>
 
 				{#if showAuth}
@@ -243,10 +244,10 @@
 						out:subtleShift={PANEL_OUT}
 						class="mt-2 grid grid-cols-1 gap-x-3 md:grid-cols-2"
 					>
-						<Field label="Username" class="mb-2">
+						<Field label={m.api_import_username()} class="mb-2">
 							<Input autocomplete="off" bind:value={basicUser} />
 						</Field>
-						<Field label="Password" class="mb-2">
+						<Field label={m.api_import_password()} class="mb-2">
 							<Input type="password" autocomplete="off" bind:value={basicPass} />
 						</Field>
 					</div>
@@ -262,15 +263,15 @@
 	</div>
 
 	{#snippet footer()}
-		<Button onclick={() => modalRef?.requestClose()}>Cancel</Button>
+		<Button onclick={() => modalRef?.requestClose()}>{m.api_import_cancel()}</Button>
 		<Button variant="primary" disabled={importing} onclick={handleImport}>
 			<PhIcon name="cloud-arrow-down" size={15} />
 			<span>
 				{importing
-					? 'Importing…'
+					? m.api_import_importing()
 					: apiKind === 'openapi'
-						? 'Import OpenAPI'
-						: 'Import WSDL'}
+						? m.api_import_btn_openapi()
+						: m.api_import_btn_wsdl()}
 			</span>
 		</Button>
 	{/snippet}

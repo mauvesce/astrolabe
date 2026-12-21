@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	executeDataImport,
@@ -113,7 +114,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		if (body.action === 'save-preset') {
 			if (!body.preset || !body.preset.id || !body.preset.name?.trim()) {
-				return json({ error: 'Preset id and name are required.' }, { status: 400 });
+				return json({ error: i18n.api_err_imp_preset_fields_req() }, { status: 400 });
 			}
 			await saveImporterPreset(body.preset, workspace.settings.dataDir);
 			return json({ ok: true, preset: body.preset });
@@ -122,7 +123,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (body.action === 'delete-preset') {
 			const id = body.presetId?.trim();
 			if (!id) {
-				return json({ error: 'presetId is required.' }, { status: 400 });
+				return json({ error: i18n.api_err_imp_preset_id_req() }, { status: 400 });
 			}
 			await deleteImporterPresetFile(id, workspace.settings.dataDir);
 			return json({ ok: true });
@@ -141,7 +142,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (body.action === 'table-schema') {
 			const table = body.targetTable?.trim();
 			if (!table) {
-				return json({ error: 'targetTable is required.' }, { status: 400 });
+				return json({ error: i18n.api_err_imp_target_table_req() }, { status: 400 });
 			}
 			const columns = await getImporterTableColumns(workspace, {
 				connectionId: body.connectionId,
@@ -155,7 +156,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (body.action === 'inspect') {
 			const fileInput = buildFileInput(body, uploadedFile);
 			if (!fileInput) {
-				return json({ error: 'Provide an uploaded file or sample content to inspect.' }, { status: 400 });
+				return json({ error: i18n.api_err_imp_upload_req() }, { status: 400 });
 			}
 			const response = await inspectImportSource(workspace, fileInput, {
 				connectionId: body.connectionId,
@@ -215,10 +216,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json(result);
 		}
 
-		return json({ error: 'Unknown importer action.' }, { status: 400 });
+		return json({ error: i18n.api_err_imp_unknown_action() }, { status: 400 });
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Importer request failed.' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_imp_req_failed() },
 			{ status: 500 }
 		);
 	}

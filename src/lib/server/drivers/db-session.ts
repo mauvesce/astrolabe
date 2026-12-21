@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	ActiveDbSessionInfo,
 	DbConnection,
@@ -328,7 +329,7 @@ function resolveEffectiveConnection(
 		(c): c is DbConnection => c.type === 'db' && c.id === connectionId
 	);
 	if (!dbConn) {
-		throw new Error(`Database connection "${connectionId}" not found.`);
+		throw new Error(i18n.srv_db_conn_not_found({ id: connectionId }));
 	}
 	const effectiveDb = databaseOverride?.trim() || dbConn.database;
 	const effectiveConn: DbConnection =
@@ -593,13 +594,17 @@ export async function connectDbConnection(
 		return {
 			ok: true,
 			latencyMs,
-			message: `Connected to ${dbConn?.name || connectionId} (${dbLabel}) in ${latencyMs}ms.`
+			message: i18n.srv_db_connected_in({
+				name: dbConn?.name || connectionId,
+				db: dbLabel,
+				ms: latencyMs
+			})
 		};
 	} catch (err) {
 		return {
 			ok: false,
 			latencyMs: Date.now() - startedAt,
-			message: err instanceof Error ? err.message : 'Database connection failed.'
+			message: err instanceof Error ? err.message : i18n.srv_db_conn_failed()
 		};
 	}
 }

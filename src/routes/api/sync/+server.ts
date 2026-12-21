@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import type {
 	SshConnection,
@@ -17,7 +18,7 @@ import {
 export const PUT: RequestHandler = async ({ request }) => {
 	const syncWorkspace = (await request.json()) as SyncWorkspace;
 	if (!syncWorkspace?.id) {
-		return json({ error: 'Sync workspace id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_sync_ws_id_req() }, { status: 400 });
 	}
 	const workspace = await loadWorkspace();
 	await saveSyncWorkspace(syncWorkspace, workspace.settings.dataDir);
@@ -27,7 +28,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 export const DELETE: RequestHandler = async ({ request }) => {
 	const { id } = (await request.json()) as { id?: string };
 	if (!id) {
-		return json({ error: 'Sync workspace id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_sync_ws_id_req() }, { status: 400 });
 	}
 	const workspace = await loadWorkspace();
 	await deleteSyncWorkspaceFile(id, workspace.settings.dataDir);
@@ -60,7 +61,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		workspace.syncWorkspaces.find((s) => s.id === body.syncWorkspaceId);
 
 	if (!syncWorkspace) {
-		return json({ error: 'Sync workspace not found.' }, { status: 404 });
+		return json({ error: i18n.api_err_sync_ws_not_found() }, { status: 404 });
 	}
 
 	const masterTargetId =
@@ -90,7 +91,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json(result);
 		} catch (err) {
 			return json(
-				{ error: err instanceof Error ? err.message : 'Revert failed' },
+				{ error: err instanceof Error ? err.message : i18n.api_err_sync_revert_failed() },
 				{ status: 400 }
 			);
 		}
@@ -121,7 +122,7 @@ export const POST: RequestHandler = async ({ request }) => {
 					} catch (err) {
 						emit({
 							type: 'error',
-							error: err instanceof Error ? err.message : 'Sync failed'
+							error: err instanceof Error ? err.message : i18n.api_err_sync_failed()
 						});
 					} finally {
 						controller.close();
@@ -149,7 +150,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json(result);
 		} catch (err) {
 			return json(
-				{ error: err instanceof Error ? err.message : 'Sync failed' },
+				{ error: err instanceof Error ? err.message : i18n.api_err_sync_failed() },
 				{ status: 400 }
 			);
 		}

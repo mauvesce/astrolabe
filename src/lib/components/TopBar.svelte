@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { m } from "$lib/paraglide/messages";
   import type { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import type { ApiTab, DbTab } from "$lib/types/workspace";
   import ApiConfigModal from "./ApiConfigModal.svelte";
@@ -45,15 +46,15 @@
   }
 
   const tabs: Array<{ id: ApiTab; label: string }> = [
-    { id: "explorer", label: "Explorer" },
-    { id: "scenarios", label: "Scenarios" },
-    { id: "credentials", label: "Credentials" },
+    { id: "explorer", label: m.ws_tab_explorer() },
+    { id: "scenarios", label: m.ws_tab_scenarios() },
+    { id: "credentials", label: m.ws_tab_credentials() },
   ];
 
   const dbTabs: Array<{ id: DbTab; label: string }> = [
-    { id: "explorer", label: "Explorer" },
-    { id: "migration", label: "Migration" },
-    { id: "importer", label: "Importer" },
+    { id: "explorer", label: m.ws_tab_explorer() },
+    { id: "migration", label: m.ws_tab_migration() },
+    { id: "importer", label: m.ws_tab_importer() },
   ];
 
   let apiOptions = $derived<SelectOption[]>(

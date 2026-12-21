@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import { CommandPalette, type CommandPaletteItem } from './ui';
 
@@ -315,8 +316,8 @@
 			},
 			{
 				id: 'nav::db.migration',
-				label: 'Database Migration',
-				pathSegments: ['Mode', 'Database', 'Migration'],
+				label: m.palette_nav_db_migration(),
+				pathSegments: ['Mode', m.nav_database(), m.ws_tab_migration()],
 				category: 'Navigation',
 				icon: 'git-diff',
 				keywords: 'schema compare diff migrate',
@@ -324,8 +325,8 @@
 			},
 			{
 				id: 'nav::db.importer',
-				label: 'Database Importer',
-				pathSegments: ['Mode', 'Database', 'Importer'],
+				label: m.palette_nav_db_importer(),
+				pathSegments: ['Mode', m.nav_database(), m.ws_tab_importer()],
 				category: 'Navigation',
 				icon: 'upload-simple',
 				keywords: 'csv xlsx excel import insert bulk',
@@ -337,8 +338,8 @@
 		list.push(
 			{
 				id: 'act::openQuickJump',
-				label: 'Quick Jump to Table or View',
-				pathSegments: ['Database', 'Quick Jump'],
+				label: m.palette_act_quick_jump(),
+				pathSegments: [m.nav_database(), 'Quick Jump'],
 				category: 'Action',
 				icon: 'table',
 				shortcut: store.formatKeybind('global.quickJump') || undefined,
@@ -347,46 +348,46 @@
 			},
 			{
 				id: 'act::openSettings',
-				label: 'Open Settings',
-				pathSegments: ['Settings'],
+				label: m.palette_act_open_settings(),
+				pathSegments: [m.settings_title()],
 				category: 'Action',
 				icon: 'sliders-horizontal',
 				shortcut: store.formatKeybind('global.openSettings') || undefined,
-				keywords: 'preferences config options',
+				keywords: 'preferences config options configuracion',
 				isCommand: true
 			},
 			{
 				id: 'act::openKeybinds',
-				label: 'Customize Keybinds',
-				pathSegments: ['Settings', 'Keybinds'],
+				label: m.palette_act_keybinds(),
+				pathSegments: [m.settings_title(), m.settings_nav_keybinds()],
 				category: 'Action',
 				icon: 'keyboard',
-				keywords: 'shortcuts hotkeys bindings keymap',
+				keywords: 'shortcuts hotkeys bindings keymap atajos',
 				isCommand: true
 			},
 			{
 				id: 'act::openConnectionsSettings',
-				label: 'Manage DB & SSH Connections',
-				pathSegments: ['Settings', 'Connections'],
+				label: m.palette_act_manage_conns(),
+				pathSegments: [m.settings_title(), m.settings_nav_connections()],
 				category: 'Action',
 				icon: 'database',
-				keywords: 'configure database ssh tunnels hosts',
+				keywords: 'configure database ssh tunnels hosts conexiones',
 				isCommand: true
 			},
 			{
 				id: 'act::openActiveConnections',
-				label: 'Active Connections',
-				pathSegments: ['Active Connections'],
+				label: m.palette_act_active_conns(),
+				pathSegments: [m.nav_active_connections()],
 				category: 'Action',
 				icon: 'plugs-connected',
 				shortcut: store.formatKeybind('global.openConnections') || undefined,
-				keywords: 'live sessions tunnels disconnect',
+				keywords: 'live sessions tunnels disconnect sesiones',
 				isCommand: true
 			},
 			{
 				id: 'act::openAiPrompts',
-				label: 'AI Workspace Prompts',
-				pathSegments: ['AI Prompts'],
+				label: m.palette_act_ai_prompts(),
+				pathSegments: [m.nav_ai_prompts()],
 				category: 'Action',
 				icon: 'sparkle',
 				shortcut: store.formatKeybind('global.openAiPrompts') || undefined,
@@ -395,31 +396,31 @@
 			},
 			{
 				id: 'act::toggleSidebar',
-				label: 'Toggle Sidebar',
-				pathSegments: ['View', 'Toggle Sidebar'],
+				label: m.palette_act_toggle_sidebar(),
+				pathSegments: ['View', m.palette_act_toggle_sidebar()],
 				category: 'Action',
 				icon: 'sidebar-simple',
 				shortcut: store.formatKeybind('nav.toggleSidebar') || undefined,
-				keywords: 'collapse expand panel hide show',
+				keywords: 'collapse expand panel hide show barra lateral',
 				isCommand: true
 			},
 			{
 				id: 'act::cycleTheme',
-				label: `Switch Theme (current: ${store.activeTheme?.name ?? 'Matte Obsidian'})`,
-				pathSegments: ['Settings', 'Theme'],
+				label: m.palette_act_switch_theme({ name: store.activeTheme?.name ?? 'Matte Obsidian' }),
+				pathSegments: [m.settings_title(), m.settings_theme_title()],
 				category: 'Action',
 				icon: 'moon',
-				keywords: 'dark light obsidian appearance color scheme',
+				keywords: 'dark light obsidian appearance color scheme tema oscuro claro',
 				isCommand: true
 			},
 			...store.themes.map((t) => ({
 				id: `act::theme::${t.id}`,
-				label: `Theme: ${t.name}`,
-				pathSegments: ['Settings', 'Theme', t.base],
+				label: m.palette_act_theme_item({ name: t.name }),
+				pathSegments: [m.settings_title(), m.settings_theme_title(), t.base === 'dark' ? m.common_dark() : m.common_light()],
 				category: 'Action' as const,
 				icon: 'palette',
-				meta: store.activeTheme?.id === t.id ? 'active' : t.builtIn ? 'preset' : 'custom',
-				keywords: `theme color appearance ${t.base} ${t.author ?? ''} ${t.id}`,
+				meta: store.activeTheme?.id === t.id ? m.common_active() : t.builtIn ? m.common_preset() : m.common_custom(),
+				keywords: `theme color appearance tema ${t.base} ${t.author ?? ''} ${t.id}`,
 				isCommand: true
 			}))
 		);

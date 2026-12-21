@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { loadWorkspace, saveSettings } from '$lib/server/workspace/fs-store';
 import type { WorkspaceSettings } from '$lib/types/workspace';
@@ -17,7 +18,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 		return json({ ok: true, settings: saved, workspace });
 	} catch (err) {
 		return json(
-			{ ok: false, error: err instanceof Error ? err.message : 'Failed to save settings' },
+			{ ok: false, error: err instanceof Error ? err.message : i18n.api_err_ws_save_settings() },
 			{ status: 400 }
 		);
 	}

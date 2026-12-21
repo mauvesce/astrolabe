@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	DbColumnSchema,
 	DbConstraintSchema,
@@ -22,7 +23,7 @@ import {
 
 export function engineToDialect(engine: SqlEngine): SqlDialect {
 	if (engine === 'mssql') {
-		throw new Error('SQL Server (mssql) driver is not yet available. Use PostgreSQL or MySQL.');
+		throw new Error(i18n.srv_dbe_mssql_unavailable());
 	}
 	return engine === 'mysql' ? 'mysql' : 'pg';
 }
@@ -206,7 +207,7 @@ export async function fetchTableSchema(
 	const targetDb = database.trim();
 	const trimmedTable = tableName.trim();
 	if (!trimmedTable) {
-		throw new Error('Table name is required for schema introspection.');
+		throw new Error(i18n.srv_introspect_table_req());
 	}
 
 	if (!options?.refresh) {
@@ -235,7 +236,7 @@ export async function fetchTableSchema(
 				);
 
 				if (colRes.rows.length === 0) {
-					throw new Error(`Table "${trimmedTable}" was not found in MySQL database "${targetSchema}".`);
+					throw new Error(i18n.srv_dbe_mysql_table_not_found({ table: trimmedTable, schema: targetSchema }));
 				}
 
 				const pkCols = new Set<string>();
@@ -405,7 +406,7 @@ export async function fetchTableSchema(
 			);
 
 			if (colRes.rows.length === 0) {
-				throw new Error(`Table "${targetSchema}.${pgTable}" was not found in PostgreSQL.`);
+				throw new Error(i18n.srv_dbe_pg_table_not_found({ schema: targetSchema, table: pgTable }));
 			}
 
 			const idxRes = await session.driver.query<{

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, ConfirmModal, Field, Input, Modal } from './ui';
@@ -50,10 +51,10 @@
 		size="sm"
 	>
 		<div class="min-h-0 flex-1 overflow-auto p-5">
-			<Field label="API name" class="mb-4">
+			<Field label={m.api_config_name_label()} class="mb-4">
 				<Input
 					autocomplete="off"
-					placeholder="My API"
+					placeholder={m.api_config_name_placeholder()}
 					value={api.name}
 					oninput={(e: Event) => {
 						api.name = (e.currentTarget as HTMLInputElement).value;
@@ -62,7 +63,7 @@
 				/>
 			</Field>
 
-			<Field label="Base URL" hint={'supports {cred_key}'} class="mb-4">
+			<Field label={m.api_config_base_label()} hint={m.api_config_supports({ token: '{cred_key}' })} class="mb-4">
 				<Input
 					mono
 					autocomplete="off"
@@ -77,8 +78,8 @@
 			</Field>
 
 			<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
-				<span>API-wide headers</span>
-				<em class="font-mono text-xs not-italic opacity-90">supports {'{cred_key}'}</em>
+				<span>{m.api_config_headers_title()}</span>
+				<em class="font-mono text-xs not-italic opacity-90">{m.api_config_supports({ token: '{cred_key}' })}</em>
 			</div>
 
 			{#if (api.headers?.length ?? 0) > 0}
@@ -87,7 +88,7 @@
 						<div class="row-reveal grid grid-cols-row-c3 items-center gap-2">
 							<Input
 								mono
-								aria-label="API header name"
+								aria-label={m.api_config_header_name_aria()}
 								placeholder="Header-Name"
 								autocomplete="off"
 								spellcheck={false}
@@ -99,8 +100,8 @@
 							/>
 							<Input
 								mono
-								aria-label="API header value"
-								placeholder="value"
+								aria-label={m.api_config_header_value_aria()}
+								placeholder={m.api_config_value_placeholder()}
 								autocomplete="off"
 								spellcheck={false}
 								value={apiHeader.value}
@@ -113,8 +114,8 @@
 								variant="ghost"
 								iconOnly
 								class="row-action"
-								aria-label="Remove API header"
-								tooltip="Remove header"
+								aria-label={m.api_config_remove_header_aria()}
+								tooltip={m.api_config_remove_header_tooltip()}
 								onclick={() => removeHeader(hIdx)}
 							>
 								<PhIcon name="x" />
@@ -126,7 +127,7 @@
 
 			<Button variant="ghost" onclick={addHeader}>
 				<PhIcon name="plus" />
-				<span>Add API header</span>
+				<span>{m.api_config_add_header()}</span>
 			</Button>
 		</div>
 
@@ -139,11 +140,11 @@
 						onclick={() => (confirmDeleteOpen = true)}
 					>
 						<PhIcon name="trash" size={14} />
-						<span>Delete</span>
+						<span>{m.api_config_delete()}</span>
 					</Button>
 				</div>
 				<div class="flex items-center gap-2">
-					<Button variant="primary" onclick={onClose}>Done</Button>
+					<Button variant="primary" onclick={onClose}>{m.api_config_done()}</Button>
 				</div>
 			</div>
 		{/snippet}
@@ -151,9 +152,9 @@
 
 	<ConfirmModal
 		open={confirmDeleteOpen}
-		title={`Delete "${api.name}"?`}
-		message="This will permanently delete this API workspace along with its endpoints, credentials, and scenarios."
-		confirmLabel="Delete API"
+		title={m.api_config_delete_title({ name: api.name })}
+		message={m.api_config_delete_message()}
+		confirmLabel={m.api_config_delete_confirm()}
 		danger
 		loading={deleting}
 		onCancel={() => (confirmDeleteOpen = false)}

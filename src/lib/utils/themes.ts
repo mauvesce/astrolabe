@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { ThemeBase, ThemePalette, ThemeSyntax, UserTheme } from '$lib/types/theme';
 
 const PALETTE_KEYS: (keyof ThemePalette)[] = [
@@ -39,7 +40,9 @@ export const BUILT_IN_THEMES: UserTheme[] = [
 		id: 'obsidian',
 		name: 'Matte Obsidian',
 		author: 'Astrolabe',
-		description: 'Default neutral charcoal dark theme.',
+		get description() {
+			return i18n.theme_desc_obsidian();
+		},
 		base: 'dark',
 		builtIn: true,
 		colors: {
@@ -74,7 +77,9 @@ export const BUILT_IN_THEMES: UserTheme[] = [
 		id: 'obsidian-light',
 		name: 'Obsidian Light',
 		author: 'Astrolabe',
-		description: 'Default neutral achromatic light theme.',
+		get description() {
+			return i18n.theme_desc_obsidian_light();
+		},
 		base: 'light',
 		builtIn: true,
 		colors: {
@@ -109,7 +114,9 @@ export const BUILT_IN_THEMES: UserTheme[] = [
 		id: 'catppuccin-mocha',
 		name: 'Catppuccin Mocha',
 		author: 'Catppuccin',
-		description: 'Soothing pastel dark theme with warm slate surfaces.',
+		get description() {
+			return i18n.theme_desc_catppuccin_mocha();
+		},
 		base: 'dark',
 		builtIn: true,
 		colors: {
@@ -144,7 +151,9 @@ export const BUILT_IN_THEMES: UserTheme[] = [
 		id: 'nord',
 		name: 'Nord',
 		author: 'Arctic Ice Studio',
-		description: 'Arctic, north-bluish polar night palette.',
+		get description() {
+			return i18n.theme_desc_nord();
+		},
 		base: 'dark',
 		builtIn: true,
 		colors: {
@@ -179,7 +188,9 @@ export const BUILT_IN_THEMES: UserTheme[] = [
 		id: 'tokyo-night',
 		name: 'Tokyo Night',
 		author: 'enkia',
-		description: 'Deep indigo night canvas with crisp neon accents.',
+		get description() {
+			return i18n.theme_desc_tokyo_night();
+		},
 		base: 'dark',
 		builtIn: true,
 		colors: {
@@ -214,7 +225,9 @@ export const BUILT_IN_THEMES: UserTheme[] = [
 		id: 'catppuccin-latte',
 		name: 'Catppuccin Latte',
 		author: 'Catppuccin',
-		description: 'Warm, low-glare pastel light theme.',
+		get description() {
+			return i18n.theme_desc_catppuccin_latte();
+		},
 		base: 'light',
 		builtIn: true,
 		colors: {

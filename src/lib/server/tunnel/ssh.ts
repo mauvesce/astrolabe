@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
+import * as i18n from '$lib/paraglide/messages';
 import path from 'node:path';
 import { Client, type ClientChannel, type ConnectConfig, type SFTPWrapper } from 'ssh2';
 import type { ActiveSshSessionInfo, SshConnection } from '$lib/types/workspace';
@@ -64,10 +65,10 @@ export function resolveSshJumpChain(
 	while (current) {
 		if (visited.has(current.id)) {
 			const cycle = [...chain.map((c) => c.name || c.id), current.name || current.id].join(' -> ');
-			throw new Error(`SSH jump cycle detected: ${cycle}.`);
+			throw new Error(i18n.srv_ssh_jump_cycle_detected({ cycle }));
 		}
 		if (visited.size >= 10) {
-			throw new Error(`SSH jump chain exceeded maximum depth of 10 hops.`);
+			throw new Error(i18n.srv_ssh_jump_max_depth());
 		}
 		visited.add(current.id);
 		chain.push(current);
@@ -97,7 +98,7 @@ async function connectSshClient(
 	jumpClient?: Client
 ): Promise<{ client: Client; jumpStream?: ClientChannel }> {
 	if (!ssh.host?.trim()) {
-		throw new Error(`SSH connection "${ssh.name}" has no host configured.`);
+		throw new Error(i18n.srv_ssh_no_host({ name: ssh.name }));
 	}
 	const connectConfig = await buildConnectConfig(ssh, timeoutMs);
 	const targetPort = Number(ssh.port) || 22;
@@ -482,7 +483,7 @@ export class Ssh2TunnelProvider implements TunnelProvider {
 			const address = server.address();
 			if (!address || typeof address === 'string') {
 				server.close();
-				throw new Error('Failed to bind local SSH tunnel port.');
+				throw new Error(i18n.srv_ssh_bind_port_failed());
 			}
 
 			const now = new Date().toISOString();
@@ -683,14 +684,24 @@ export class Ssh2TunnelProvider implements TunnelProvider {
 				ok: true,
 				latencyMs: Date.now() - startedAt,
 				message: wasAlreadyConnected
-					? `Active connection to ${ssh.user}@${ssh.host}:${ssh.port || 22}${jumpTrail}`
-					: `Connected to ${ssh.user}@${ssh.host}:${ssh.port || 22}${jumpTrail}`
+					? i18n.srv_ssh_active_conn({
+							user: ssh.user,
+							host: ssh.host,
+							port: String(ssh.port || 22),
+							trail: jumpTrail
+						})
+					: i18n.srv_ssh_connected({
+							user: ssh.user,
+							host: ssh.host,
+							port: String(ssh.port || 22),
+							trail: jumpTrail
+						})
 			};
 		} catch (err) {
 			return {
 				ok: false,
 				latencyMs: Date.now() - startedAt,
-				message: err instanceof Error ? err.message : 'SSH connection failed'
+				message: err instanceof Error ? err.message : i18n.srv_ssh_conn_failed()
 			};
 		}
 	}

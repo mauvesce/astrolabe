@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import type { ExportWorkspace } from '$lib/types/workspace';
 import {
@@ -10,7 +11,7 @@ import {
 export const PUT: RequestHandler = async ({ request }) => {
 	const exportWorkspace = (await request.json()) as ExportWorkspace;
 	if (!exportWorkspace?.id) {
-		return json({ error: 'Export workspace id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_export_ws_id_req() }, { status: 400 });
 	}
 	const workspace = await loadWorkspace();
 	await saveExportWorkspace(exportWorkspace, workspace.settings.dataDir);
@@ -20,7 +21,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 export const DELETE: RequestHandler = async ({ request }) => {
 	const { id } = (await request.json()) as { id?: string };
 	if (!id) {
-		return json({ error: 'Export workspace id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_export_ws_id_req() }, { status: 400 });
 	}
 	const workspace = await loadWorkspace();
 	await deleteExportWorkspaceFile(id, workspace.settings.dataDir);

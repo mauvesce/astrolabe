@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	DbExplorerCopyScript,
 	DbExplorerCustomFrom,
@@ -33,7 +34,7 @@ function getExplorerRoot(dataDir?: string): string {
 	const explorerDir = path.resolve(root, 'explorer');
 	const normalizedRoot = root.endsWith(path.sep) ? root : root + path.sep;
 	if (!explorerDir.startsWith(normalizedRoot)) {
-		throw new Error('Explorer storage path escapes workspace directory.');
+		throw new Error(i18n.srv_dbe_store_escape());
 	}
 	return explorerDir;
 }
@@ -42,14 +43,14 @@ function resolveConfined(baseDir: string, ...segments: string[]): string {
 	const target = path.resolve(baseDir, ...segments);
 	const normalizedBase = baseDir.endsWith(path.sep) ? baseDir : baseDir + path.sep;
 	if (target !== baseDir && !target.startsWith(normalizedBase)) {
-		throw new Error('Path traversal outside explorer storage directory is not allowed.');
+		throw new Error(i18n.srv_dbe_store_traversal());
 	}
 	return target;
 }
 
 function sanitizeId(raw: string): string {
 	const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
-	if (!cleaned) throw new Error('Invalid identifier.');
+	if (!cleaned) throw new Error(i18n.srv_dbe_invalid_ident());
 	return cleaned;
 }
 
@@ -317,7 +318,7 @@ export async function duplicateSavedQuery(
 	const list = await listSavedQueries(dataDir);
 	const source = list.find((q) => q.id === safeId);
 	if (!source) {
-		throw new Error(`Saved query "${id}" not found.`);
+		throw new Error(i18n.srv_dbe_saved_query_not_found({ id }));
 	}
 	const copy: DbExplorerSavedQuery = {
 		...structuredClone(source),
@@ -360,7 +361,7 @@ export async function saveVisibleDatabases(
 ): Promise<void> {
 	const safeConnId = sanitizeId(connectionId);
 	if (safeConnId === '__proto__' || safeConnId === 'constructor' || safeConnId === 'prototype') {
-		throw new Error('Invalid connection identifier.');
+		throw new Error(i18n.srv_dbe_invalid_conn_ident());
 	}
 	const base = getExplorerRoot(dataDir);
 	const filePath = resolveConfined(base, 'preferences.json');
@@ -376,12 +377,12 @@ export async function saveVisibleDatabases(
 function sanitizeCopyScriptFilename(raw: string): string {
 	const baseName = path.basename(raw.trim());
 	if (!baseName) {
-		throw new Error('Copy script filename is required.');
+		throw new Error(i18n.srv_dbe_copy_script_name_req());
 	}
 	const withExt = baseName.toLowerCase().endsWith('.mjs') ? baseName : `${baseName}.mjs`;
 	const stem = withExt.slice(0, -4).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '');
 	if (!stem) {
-		throw new Error('Invalid copy script filename.');
+		throw new Error(i18n.srv_dbe_copy_script_name_invalid());
 	}
 	return `${stem.slice(0, 96)}.mjs`;
 }

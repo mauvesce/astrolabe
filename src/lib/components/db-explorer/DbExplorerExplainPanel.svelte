@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplainResult, ExplainSeverity } from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
 	import { Button, StatusNotice } from '../ui';
@@ -59,7 +60,7 @@
 >
 	<div class="explain-rail-clip">
 		<aside
-			aria-label="Query explain analyzer"
+			aria-label={m.dbe_explain_aria()}
 			class="explain-rail-body flex max-h-72 min-h-0 w-full flex-col border-t border-line bg-sheet lg:h-full lg:max-h-none lg:w-[380px] lg:border-l lg:border-t-0 xl:w-[420px]"
 			data-open={open ? '' : undefined}
 		>
@@ -83,7 +84,7 @@
 									: 'text-acc'
 							: 'text-ink-muted'}"
 					/>
-					<span class="truncate text-xs font-semibold text-ink">Explain</span>
+					<span class="truncate text-xs font-semibold text-ink">{m.dbe_explain_title()}</span>
 					{#if result && !loading}
 						<span class="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
 							{result.durationMs} ms
@@ -98,8 +99,8 @@
 							size="xs"
 							iconOnly
 							disabled={loading}
-							aria-label="Re-run explain"
-							tooltip="Re-run explain"
+							aria-label={m.dbe_explain_rerun()}
+							tooltip={m.dbe_explain_rerun()}
 							onclick={onRerun}
 						>
 							<PhIcon
@@ -114,8 +115,8 @@
 							variant="ghost"
 							size="xs"
 							iconOnly
-							aria-label="Close explain panel"
-							tooltip="Close"
+							aria-label={m.dbe_explain_close_aria()}
+							tooltip={m.common_close()}
 							onclick={onClose}
 						>
 							<PhIcon name="x" size={13} />
@@ -129,7 +130,7 @@
 				{#if loading}
 					<div class="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
 						<PhIcon name="arrows-clockwise" size={14} class="animate-spin text-acc" />
-						<span>Analyzing query plan…</span>
+						<span>{m.dbe_explain_analyzing()}</span>
 					</div>
 				{:else if error}
 					<StatusNotice tone="error" compact>
@@ -143,7 +144,7 @@
 							<div class="mt-0.5 text-pretty text-xs text-ink-muted">{result.summary}</div>
 							{#if result.totalCost !== undefined}
 								<div class="mt-1.5 font-mono text-[11px] tabular-nums text-ink-muted/85">
-									Plan cost {result.totalCost}
+									{m.dbe_explain_plan_cost({ cost: String(result.totalCost) })}
 								</div>
 							{/if}
 						</div>
@@ -151,7 +152,7 @@
 						<!-- Proposed Changes -->
 						{#if result.recommendations.length > 0}
 							<section class="space-y-1.5">
-								<div class="text-xs font-semibold text-ink-muted">Suggested changes</div>
+								<div class="text-xs font-semibold text-ink-muted">{m.dbe_explain_suggested_changes()}</div>
 								<div class="divide-y divide-line rounded-r2 bg-field px-3">
 									{#each result.recommendations as rec (rec.id)}
 										<div class="py-2.5">
@@ -185,8 +186,8 @@
 															variant="ghost"
 															size="xs"
 															iconOnly
-															aria-label="Copy SQL"
-															tooltip={copiedId === rec.id ? 'Copied' : 'Copy SQL'}
+															aria-label={m.dbe_explain_copy_sql()}
+															tooltip={copiedId === rec.id ? m.common_copied() : m.dbe_explain_copy_sql()}
 															onclick={() => void copySql(rec.id, rec.proposedSql!)}
 														>
 															<PhIcon
@@ -201,8 +202,8 @@
 																variant="ghost"
 																size="xs"
 																iconOnly
-																aria-label="Append to SQL console"
-																tooltip="Append to console"
+																aria-label={m.dbe_explain_append_aria()}
+																tooltip={m.dbe_explain_append_tip()}
 																onclick={() => onInsertSql(rec.proposedSql!)}
 															>
 																<PhIcon name="plus" size={13} />
@@ -220,7 +221,7 @@
 						<!-- Step-by-step Plan -->
 						{#if result.steps.length > 0}
 							<section class="space-y-1.5">
-								<div class="text-xs font-semibold text-ink-muted">Execution steps</div>
+								<div class="text-xs font-semibold text-ink-muted">{m.dbe_explain_steps()}</div>
 								<div class="divide-y divide-line rounded-r2 bg-field px-3">
 									{#each result.steps as step (step.id)}
 										<div
@@ -292,7 +293,7 @@
 									size={11}
 									class="transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] {showRaw ? 'rotate-90' : ''}"
 								/>
-								<span>{showRaw ? 'Hide raw plan' : 'Raw EXPLAIN'}</span>
+								<span>{showRaw ? m.dbe_explain_hide_raw() : m.dbe_explain_raw()}</span>
 							</button>
 
 							{#if showRaw}

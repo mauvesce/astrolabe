@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type { DbExplorerColumn, DbExplorerGridResult } from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
@@ -217,7 +218,7 @@
 			})
 			.catch((err) => {
 				if (cancelled) return;
-				error = err instanceof Error ? err.message : 'Failed to load related record';
+				error = err instanceof Error ? err.message : m.dbe_fk_load_failed();
 			})
 			.finally(() => {
 				if (!cancelled) loading = false;
@@ -240,9 +241,9 @@
 		try {
 			const text = val === null || val === undefined ? 'NULL' : String(val);
 			await navigator.clipboard?.writeText(text);
-			explorer.showToast(`Copied ${refTable}.${colName}`, 'info');
+			explorer.showToast(m.dbe_fk_copied({ target: `${refTable}.${colName}` }), 'info');
 		} catch {
-			explorer.showToast('Clipboard unavailable', 'error');
+			explorer.showToast(m.dbe_fk_clipboard_unavailable(), 'error');
 		}
 	}
 
@@ -269,7 +270,7 @@
 	in:subtleShift={MENU_IN}
 	out:subtleShift={MENU_OUT}
 	role={isHoverMode ? 'tooltip' : 'dialog'}
-	aria-label={`Related record in ${target.refTable}`}
+	aria-label={m.dbe_fk_aria({ table: target.refTable })}
 	class="overlay-bloom-cool fixed z-[65] flex flex-col overflow-hidden rounded-[12px]"
 	style:top="{placement.top}px"
 	style:left="{placement.left}px"
@@ -293,7 +294,7 @@
 					variant="ghost"
 					size="xs"
 					iconOnly
-					aria-label="Close related record"
+					aria-label={m.dbe_fk_close_aria()}
 					onclick={onClose}
 				>
 					<PhIcon name="x" size={12} />
@@ -329,11 +330,11 @@
 			</div>
 		{:else if !result || !activeRow}
 			<div class="px-1 py-2 text-xs text-ink-muted">
-				No matching record in <span class="font-mono text-ink">{target.refTable}</span>.
+				{m.dbe_fk_no_match_prefix()}<span class="font-mono text-ink">{target.refTable}</span>{m.dbe_fk_no_match_suffix()}
 			</div>
 		{:else if scalarSummary.detailCols.length === 0}
 			<div class="px-1 py-1 text-[11px] text-ink-muted">
-				No additional scalar fields.
+				{m.dbe_fk_no_extra_fields()}
 			</div>
 		{:else}
 			<div class="flex flex-col gap-0.5">
@@ -359,7 +360,7 @@
 						<button
 							type="button"
 							class="grid w-full grid-cols-[minmax(76px,38%)_1fr] items-baseline gap-2 rounded-r1 px-1 py-0.5 text-left font-mono text-xs transition-[background-color,transform] duration-100 ease-ui hover:bg-hover active:scale-[0.99]"
-							data-tip="Click to copy value"
+							data-tip={m.dbe_fk_click_copy_tip()}
 							onclick={() => void copyField(col.name, fieldVal)}
 						>
 							<span class="truncate text-ink-muted">{col.name}</span>

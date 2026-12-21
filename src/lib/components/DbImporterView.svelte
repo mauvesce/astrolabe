@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		DbConnection,
@@ -98,7 +99,7 @@
 	);
 
 	let activeConnLabel = $derived(
-		store.dbConnections.find((c) => c.id === store.impConnId)?.name || 'No connection'
+		store.dbConnections.find((c) => c.id === store.impConnId)?.name || m.db_imp_no_connection()
 	);
 
 	let mappedCount = $derived(
@@ -152,57 +153,64 @@
 	let stageTabs = $derived<TabItem[]>([
 		{
 			id: 'mapping',
-			label: 'Mapping',
+			label: m.db_imp_tab_mapping(),
 			badge:
 				activePlan?.include && activePlan.targetTable
 					? `${mappedCount}/${store.impMappings.length}`
-					: 'off'
+					: m.db_imp_tab_off()
 		},
 		{
 			id: 'preview',
-			label: 'Preview',
+			label: m.db_imp_tab_preview(),
 			badge: store.impPreview
-				? `${store.impPreview.errorCount} err · ${store.impPreview.warningCount} warn`
+				? m.db_imp_preview_badge({
+						errors: String(store.impPreview.errorCount),
+						warnings: String(store.impPreview.warningCount)
+					})
 				: undefined
 		}
 	]);
 
-	const transformOptions: Array<{ value: ImporterTransformOp; label: string }> = [
-		{ value: 'none', label: 'No transform' },
-		{ value: 'trim', label: 'Trim whitespace' },
-		{ value: 'lowercase', label: 'Lowercase' },
-		{ value: 'uppercase', label: 'Uppercase' },
-		{ value: 'to_integer', label: 'Parse integer' },
-		{ value: 'to_decimal', label: 'Parse decimal' },
-		{ value: 'to_boolean', label: 'Parse boolean' },
-		{ value: 'to_iso_date', label: 'Parse ISO date' },
-		{ value: 'null_if_empty', label: 'Empty → NULL' },
-		{ value: 'json_stringify', label: 'JSON stringify' },
-		{ value: 'default_value', label: 'Default if empty' }
-	];
+	let transformOptions = $derived<Array<{ value: ImporterTransformOp; label: string }>>([
+		{ value: 'none', label: m.db_imp_tr_none() },
+		{ value: 'trim', label: m.db_imp_tr_trim() },
+		{ value: 'lowercase', label: m.db_imp_tr_lower() },
+		{ value: 'uppercase', label: m.db_imp_tr_upper() },
+		{ value: 'to_integer', label: m.db_imp_tr_int() },
+		{ value: 'to_decimal', label: m.db_imp_tr_dec() },
+		{ value: 'to_boolean', label: m.db_imp_tr_bool() },
+		{ value: 'to_iso_date', label: m.db_imp_tr_date() },
+		{ value: 'null_if_empty', label: m.db_imp_tr_null() },
+		{ value: 'json_stringify', label: m.db_imp_tr_json() },
+		{ value: 'default_value', label: m.db_imp_tr_default() }
+	]);
 
-	const writeModes: SegmentedItem[] = [
-		{ id: 'insert', label: 'Insert' },
-		{ id: 'update', label: 'Update' },
-		{ id: 'upsert', label: 'Upsert' }
-	];
+	let writeModes = $derived<SegmentedItem[]>([
+		{ id: 'insert', label: m.db_mig_mode_insert() },
+		{ id: 'update', label: m.db_mig_mode_update() },
+		{ id: 'upsert', label: m.db_mig_mode_upsert() }
+	]);
 
-	const duplicatePolicies: Array<{ id: ImporterDuplicatePolicy; label: string }> = [
-		{ id: 'skip', label: 'Skip duplicates' },
-		{ id: 'overwrite', label: 'Overwrite existing' },
-		{ id: 'update', label: 'Update matching fields' },
-		{ id: 'fail', label: 'Fail batch on duplicate' }
-	];
+	let duplicatePolicies = $derived<Array<{ id: ImporterDuplicatePolicy; label: string }>>([
+		{ id: 'skip', label: m.db_imp_dup_skip() },
+		{ id: 'overwrite', label: m.db_imp_dup_overwrite() },
+		{ id: 'update', label: m.db_imp_dup_update() },
+		{ id: 'fail', label: m.db_imp_dup_fail() }
+	]);
 
-	const transformSelectOptions: SelectOption[] = transformOptions.map((o) => ({
-		value: o.value,
-		label: o.label
-	}));
+	let transformSelectOptions = $derived<SelectOption[]>(
+		transformOptions.map((o) => ({
+			value: o.value,
+			label: o.label
+		}))
+	);
 
-	const duplicatePolicyOptions: SelectOption[] = duplicatePolicies.map((p) => ({
-		value: p.id,
-		label: p.label
-	}));
+	let duplicatePolicyOptions = $derived<SelectOption[]>(
+		duplicatePolicies.map((p) => ({
+			value: p.id,
+			label: p.label
+		}))
+	);
 
 	let scopedConnectionList = $derived.by(() => {
 		const list = [...dbConnections];
@@ -214,7 +222,7 @@
 	});
 
 	let headerConnectionOptions = $derived<SelectOption[]>([
-		{ value: '', label: '— Connection —' },
+		{ value: '', label: m.db_mig_conn_placeholder() },
 		...scopedConnectionList.map((conn) => ({
 			value: conn.id,
 			label: conn.name,
@@ -230,13 +238,13 @@
 				? [store.impDatabase]
 				: [];
 		return [
-			{ value: '', label: '— Database —' },
+			{ value: '', label: m.db_mig_db_placeholder() },
 			...dbs.map((db) => ({ value: db, label: db, mono: true }))
 		];
 	});
 
 	let sourceOverrideConnectionOptions = $derived<SelectOption[]>([
-		{ value: '', label: store.impConnId ? activeConnLabel : '— Connection —' },
+		{ value: '', label: store.impConnId ? activeConnLabel : m.db_mig_conn_placeholder() },
 		...scopedConnectionList.map((conn) => ({
 			value: conn.id,
 			label: conn.name,
@@ -246,7 +254,7 @@
 	]);
 
 	let targetColumnOptions = $derived<SelectOption[]>([
-		{ value: '', label: '— Unmapped —' },
+		{ value: '', label: m.db_imp_unmapped() },
 		...store.impTargetColumns.map((tc) => ({
 			value: tc.name,
 			label: tc.name,
@@ -417,11 +425,11 @@
 	}
 
 	function connectionShortName(connId: string): string {
-		return dbConnections.find((c) => c.id === connId)?.name || 'No DB';
+		return dbConnections.find((c) => c.id === connId)?.name || m.db_imp_no_db();
 	}
 
 	function formatSourceTargetBadge(datasetName: string, targetTable: string): string {
-		if (!targetTable) return 'unassigned';
+		if (!targetTable) return m.db_imp_unassigned_badge();
 		const ov = getSourceOverride(datasetName);
 		if (ov.connectionId && ov.connectionId !== store.impConnId) {
 			return `${connectionShortName(ov.connectionId)} · ${effectiveDatabase(datasetName)}.${targetTable}`;
@@ -498,17 +506,17 @@
 	function mismatchTagLabel(kind: ImporterPresetMismatch['kind']): string {
 		switch (kind) {
 			case 'missing_dataset':
-				return 'Missing sheet/file';
+				return m.db_imp_mm_missing_dataset();
 			case 'extra_dataset':
-				return 'Extra sheet/file';
+				return m.db_imp_mm_extra_dataset();
 			case 'missing_source_column':
-				return 'Missing field';
+				return m.db_imp_mm_missing_source_col();
 			case 'new_source_column':
-				return 'New field';
+				return m.db_imp_mm_new_source_col();
 			case 'missing_target_column':
-				return 'Missing target';
+				return m.db_imp_mm_missing_target_col();
 			case 'type_changed':
-				return 'Type changed';
+				return m.db_imp_mm_type_changed();
 		}
 	}
 
@@ -700,10 +708,12 @@
 			return;
 		}
 		savePresetName = store.activeImporterPreset
-			? `${store.activeImporterPreset.name} Copy`
+			? m.db_imp_preset_copy_name({ name: store.activeImporterPreset.name })
 			: store.impDatasetPlans.length > 1
-				? `${store.impInspect?.filename.replace(/\.[^.]+$/, '') || 'Multi'} Import`
-				: `${store.impTable || 'Dataset'} Import`;
+				? m.db_imp_preset_default_name({
+						name: store.impInspect?.filename.replace(/\.[^.]+$/, '') || 'Multi'
+					})
+				: m.db_imp_preset_default_name({ name: store.impTable || 'Dataset' });
 		savePromptOpen = true;
 	}
 
@@ -728,9 +738,9 @@
 		<div class="space-y-2 px-3 py-3 text-xs" aria-live="polite">
 			<div class="flex items-center justify-between text-ink-muted">
 				<span>
-					Importing {includedRunnablePlans.length > 1
-						? `${includedRunnablePlans.length} sources`
-						: `into ${includedRunnablePlans[0]?.targetTable || store.impTable}`}…
+					{includedRunnablePlans.length > 1
+						? m.db_imp_importing_sources({ count: String(includedRunnablePlans.length) })
+						: m.db_imp_importing_into({ table: includedRunnablePlans[0]?.targetTable || store.impTable })}
 				</span>
 				<span class="font-mono tabular-nums text-ink">{store.impRunProgress}%</span>
 			</div>
@@ -747,23 +757,27 @@
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<span class="font-medium text-ink">{store.impRunResult.message}</span>
 				<span class="font-mono tabular-nums text-ink-muted">
-					Batches {store.impRunResult.batchesCompleted}/{store.impRunResult.totalBatches} · {store.impRunResult.durationMs} ms
+					{m.db_imp_batches_ms({
+						done: String(store.impRunResult.batchesCompleted),
+						total: String(store.impRunResult.totalBatches),
+						ms: String(store.impRunResult.durationMs)
+					})}
 				</span>
 			</div>
 		</StatusNotice>
 
 		<dl class="grid grid-cols-2 gap-x-6 gap-y-3 px-3 py-3 shadow-inset-line sm:grid-cols-3 lg:grid-cols-6">
-			<StatItem label="Total" value={store.impRunResult.totalRows.toLocaleString()} />
-			<StatItem label="Succeeded" value={store.impRunResult.succeeded.toLocaleString()} tone="success" />
-			<StatItem label="Inserted" value={store.impRunResult.inserted.toLocaleString()} />
-			<StatItem label="Updated" value={store.impRunResult.updated.toLocaleString()} tone="accent" />
-			<StatItem label="Skipped" value={store.impRunResult.skipped.toLocaleString()} />
-			<StatItem label="Failed" value={store.impRunResult.failed.toLocaleString()} tone="danger" />
+			<StatItem label={m.db_imp_stat_total()} value={store.impRunResult.totalRows.toLocaleString()} />
+			<StatItem label={m.db_imp_stat_succeeded()} value={store.impRunResult.succeeded.toLocaleString()} tone="success" />
+			<StatItem label={m.db_mig_stat_inserted()} value={store.impRunResult.inserted.toLocaleString()} />
+			<StatItem label={m.db_mig_stat_updated()} value={store.impRunResult.updated.toLocaleString()} tone="accent" />
+			<StatItem label={m.db_mig_stat_skipped()} value={store.impRunResult.skipped.toLocaleString()} />
+			<StatItem label={m.db_mig_stat_failed()} value={store.impRunResult.failed.toLocaleString()} tone="danger" />
 		</dl>
 
 		{#if store.impRunResult.datasetResults && store.impRunResult.datasetResults.length > 1}
 			<div class="px-3 pb-2 pt-2.5 text-sm font-bold text-ink">
-				Breakdown by source
+				{m.db_imp_breakdown_heading()}
 				<span class="ml-1 font-mono text-xs font-normal tabular-nums text-ink-muted">
 					{store.impRunResult.datasetResults.length}
 				</span>
@@ -771,13 +785,13 @@
 			<table class="w-full min-w-table-md border-separate border-spacing-0 text-xs">
 				<thead>
 					<tr>
-						<th scope="col" class={th}>Source</th>
-						<th scope="col" class={th}>Destination</th>
-						<th scope="col" class={th}>Total</th>
-						<th scope="col" class={th}>Inserted</th>
-						<th scope="col" class={th}>Updated</th>
-						<th scope="col" class={th}>Skipped</th>
-						<th scope="col" class={th}>Failed</th>
+						<th scope="col" class={th}>{m.db_mig_source()}</th>
+						<th scope="col" class={th}>{m.db_imp_col_destination()}</th>
+						<th scope="col" class={th}>{m.db_imp_stat_total()}</th>
+						<th scope="col" class={th}>{m.db_mig_stat_inserted()}</th>
+						<th scope="col" class={th}>{m.db_mig_stat_updated()}</th>
+						<th scope="col" class={th}>{m.db_mig_stat_skipped()}</th>
+						<th scope="col" class={th}>{m.db_mig_stat_failed()}</th>
 					</tr>
 				</thead>
 				<tbody class="[&>tr:last-child>td]:border-b-0">
@@ -800,7 +814,7 @@
 
 		{#if store.impRunResult.errors.length > 0}
 			<div class="px-3 pb-2 pt-2.5 text-sm font-bold text-ink">
-				Error log
+				{m.db_imp_error_log()}
 				<span class="ml-1 font-mono text-xs font-normal tabular-nums text-ink-muted">
 					{store.impRunResult.errors.length}
 				</span>
@@ -808,10 +822,10 @@
 			<table class="w-full min-w-table-md border-separate border-spacing-0 text-xs">
 				<thead>
 					<tr>
-						<th scope="col" class={th}>Source</th>
-						<th scope="col" class={th}>Row</th>
-						<th scope="col" class={th}>Reason</th>
-						<th scope="col" class={th}>Raw record</th>
+						<th scope="col" class={th}>{m.db_mig_source()}</th>
+						<th scope="col" class={th}>{m.db_mig_col_row()}</th>
+						<th scope="col" class={th}>{m.db_imp_col_reason()}</th>
+						<th scope="col" class={th}>{m.db_imp_col_raw_record()}</th>
 					</tr>
 				</thead>
 				<tbody class="[&>tr:last-child>td]:border-b-0">
@@ -827,7 +841,7 @@
 			</table>
 		{/if}
 	{:else if !store.impRunning}
-		<EmptyState compact description="Results appear here after running an import." />
+		<EmptyState compact description={m.db_imp_results_empty()} />
 	{/if}
 {/snippet}
 
@@ -840,31 +854,31 @@
 	<Sidebar
 		collapsed={store.sidebarCollapsed.importer}
 		onToggleCollapse={() => store.toggleSidebar('importer')}
-		expandLabel="Expand presets sidebar"
-		collapseLabel="Collapse sidebar"
-		title="Presets"
-		addLabel="New unsaved configuration"
+		expandLabel={m.db_imp_expand_sidebar()}
+		collapseLabel={m.db_mig_collapse_sidebar()}
+		title={m.db_imp_presets_title()}
+		addLabel={m.db_imp_new_unsaved()}
 		onAdd={() => store.startAdhocImportPreset()}
 		bind:search={presetFilter}
-		searchPlaceholder="Search presets…"
-		searchAriaLabel="Search presets"
+		searchPlaceholder={m.db_imp_search_presets()}
+		searchAriaLabel={m.db_imp_search_presets_aria()}
 	>
 		{#snippet top()}
 			<WorkspaceSidebarHeader {store} />
 		{/snippet}
-		{#if !presetFilter.trim() || 'unsaved import'.includes(presetFilter.trim().toLowerCase())}
+		{#if !presetFilter.trim() || m.db_imp_unsaved_import().toLowerCase().includes(presetFilter.trim().toLowerCase())}
 			<SidebarItem active={!store.impPresetSel} onclick={() => store.startAdhocImportPreset()}>
 				{#snippet leading()}
 					<span class="grid h-6 w-6 shrink-0 place-items-center text-ink-muted">
 						<PhIcon name="note-pencil" size={14} />
 					</span>
 				{/snippet}
-				<span class="block truncate">Unsaved Import</span>
+				<span class="block truncate">{m.db_imp_unsaved_import()}</span>
 			</SidebarItem>
 		{/if}
 
 		{#if filteredPresets.length === 0 && presetFilter.trim()}
-			<EmptyState compact description="No matching presets." />
+			<EmptyState compact description={m.db_imp_no_matching_presets()} />
 		{:else}
 			{#each filteredPresets as preset (preset.id)}
 				<SidebarItem
@@ -883,8 +897,8 @@
 							size="xs"
 							iconOnly
 							class="row-action text-ink-muted"
-							aria-label="Duplicate {preset.name}"
-							tooltip="Duplicate preset"
+							aria-label={m.db_imp_dup_preset_aria({ name: preset.name })}
+							tooltip={m.db_imp_dup_preset_tip()}
 							onclick={() => void store.duplicateImporterPreset(preset.id)}
 						>
 							<PhIcon name="copy" size={13} />
@@ -895,8 +909,8 @@
 							iconOnly
 							danger
 							class="row-action text-ink-muted"
-							aria-label="Delete {preset.name}"
-							tooltip="Delete preset"
+							aria-label={m.db_imp_del_preset_aria({ name: preset.name })}
+							tooltip={m.db_imp_del_preset_tip()}
 							onclick={() => void store.deleteImporterPreset(preset.id)}
 						>
 							<PhIcon name="trash" size={13} />
@@ -931,7 +945,7 @@
 			<div class="flex min-h-0 flex-1 p-3">
 				<div
 					role="region"
-					aria-label="Upload a data file"
+					aria-label={m.db_imp_upload_aria()}
 					class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 rounded-r3 border border-dashed p-6 text-center transition-colors {dragging
 						? 'border-acc bg-acc-soft'
 						: 'border-field-line bg-field'}"
@@ -955,7 +969,7 @@
 									</span>
 								</div>
 								<Button variant="ghost" size="xs" onclick={() => store.startAdhocImportPreset()}>
-									Clear preset
+									{m.db_imp_clear_preset()}
 								</Button>
 							</div>
 
@@ -973,14 +987,17 @@
 													→ {dsCfg.connectionId ? `${connectionShortName(dsCfg.connectionId)} · ` : ''}{dsCfg.database ? `${dsCfg.database}.` : ''}{dsCfg.targetTable}
 												</span>
 											{:else if !dsCfg.include}
-												<span class="no-underline">(ignored)</span>
+												<span class="no-underline">{m.db_imp_ignored_tag()}</span>
 											{/if}
 										</span>
 									{/each}
 								</div>
 							{:else}
 								<div class="mt-1.5 font-mono text-xs text-ink-muted">
-									Target: {store.activeImporterPreset.targetTable} · {store.activeImporterPreset.mappings.filter((m) => !m.ignore && m.targetColumn).length} mapped fields
+									{m.db_imp_preset_target_summary({
+										table: store.activeImporterPreset.targetTable,
+										count: String(store.activeImporterPreset.mappings.filter((x) => !x.ignore && x.targetColumn).length)
+									})}
 								</div>
 							{/if}
 						</div>
@@ -989,18 +1006,18 @@
 					<PhIcon name="upload-simple" size={22} class={dragging ? 'text-acc' : 'text-ink-muted'} />
 					<div class="text-sm font-semibold text-ink">
 						{#if store.impInspecting}
-							Inspecting file…
+							{m.db_imp_inspecting()}
 						{:else if store.activeImporterPreset}
-							Drop a file to run "{store.activeImporterPreset.name}"
+							{m.db_imp_drop_for_preset({ name: store.activeImporterPreset.name })}
 						{:else}
-							Drop a file to get started
+							{m.db_imp_drop_start()}
 						{/if}
 					</div>
 					<div class="text-xs text-ink-muted">
 						{#if store.activeImporterPreset}
-							Upload a matching file to apply remembered targets and mappings — any differences will be flagged.
+							{m.db_imp_drop_preset_hint()}
 						{:else}
-							Upload a file, workbook, SQL dump, or archive, then assign connections, databases, and tables per source.
+							{m.db_imp_drop_default_hint()}
 						{/if}
 					</div>
 					<Button
@@ -1010,10 +1027,10 @@
 						onclick={() => fileInputEl?.click()}
 					>
 						<PhIcon name="folder-open" size={14} />
-						<span>Browse files</span>
+						<span>{m.db_imp_browse_files()}</span>
 					</Button>
 					<div class="mt-1 text-xs text-ink-muted">
-						CSV, TSV, JSON, JSONL, XLSX, XML, SQL, Parquet · Single-file (.gz, .zst, .br, .xz) &amp; Archives (.zip, .tar, .tar.gz)
+						{m.db_imp_supported_formats()}
 					</div>
 				</div>
 			</div>
@@ -1033,8 +1050,8 @@
 				<Button
 					variant="ghost"
 					iconOnly
-					aria-label="Replace file"
-					tooltip="Replace file"
+					aria-label={m.db_imp_replace_file()}
+					tooltip={m.db_imp_replace_file()}
 					onclick={() => fileInputEl?.click()}
 				>
 					<PhIcon name="upload-simple" />
@@ -1042,8 +1059,8 @@
 				<Button
 					variant="ghost"
 					iconOnly
-					aria-label="Remove file"
-					tooltip="Remove file"
+					aria-label={m.db_imp_remove_file()}
+					tooltip={m.db_imp_remove_file()}
 					onclick={() => {
 						store.clearInspectedImportFile();
 						resultsOpen = false;
@@ -1055,10 +1072,10 @@
 
 				<Select
 					searchable
-					searchPlaceholder="Search connections…"
-					placeholder="— Connection —"
-					aria-label="Connection"
-					tooltip="Connection"
+					searchPlaceholder={m.db_mig_search_conns()}
+					placeholder={m.db_mig_conn_placeholder()}
+					aria-label={m.db_imp_connection()}
+					tooltip={m.db_imp_connection()}
 					disabled={dbConnections.length === 0}
 					class="w-auto max-w-44 bg-field text-xs font-medium"
 					options={headerConnectionOptions}
@@ -1088,10 +1105,10 @@
 
 				<Select
 					searchable
-					searchPlaceholder="Search databases…"
-					placeholder="— Database —"
-					aria-label="Database"
-					tooltip="Database"
+					searchPlaceholder={m.db_mig_search_dbs()}
+					placeholder={m.db_mig_db_placeholder()}
+					aria-label={m.db_imp_database()}
+					tooltip={m.db_imp_database()}
 					mono
 					disabled={!store.impConnId}
 					class="w-auto max-w-36 bg-field text-xs"
@@ -1112,8 +1129,8 @@
 					iconOnly
 					class="shrink-0"
 					disabled={refreshingTargets || !store.impConnId}
-					aria-label="Refresh database catalog"
-					tooltip="Refresh databases, tables & cached schemas"
+					aria-label={m.db_imp_refresh_catalog_aria()}
+					tooltip={m.db_imp_refresh_catalog_tip()}
 					onclick={() => handleRefreshTargets()}
 				>
 					<PhIcon name="arrows-clockwise" size={14} class={refreshingTargets ? 'animate-spin' : ''} />
@@ -1124,12 +1141,12 @@
 						variant="ghost"
 						iconOnly
 						class={savedFeedback ? 'text-method-get' : ''}
-						aria-label={store.activeImporterPreset ? 'Save preset changes' : 'Save as preset'}
+						aria-label={store.activeImporterPreset ? m.db_imp_save_preset_changes() : m.db_imp_save_as_preset()}
 						tooltip={savedFeedback
-							? 'Saved'
+							? m.db_imp_saved()
 							: store.activeImporterPreset
-								? 'Save preset changes'
-								: 'Save as preset'}
+								? m.db_imp_save_preset_changes()
+								: m.db_imp_save_as_preset()}
 						onclick={() => openSavePrompt(false)}
 					>
 						<PhIcon
@@ -1149,11 +1166,11 @@
 						<PhIcon name="play" size={14} class="translate-x-[0.5px]" />
 						<span class="tabular-nums">
 							{#if store.impRunning}
-								Importing…
+								{m.db_imp_importing()}
 							{:else if store.impDatasetPlans.length > 1}
-								Run import ({includedRunnablePlans.length})
+								{m.db_imp_run_import_count({ count: String(includedRunnablePlans.length) })}
 							{:else}
-								Run import
+								{m.db_imp_run_import()}
 							{/if}
 						</span>
 					</Button>
@@ -1167,8 +1184,10 @@
 						<div class="my-1.5 inline-flex items-center rounded-r1 bg-field shadow-inset-field">
 							<Checkbox
 								checked={activePlan.include}
-								aria-label="Enable {activePlan.datasetName}"
-								tooltip={activePlan.include ? `Disable ${activePlan.datasetName}` : `Enable ${activePlan.datasetName}`}
+								aria-label={m.db_imp_enable_source_aria({ name: activePlan.datasetName })}
+								tooltip={activePlan.include
+									? m.db_imp_disable_source_tip({ name: activePlan.datasetName })
+									: m.db_imp_enable_source_aria({ name: activePlan.datasetName })}
 								class="flex h-7 cursor-pointer items-center pl-2 pr-1"
 								onchange={() => store.toggleDatasetInclude(activePlan.datasetId)}
 							/>
@@ -1206,7 +1225,7 @@
 						variant="underline"
 						size="sm"
 						bottomLine={false}
-						ariaLabel="Import tabs"
+						ariaLabel={m.db_imp_import_tabs_aria()}
 						onChange={handleStageChange}
 					/>
 				</div>
@@ -1219,25 +1238,29 @@
 							onclick={() => (mismatchExpanded = !mismatchExpanded)}
 						>
 							<PhIcon name="warning-circle" size={13} class="text-method-put" />
-							<span>{visibleMismatches.length} mismatch{visibleMismatches.length === 1 ? '' : 'es'}</span>
+							<span>
+								{visibleMismatches.length === 1
+									? m.db_imp_mismatch_one()
+									: m.db_imp_mismatch_other({ count: String(visibleMismatches.length) })}
+							</span>
 							<PhIcon name={mismatchExpanded ? 'caret-up' : 'caret-down'} size={11} class="text-ink-muted" />
 						</Button>
 						{#if hasUnmappedNewColumns}
 							<Button variant="ghost" size="xs" onclick={() => store.autoMapNewPresetColumns()}>
 								<PhIcon name="sparkle" size={12} />
-								<span>Auto-map new</span>
+								<span>{m.db_imp_auto_map_new()}</span>
 							</Button>
 						{/if}
 						<Button variant="ghost" size="xs" onclick={() => openSavePrompt(false)}>
-							Update preset
+							{m.db_imp_update_preset()}
 						</Button>
 						<Button
 							variant="ghost"
 							size="xs"
 							iconOnly
 							class="text-ink-muted"
-							aria-label="Dismiss mismatch notice"
-							tooltip="Dismiss"
+							aria-label={m.db_imp_dismiss_mismatch_aria()}
+							tooltip={m.db_imp_dismiss()}
 							onclick={() => store.dismissImporterMismatches()}
 						>
 							<PhIcon name="x" size={12} />
@@ -1273,7 +1296,7 @@
 											activeStage = 'mapping';
 										}}
 									>
-										Inspect
+										{m.db_imp_inspect()}
 									</button>
 								{/if}
 							</li>
@@ -1288,28 +1311,28 @@
 					{#if activePlan && !activePlan.include}
 						<span class="inline-flex items-center gap-1.5 text-ink-subtle">
 							<PhIcon name="minus-circle" size={13} class="shrink-0" />
-							<span>Ignored — skipped during import</span>
+							<span>{m.db_imp_ignored_skipped()}</span>
 						</span>
 					{:else if activeStage === 'preview'}
 						{#if store.impPreview}
-							<span class="text-acc">{store.impPreview.validCount} valid</span>
-							<span class="text-warn">{store.impPreview.warningCount} warnings</span>
-							<span class="text-danger">{store.impPreview.errorCount} errors</span>
+							<span class="text-acc">{m.db_imp_valid_count({ count: String(store.impPreview.validCount) })}</span>
+							<span class="text-warn">{m.db_imp_warnings_count({ count: String(store.impPreview.warningCount) })}</span>
+							<span class="text-danger">{m.db_imp_errors_count({ count: String(store.impPreview.errorCount) })}</span>
 							{#if store.impPreview.readMode === 'parsed' && store.impPreview.totalRows !== undefined}
-								<span>{store.impPreview.totalRows.toLocaleString()} records</span>
+								<span>{m.db_mig_records_count({ count: store.impPreview.totalRows.toLocaleString() })}</span>
 							{:else}
-								<span>Sample ({store.impPreview.rows.length} rows · streamed)</span>
+								<span>{m.db_imp_sample_streamed({ count: String(store.impPreview.rows.length) })}</span>
 							{/if}
-							<Checkbox bind:checked={previewIssuesOnly} label="Issues only" class="text-ink" />
+							<Checkbox bind:checked={previewIssuesOnly} label={m.db_imp_issues_only()} class="text-ink" />
 						{:else}
-							<span>{store.impValidating ? 'Validating…' : 'Not validated yet'}</span>
+							<span>{store.impValidating ? m.db_imp_validating() : m.db_imp_not_validated()}</span>
 						{/if}
 						<Button
 							variant="ghost"
 							size="xs"
 							iconOnly
-							aria-label="Validate and refresh preview"
-							tooltip="Validate & refresh preview"
+							aria-label={m.db_imp_validate_aria()}
+							tooltip={m.db_imp_validate_tip()}
 							disabled={store.impValidating || !activePlan?.include || !activePlan?.targetTable}
 							onclick={() => store.validateImportPreview()}
 						>
@@ -1317,23 +1340,23 @@
 						</Button>
 					{:else if activePlan}
 						<span>
-							<strong class="font-medium text-ink">{mappedCount}</strong> mapped · {ignoredCount} ignored
+							<strong class="font-medium text-ink">{mappedCount}</strong>{m.db_imp_mapped_ignored({ ignored: String(ignoredCount) })}
 						</span>
 						<span>
 							{#if activePlan.readMode === 'parsed' && activePlan.rowCount !== undefined}
-								{activePlan.columns.length} cols · {activePlan.rowCount.toLocaleString()} rows
+								{m.db_imp_cols_rows({ cols: String(activePlan.columns.length), rows: activePlan.rowCount.toLocaleString() })}
 							{:else}
-								{activePlan.columns.length} cols · Streamed
+								{m.db_imp_cols_streamed({ cols: String(activePlan.columns.length) })}
 							{/if}
 						</span>
 						{#if activePlan.targetTable}
 							<div class="flex items-center gap-1">
 								<Button variant="ghost" size="xs" onclick={() => store.autoMapImportColumns()}>
 									<PhIcon name="sparkle" size={12} />
-									<span>Auto-map</span>
+									<span>{m.db_imp_auto_map()}</span>
 								</Button>
 								<Button variant="ghost" size="xs" onclick={() => store.ignoreUnmappedImportColumns()}>
-									Ignore unmapped
+									{m.db_imp_ignore_unmapped()}
 								</Button>
 							</div>
 						{/if}
@@ -1345,10 +1368,10 @@
 					{@const effConnId = effectiveConnectionId(activePlan.datasetName)}
 					{@const effDb = effectiveDatabase(activePlan.datasetName)}
 					{@const sourceDbOpts = !effConnId
-						? [{ value: '', label: '— Database —' }]
+						? [{ value: '', label: m.db_mig_db_placeholder() }]
 						: [
 								...(!activeOv.connectionId || activeOv.connectionId === store.impConnId
-									? [{ value: '', label: store.impDatabase || '— Database —', mono: true }]
+									? [{ value: '', label: store.impDatabase || m.db_mig_db_placeholder(), mono: true }]
 									: []),
 								...databasesForSource(activePlan.datasetName).map((db) => ({
 									value: db,
@@ -1357,7 +1380,7 @@
 								}))
 							]}
 					{@const sourceTableOpts = [
-						{ value: '', label: '— Unassigned —' },
+						{ value: '', label: m.db_imp_unassigned() },
 						...tablesForSource(activePlan.datasetName).map((tbl) => ({
 							value: tbl,
 							label: tbl,
@@ -1370,10 +1393,10 @@
 							variant="sheet"
 							size="sm"
 							searchable
-							searchPlaceholder="Search connections…"
-							placeholder={store.impConnId ? activeConnLabel : '— Connection —'}
-							aria-label="Connection for {activePlan.datasetName}"
-							tooltip="Destination connection for {activePlan.datasetName}"
+							searchPlaceholder={m.db_mig_search_conns()}
+							placeholder={store.impConnId ? activeConnLabel : m.db_mig_conn_placeholder()}
+							aria-label={m.db_imp_conn_for({ name: activePlan.datasetName })}
+							tooltip={m.db_imp_dest_conn_for({ name: activePlan.datasetName })}
 							class="w-auto max-w-40"
 							options={sourceOverrideConnectionOptions}
 							value={activeOv.connectionId || ''}
@@ -1385,11 +1408,11 @@
 							size="sm"
 							mono
 							searchable
-							searchPlaceholder="Search databases…"
-							placeholder="— Database —"
+							searchPlaceholder={m.db_mig_search_dbs()}
+							placeholder={m.db_mig_db_placeholder()}
 							disabled={!effConnId}
-							aria-label="Database for {activePlan.datasetName}"
-							tooltip="Destination database for {activePlan.datasetName}"
+							aria-label={m.db_imp_db_for({ name: activePlan.datasetName })}
+							tooltip={m.db_imp_dest_db_for({ name: activePlan.datasetName })}
 							class="w-auto max-w-32"
 							options={sourceDbOpts}
 							value={activeOv.database || ''}
@@ -1401,11 +1424,11 @@
 							size="sm"
 							mono
 							searchable
-							searchPlaceholder="Search tables…"
-							placeholder="— Unassigned —"
+							searchPlaceholder={m.db_mig_search_tables()}
+							placeholder={m.db_imp_unassigned()}
 							disabled={!effConnId || !effDb}
-							aria-label="Target table for {activePlan.datasetName}"
-							tooltip="Target table for {activePlan.datasetName}"
+							aria-label={m.db_imp_table_for({ name: activePlan.datasetName })}
+							tooltip={m.db_imp_table_for({ name: activePlan.datasetName })}
 							class="w-auto max-w-36 font-medium"
 							options={sourceTableOpts}
 							value={activePlan.targetTable}
@@ -1436,8 +1459,8 @@
 							<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden shadow-inset-right">
 								{#if activePlan && !activePlan.include}
 									<EmptyState
-										title={`"${activePlan.datasetName}" is disabled`}
-										description="This sheet or file will be skipped during import. Re-enable it via the source selector or below."
+										title={m.db_imp_disabled_title({ name: activePlan.datasetName })}
+										description={m.db_imp_disabled_desc()}
 										class="flex-1"
 									>
 										<PhIcon name="eye-slash" size={20} class="order-first text-ink-muted" />
@@ -1447,13 +1470,13 @@
 											class="mt-1"
 											onclick={() => store.toggleDatasetInclude(activePlan.datasetId, true)}
 										>
-											Enable source
+											{m.db_imp_enable_source_btn()}
 										</Button>
 									</EmptyState>
 								{:else}
 									{#if activeMissingSourceFields.length > 0}
 										<div class="flex flex-wrap items-center gap-2 bg-field px-3 py-1.5 text-xs shadow-inset-line">
-											<span class="font-medium text-danger">Expected by preset but missing:</span>
+											<span class="font-medium text-danger">{m.db_imp_missing_expected()}</span>
 											{#each activeMissingSourceFields as missingField (missingField.id)}
 												<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-danger">
 													{missingField.fieldName}
@@ -1466,11 +1489,11 @@
 										<table class="w-full min-w-table-lg border-separate border-spacing-0 text-xs">
 											<thead>
 												<tr>
-													<th scope="col" class="{th} w-12">Skip</th>
-													<th scope="col" class={th}>Source</th>
-													<th scope="col" class={th}>Target column</th>
-													<th scope="col" class={th}>Output name</th>
-													<th scope="col" class={th}>Transform</th>
+													<th scope="col" class="{th} w-12">{m.db_imp_col_skip()}</th>
+													<th scope="col" class={th}>{m.db_mig_source()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_target_col()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_output_name()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_transform()}</th>
 												</tr>
 											</thead>
 											<tbody class="[&>tr:last-child>td]:border-b-0">
@@ -1480,7 +1503,7 @@
 														<td class={td}>
 															<Checkbox
 																checked={row.ignore}
-																aria-label="Ignore {row.sourceField}"
+																aria-label={m.db_imp_ignore_field_aria({ field: row.sourceField })}
 																onchange={(e: Event) =>
 																	store.updateImportMapping(row.id, {
 																		ignore: (e.currentTarget as HTMLInputElement).checked
@@ -1498,10 +1521,10 @@
 																	data-tip={rowMismatch.message}
 																>
 																	{rowMismatch.kind === 'new_source_column'
-																		? 'new'
+																		? m.db_imp_badge_new()
 																		: rowMismatch.kind === 'type_changed'
-																			? 'type'
-																			: 'mismatch'}
+																			? m.db_imp_badge_type()
+																			: m.db_imp_badge_mismatch()}
 																</span>
 															{/if}
 														</td>
@@ -1510,9 +1533,9 @@
 																size="sm"
 																mono
 																searchable
-																searchPlaceholder="Search columns…"
-																placeholder="— Unmapped —"
-																aria-label="Target column for {row.sourceField}"
+																searchPlaceholder={m.db_imp_search_cols()}
+																placeholder={m.db_imp_unmapped()}
+																aria-label={m.db_imp_target_col_for({ field: row.sourceField })}
 																disabled={!activePlan?.targetTable}
 																class="w-full bg-field {rowMismatch?.kind === 'missing_target_column' ? 'text-danger' : ''}"
 																options={targetColumnOptions}
@@ -1533,7 +1556,7 @@
 																type="text"
 																size="sm"
 																mono
-																aria-label="Output name for {row.sourceField}"
+																aria-label={m.db_imp_output_name_for({ field: row.sourceField })}
 																disabled={row.ignore}
 																value={row.outputName}
 																placeholder={row.targetColumn || row.sourceField}
@@ -1548,7 +1571,7 @@
 															<div class="flex items-center gap-1.5">
 																<Select
 																	size="sm"
-																	aria-label="Transform for {row.sourceField}"
+																	aria-label={m.db_imp_transform_for({ field: row.sourceField })}
 																	disabled={row.ignore}
 																	class="flex-1 bg-field"
 																	options={transformSelectOptions}
@@ -1563,8 +1586,8 @@
 																		type="text"
 																		size="sm"
 																		mono
-																		aria-label="Default value for {row.sourceField}"
-																		placeholder="Default"
+																		aria-label={m.db_imp_default_val_for({ field: row.sourceField })}
+																		placeholder={m.db_imp_default_placeholder()}
 																		value={row.transformParam || ''}
 																		class="w-24"
 																		oninput={(e: Event) =>
@@ -1586,30 +1609,30 @@
 							<!-- Import settings rail -->
 							<aside class="flex min-h-0 w-full shrink-0 flex-col gap-4 overflow-auto border-t border-line bg-sheet p-3 lg:w-72 lg:border-l lg:border-t-0">
 								<div class="mb-0.5">
-									<div class="mb-1.5 text-xs font-semibold text-ink">Import options</div>
-									<Field label="Write mode">
+									<div class="mb-1.5 text-xs font-semibold text-ink">{m.db_imp_options_heading()}</div>
+									<Field label={m.db_imp_write_mode()}>
 										<SegmentedControl
 											items={writeModes}
 											value={store.impWriteMode}
 											size="sm"
 											fill
-											ariaLabel="Write mode"
+											ariaLabel={m.db_imp_write_mode()}
 											onChange={(id) => (store.impWriteMode = id as ImporterWriteMode)}
 										/>
 									</Field>
 								</div>
 
-								<Field label="Duplicates" for="imp-dup-policy">
+								<Field label={m.db_imp_duplicates()} for="imp-dup-policy">
 									<Select
 										id="imp-dup-policy"
-										aria-label="Duplicates"
+										aria-label={m.db_imp_duplicates()}
 										options={duplicatePolicyOptions}
 										bind:value={store.impDuplicatePolicy}
 										class="w-full bg-field text-xs"
 									/>
 								</Field>
 
-								<Field label="Batch size" for="imp-batch-size">
+								<Field label={m.db_mig_batch_size()} for="imp-batch-size">
 									<Input
 										id="imp-batch-size"
 										type="number"
@@ -1622,7 +1645,7 @@
 									/>
 								</Field>
 
-								<Field label="Key columns">
+								<Field label={m.db_mig_key_columns()}>
 									{#if store.impTargetColumns.length > 0}
 										<div class="flex flex-wrap gap-1">
 											{#each store.impTargetColumns as tc (tc.name)}
@@ -1638,13 +1661,13 @@
 											{/each}
 										</div>
 									{:else}
-										<div class="text-xs text-ink-muted">Assign a target table to select key columns.</div>
+										<div class="text-xs text-ink-muted">{m.db_imp_assign_table_keys()}</div>
 									{/if}
 								</Field>
 
 								<Checkbox
 									bind:checked={store.impStopOnError}
-									label="Stop on first error"
+									label={m.db_imp_stop_on_error()}
 									class="text-xs text-ink"
 								/>
 							</aside>
@@ -1654,7 +1677,7 @@
 							{#if activePlan && !activePlan.include}
 								<EmptyState
 									compact
-									description={`"${activePlan.datasetName}" is disabled. Enable it to validate and preview rows.`}
+									description={m.db_imp_disabled_preview_desc({ name: activePlan.datasetName })}
 									class="h-full"
 								/>
 							{:else if store.impPreview}
@@ -1663,7 +1686,7 @@
 										<thead>
 											<tr>
 												<th scope="col" class="{th} w-12">#</th>
-												<th scope="col" class="{th} w-20">Status</th>
+												<th scope="col" class="{th} w-20">{m.db_mig_col_status()}</th>
 												{#each store.impPreview.columns as col (col)}
 													<th scope="col" class={th}>{col}</th>
 												{/each}
@@ -1681,7 +1704,11 @@
 																	? 'bg-warn-soft text-warn'
 																	: 'bg-acc-soft text-acc'}"
 														>
-															{row.status === 'error' ? 'Error' : row.status === 'warning' ? 'Warning' : 'OK'}
+															{row.status === 'error'
+																? m.db_imp_status_error()
+																: row.status === 'warning'
+																	? m.db_imp_status_warning()
+																	: m.db_imp_status_ok()}
 														</span>
 													</td>
 													{#each store.impPreview.columns as col (col)}
@@ -1709,7 +1736,7 @@
 
 									{#if store.impPreview.issues.length > 0}
 										<div class="px-3 pb-2 pt-3 text-sm font-bold text-ink">
-											Issues
+											{m.db_imp_issues_heading()}
 											<span class="ml-1 font-mono text-xs font-normal tabular-nums text-ink-muted">
 												{store.impPreview.issues.length}
 											</span>
@@ -1717,11 +1744,11 @@
 										<table class="w-full min-w-table-md border-separate border-spacing-0 text-xs">
 											<thead>
 												<tr>
-													<th scope="col" class={th}>Row</th>
-													<th scope="col" class={th}>Column</th>
-													<th scope="col" class={th}>Type</th>
-													<th scope="col" class={th}>Raw value</th>
-													<th scope="col" class={th}>Message</th>
+													<th scope="col" class={th}>{m.db_mig_col_row()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_column()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_type()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_raw_value()}</th>
+													<th scope="col" class={th}>{m.db_imp_col_message()}</th>
 												</tr>
 											</thead>
 											<tbody class="[&>tr:last-child>td]:border-b-0">
@@ -1743,7 +1770,7 @@
 							{:else}
 								<EmptyState
 									compact
-									description="Click the refresh button above to validate parsed rows."
+									description={m.db_imp_click_refresh_validate()}
 									class="h-full"
 								/>
 							{/if}
@@ -1755,24 +1782,28 @@
 				<CollapsibleDrawer
 					bind:open={resultsOpen}
 					bind:popoutOpen={resultsPopoutOpen}
-					title="Results"
+					title={m.db_imp_results_title()}
 					icon="list-checks"
 					canPopout={true}
 					heightClass="h-1/2 min-h-48"
-					toggleViewLabel={['View results', 'Hide results']}
-					popoutTitle="Import Results"
+					toggleViewLabel={[m.db_imp_view_results(), m.db_imp_hide_results()]}
+					popoutTitle={m.db_imp_results_popout_title()}
 					popoutSubtitle={store.impInspect.filename}
 				>
 					{#snippet headerMeta()}
 						{#if store.impRunning}
-							<span class="font-mono tabular-nums text-acc">· Importing {store.impRunProgress}%</span>
+							<span class="font-mono tabular-nums text-acc">{m.db_imp_importing_pct({ pct: String(store.impRunProgress) })}</span>
 						{:else if store.impRunResult}
 							<span class="inline-flex items-center gap-1.5 font-mono tabular-nums {store.impRunResult.ok ? 'text-acc' : 'text-danger'}">
 								<PhIcon name={store.impRunResult.ok ? 'check-circle' : 'warning-circle'} size={13} />
-								{store.impRunResult.succeeded.toLocaleString()} imported · {store.impRunResult.failed} failed · {store.impRunResult.durationMs} ms
+								{m.db_imp_results_meta({
+									imported: store.impRunResult.succeeded.toLocaleString(),
+									failed: String(store.impRunResult.failed),
+									ms: String(store.impRunResult.durationMs)
+								})}
 							</span>
 						{:else}
-							<span class="text-ink-muted">· No runs yet</span>
+							<span class="text-ink-muted">{m.db_imp_no_runs()}</span>
 						{/if}
 					{/snippet}
 
@@ -1791,7 +1822,7 @@
 		bind:open={sourceMenuOpen}
 		position={sourceMenuPos}
 		role="listbox"
-		ariaLabel="Select data source"
+		ariaLabel={m.db_imp_select_source_aria()}
 		triggerAttr="data-source-trigger"
 		class="max-h-80 overflow-auto"
 	>
@@ -1800,8 +1831,8 @@
 				<SearchInput
 					bind:value={sourceMenuFilter}
 					size="sm"
-					placeholder="Filter sources…"
-					ariaLabel="Filter sources"
+					placeholder={m.db_imp_filter_sources()}
+					ariaLabel={m.db_imp_filter_sources_aria()}
 				/>
 			</div>
 		{/if}
@@ -1816,7 +1847,7 @@
 			>
 				<Checkbox
 					checked={plan.include}
-					aria-label="Include {plan.datasetName}"
+					aria-label={m.db_imp_include_source_aria({ name: plan.datasetName })}
 					onchange={() => store.toggleDatasetInclude(plan.datasetId)}
 				/>
 				<button
@@ -1837,7 +1868,7 @@
 							{#if plan.include}
 								→ {formatSourceTargetBadge(plan.datasetName, plan.targetTable)}
 							{:else}
-								(ignored)
+								{m.db_imp_ignored_tag()}
 							{/if}
 						</span>
 					</span>
@@ -1845,7 +1876,7 @@
 						{#if dsMismatchCount > 0}
 							<span
 								class="rounded-r1 bg-field px-1 font-mono text-method-put tabular-nums"
-								data-tip="{dsMismatchCount} preset mismatch(es)"
+								data-tip={m.db_imp_preset_mismatches_tip({ count: String(dsMismatchCount) })}
 							>
 								{dsMismatchCount}
 							</span>
@@ -1857,17 +1888,17 @@
 				</button>
 			</div>
 		{:else}
-			<div class="px-2.5 py-2 text-center text-xs text-ink-muted">No matching sources.</div>
+			<div class="px-2.5 py-2 text-center text-xs text-ink-muted">{m.db_imp_no_matching_sources()}</div>
 		{/each}
 
 		{#if missingPresetDatasets.length > 0}
 			<div class="my-1 border-t border-line pt-1">
-				<div class="px-2 py-0.5 text-xs font-medium text-ink-muted">Missing from file</div>
+				<div class="px-2 py-0.5 text-xs font-medium text-ink-muted">{m.db_imp_missing_from_file()}</div>
 				{#each missingPresetDatasets as missing (missing.id)}
 					<div class="flex items-center gap-2 px-2 py-1 text-xs text-danger" data-tip={missing.message}>
 						<PhIcon name="warning-circle" size={12} class="shrink-0" />
 						<span class="truncate font-mono">{missing.datasetName}</span>
-						<span class="font-mono text-ink-muted">→ {missing.targetTable || 'unassigned'}</span>
+						<span class="font-mono text-ink-muted">→ {missing.targetTable || m.db_imp_unassigned_badge()}</span>
 					</div>
 				{/each}
 			</div>
@@ -1877,11 +1908,14 @@
 
 <PromptModal
 	open={savePromptOpen}
-	title="Save Importer Preset"
-	label="Preset name"
+	title={m.db_imp_save_modal_title()}
+	label={m.db_imp_save_modal_label()}
 	bind:value={savePresetName}
-	placeholder="e.g. Commerce Workbook"
-	description={`Saves connection (${activeConnLabel} / ${store.impDatabase || 'none'}), per-source destinations, disabled items, and mappings.`}
+	placeholder={m.db_imp_save_modal_placeholder()}
+	description={m.db_imp_save_modal_desc({
+		conn: activeConnLabel,
+		db: store.impDatabase || m.db_imp_none_label()
+	})}
 	onConfirm={(val) => void confirmSavePreset(val)}
 	onCancel={() => (savePromptOpen = false)}
 />

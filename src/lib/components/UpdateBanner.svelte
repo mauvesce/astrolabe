@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { UpdaterStore } from '$lib/stores/updater.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, ProgressBar } from './ui';
@@ -53,13 +54,13 @@
 					<div class="min-w-0">
 						<div class="truncate text-xs font-semibold leading-tight text-ink">
 							{#if st.phase === 'downloading'}
-								Downloading {rel.tag}…
+								{m.updater_banner_downloading({ tag: rel.tag })}
 							{:else if st.phase === 'installing'}
-								Installing {rel.tag}…
+								{m.updater_banner_installing({ tag: rel.tag })}
 							{:else if st.phase === 'ready'}
-								{rel.tag} ready to install
+								{m.updater_banner_ready({ tag: rel.tag })}
 							{:else}
-								Update available
+								{m.updater_banner_available()}
 							{/if}
 						</div>
 						<div class="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-ink-muted">
@@ -76,8 +77,8 @@
 						size="xs"
 						iconOnly
 						class="-mr-1 -mt-1 shrink-0 text-ink-muted"
-						aria-label="Dismiss update notification"
-						tooltip="Dismiss (stays in sidebar)"
+						aria-label={m.updater_banner_dismiss_tip()}
+						tooltip={m.updater_banner_dismiss_tip()}
 						onclick={() => updater.dismissBanner()}
 					>
 						<PhIcon name="x" size={13} />
@@ -100,14 +101,14 @@
 						<ProgressBar
 							compact
 							showStatusIcon={false}
-							label="Applying update…"
+							label={m.updater_banner_applying()}
 							percent={null}
-							ariaLabel={`Installing ${rel.tag}`}
+							ariaLabel={m.updater_banner_installing({ tag: rel.tag })}
 						/>
 					</div>
 				{:else if st.phase === 'ready'}
 					<p class="mt-1.5 text-[11px] leading-snug text-ink-muted">
-						Will install automatically when you close Astrolabe.
+						{m.updater_banner_auto_close()}
 					</p>
 					<div class="mt-2.5 flex flex-wrap items-center gap-1.5">
 						{#if st.isDesktopApp}
@@ -118,15 +119,15 @@
 								onclick={() => void updater.installNow()}
 							>
 								<PhIcon name="arrows-clockwise" size={12} />
-								<span>Restart now</span>
+								<span>{m.updater_restart_now()}</span>
 							</Button>
 						{:else}
 							<Button variant="primary" size="xs" onclick={() => updater.openModal()}>
-								<span>Install instructions</span>
+								<span>{m.updater_banner_instructions()}</span>
 							</Button>
 						{/if}
 						<Button variant="ghost" size="xs" onclick={() => updater.openModal()}>
-							<span>Notes</span>
+							<span>{m.updater_banner_notes()}</span>
 						</Button>
 					</div>
 				{:else}
@@ -139,7 +140,7 @@
 								onclick={() => void updater.download()}
 							>
 								<PhIcon name="download-simple" size={12} />
-								<span>Download</span>
+								<span>{m.updater_banner_download()}</span>
 							</Button>
 						{/if}
 						<Button
@@ -147,7 +148,7 @@
 							size="xs"
 							onclick={() => updater.openModal()}
 						>
-							<span>{st.packageManaged ? 'How to update' : 'Release notes'}</span>
+							<span>{st.packageManaged ? m.updater_banner_how_to() : m.updater_banner_release_notes()}</span>
 						</Button>
 					</div>
 				{/if}

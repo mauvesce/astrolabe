@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import type { McpConfig } from '$lib/types/workspace';
 import { loadMcpConfig, saveMcpConfig } from '$lib/server/mcp/store';
@@ -28,7 +29,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 		return json(
 			{
 				ok: false,
-				error: err instanceof Error ? err.message : 'Invalid MCP configuration payload'
+				error: err instanceof Error ? err.message : i18n.api_err_mcp_invalid_config()
 			},
 			{ status: 400 }
 		);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { ResponsePayload } from '$lib/types/workspace';
 	import { Button, CodeMirror, Modal, StatusNotice } from './ui';
 
@@ -25,7 +26,7 @@
 	async function handleSubmit() {
 		const trimmed = rawText.trim();
 		if (!trimmed) {
-			errorMessage = 'Paste JSON or XML, or select a file first.';
+			errorMessage = m.import_modal_err_empty();
 			return;
 		}
 		errorMessage = '';
@@ -40,7 +41,7 @@
 				});
 				const json = (await res.json()) as { data?: unknown; error?: string };
 				if (!res.ok) {
-					errorMessage = json.error || 'That is not valid XML.';
+					errorMessage = json.error || m.import_modal_err_xml();
 					return;
 				}
 				onImport({
@@ -67,12 +68,14 @@
 			});
 		} catch (err) {
 			errorMessage =
-				'That is not valid JSON or XML: ' + (err instanceof Error ? err.message : String(err));
+				m.import_modal_err_invalid({
+					error: err instanceof Error ? err.message : String(err)
+				});
 		}
 	}
 </script>
 
-<Modal bind:this={modalRef} open={true} {onClose} title="Import JSON / XML" size="sm" dirty={Boolean(rawText.trim())}>
+<Modal bind:this={modalRef} open={true} {onClose} title={m.import_modal_title()} size="sm" dirty={Boolean(rawText.trim())}>
 	<div class="p-5">
 		<CodeMirror
 			language="auto"
@@ -80,15 +83,15 @@
 			compact
 			lineWrapping
 			class="mb-2.5 h-56"
-			placeholder="Paste a JSON or XML response, or choose a file below"
-			ariaLabel="JSON or XML response"
+			placeholder={m.import_modal_placeholder()}
+			ariaLabel={m.import_modal_aria()}
 			bind:value={rawText}
 		/>
 
 		<input
 			type="file"
 			accept=".json,.xml,application/json,application/xml,text/xml"
-			aria-label="Choose a JSON or XML file"
+			aria-label={m.import_modal_file_aria()}
 			class="bench-input h-auto py-1.5"
 			onchange={handleFileSelect}
 		/>
@@ -101,9 +104,9 @@
 	</div>
 
 	{#snippet footer()}
-		<Button onclick={() => modalRef?.requestClose()}>Cancel</Button>
+		<Button onclick={() => modalRef?.requestClose()}>{m.import_modal_cancel()}</Button>
 		<Button variant="primary" disabled={parsing} onclick={handleSubmit}>
-			{parsing ? 'Parsing…' : 'View response'}
+			{parsing ? m.import_modal_parsing() : m.import_modal_view()}
 		</Button>
 	{/snippet}
 </Modal>

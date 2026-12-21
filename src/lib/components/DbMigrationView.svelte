@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { EditorView } from 'codemirror';
+	import * as m from '$lib/paraglide/messages';
 	import {
 		buildSqlSchemaCatalog,
 		createSqlIntelligenceExtension,
@@ -129,7 +130,7 @@
 			}
 		}
 		return [
-			{ value: '', label: '— Connection —' },
+			{ value: '', label: m.db_mig_conn_placeholder() },
 			...list.map((conn) => ({
 				value: conn.id,
 				label: conn.name,
@@ -140,12 +141,12 @@
 	});
 
 	let sourceDbOptions = $derived<SelectOption[]>([
-		{ value: '', label: '— Database —' },
+		{ value: '', label: m.db_mig_db_placeholder() },
 		...store.migSourceDatabases.map((dbName) => ({ value: dbName, label: dbName }))
 	]);
 
 	let sourceTableOptions = $derived<SelectOption[]>([
-		{ value: '', label: '— Table —' },
+		{ value: '', label: m.db_mig_table_placeholder() },
 		...store.migSourceTables.map((tbl) => ({
 			value: tbl.name,
 			label: tbl.name,
@@ -154,12 +155,12 @@
 	]);
 
 	let targetDbOptions = $derived<SelectOption[]>([
-		{ value: '', label: '— Database —' },
+		{ value: '', label: m.db_mig_db_placeholder() },
 		...store.migTargetDatabases.map((dbName) => ({ value: dbName, label: dbName }))
 	]);
 
 	let targetTableOptions = $derived<SelectOption[]>([
-		{ value: '', label: '— Table —' },
+		{ value: '', label: m.db_mig_table_placeholder() },
 		...store.migTargetTables.map((tbl) => ({
 			value: tbl.name,
 			label: tbl.name,
@@ -184,10 +185,10 @@
 	}
 
 	function kindLabel(kind: DbSchemaDiffKind): string {
-		if (kind === 'added') return 'Added';
-		if (kind === 'modified') return 'Modified';
-		if (kind === 'removed') return 'Removed';
-		return 'Match';
+		if (kind === 'added') return m.db_mig_kind_added();
+		if (kind === 'modified') return m.db_mig_kind_modified();
+		if (kind === 'removed') return m.db_mig_kind_removed();
+		return m.db_mig_kind_match();
 	}
 
 	function categoryLabel(cat: DbSchemaDiffCategory): string {
@@ -244,33 +245,35 @@
 		store.migComparison?.sourceTable.columns.map((c) => c.name) ?? []
 	);
 
-	const sections: SegmentedItem[] = [
-		{ id: 'schema', label: 'Schema' },
-		{ id: 'data', label: 'Data' }
-	];
+	let sections = $derived<SegmentedItem[]>([
+		{ id: 'schema', label: m.db_mig_section_schema() },
+		{ id: 'data', label: m.db_mig_section_data() }
+	]);
 
 	let diffTabItems = $derived<TabItem[]>([
-		{ id: 'all', label: 'All', count: store.migComparison?.diffs.length ?? 0 },
-		{ id: 'changes', label: 'Changes', count: changeCount },
-		{ id: 'column', label: 'Columns' },
-		{ id: 'index_pk', label: 'PK & Indexes' },
-		{ id: 'constraint', label: 'Constraints' }
+		{ id: 'all', label: m.db_mig_tab_all(), count: store.migComparison?.diffs.length ?? 0 },
+		{ id: 'changes', label: m.db_mig_tab_changes(), count: changeCount },
+		{ id: 'column', label: m.db_mig_tab_columns() },
+		{ id: 'index_pk', label: m.db_mig_tab_pk_indexes() },
+		{ id: 'constraint', label: m.db_mig_tab_constraints() }
 	]);
 
 	let dataPaneTabItems = $derived<TabItem[]>([
 		{
 			id: 'preview',
-			label: 'Preview',
-			badge: store.migDataPreview ? `${store.migDataPreview.rows.length} sample` : undefined
+			label: m.db_mig_tab_preview(),
+			badge: store.migDataPreview
+				? m.db_mig_sample_badge({ count: String(store.migDataPreview.rows.length) })
+				: undefined
 		},
-		{ id: 'result', label: 'Result' }
+		{ id: 'result', label: m.db_mig_tab_result() }
 	]);
 
-	const transferModes: SegmentedItem[] = [
-		{ id: 'insert', label: 'Insert' },
-		{ id: 'update', label: 'Update' },
-		{ id: 'upsert', label: 'Upsert' }
-	];
+	let transferModes = $derived<SegmentedItem[]>([
+		{ id: 'insert', label: m.db_mig_mode_insert() },
+		{ id: 'update', label: m.db_mig_mode_update() },
+		{ id: 'upsert', label: m.db_mig_mode_upsert() }
+	]);
 
 	const th =
 		'sticky top-0 z-10 whitespace-nowrap border-b border-line bg-table-header px-3 py-2 text-left text-[12px] font-medium text-ink-muted';
@@ -286,9 +289,9 @@
 	<Sidebar
 		collapsed={store.sidebarCollapsed.migration}
 		onToggleCollapse={() => store.toggleSidebar('migration')}
-		expandLabel="Expand migration sidebar"
-		collapseLabel="Collapse sidebar"
-		title="Source & Target"
+		expandLabel={m.db_mig_expand_sidebar()}
+		collapseLabel={m.db_mig_collapse_sidebar()}
+		title={m.db_mig_sidebar_title()}
 	>
 		{#snippet top()}
 			<WorkspaceSidebarHeader {store} />
@@ -298,7 +301,7 @@
 			{#if dbConnections.length === 0}
 				<StatusNotice tone="warning" compact>
 					<div class="flex flex-col gap-2">
-						<span>No database connections configured.</span>
+						<span>{m.db_mig_no_conns()}</span>
 						<Button
 							size="xs"
 							onclick={() => {
@@ -307,7 +310,7 @@
 							}}
 						>
 							<PhIcon name="sliders-horizontal" size={13} />
-							<span>Configure connections</span>
+							<span>{m.db_mig_configure_conns()}</span>
 						</Button>
 					</div>
 				</StatusNotice>
@@ -317,15 +320,15 @@
 			<div class="flex flex-col gap-2">
 				<div class="flex items-center justify-between px-0.5">
 					<span class="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
-						Source
+						{m.db_mig_source()}
 					</span>
 					<Button
 						variant="ghost"
 						size="xs"
 						iconOnly
 						disabled={!store.migSourceConnId}
-						aria-label="Refresh source catalog"
-						tooltip="Refresh source databases, tables & cached schemas"
+						aria-label={m.db_mig_refresh_source_aria()}
+						tooltip={m.db_mig_refresh_source_tip()}
 						onclick={() => store.loadMigrationMetadata('source', true)}
 					>
 						<PhIcon name="arrows-clockwise" size={13} />
@@ -335,9 +338,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search connections…"
-					placeholder="— Connection —"
-					aria-label="Source database connection"
+					searchPlaceholder={m.db_mig_search_conns()}
+					placeholder={m.db_mig_conn_placeholder()}
+					aria-label={m.db_mig_source_conn_aria()}
 					class="w-full bg-field font-medium"
 					disabled={dbConnections.length === 0}
 					options={dbConnectionOptions}
@@ -351,9 +354,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search databases…"
-					placeholder="— Database —"
-					aria-label="Source database"
+					searchPlaceholder={m.db_mig_search_dbs()}
+					placeholder={m.db_mig_db_placeholder()}
+					aria-label={m.db_mig_source_db_aria()}
 					class="w-full bg-field"
 					disabled={!store.migSourceConnId || store.migSourceDatabases.length === 0}
 					options={sourceDbOptions}
@@ -368,9 +371,9 @@
 					size="sm"
 					mono
 					searchable
-					searchPlaceholder="Search tables…"
-					placeholder="— Table —"
-					aria-label="Source table"
+					searchPlaceholder={m.db_mig_search_tables()}
+					placeholder={m.db_mig_table_placeholder()}
+					aria-label={m.db_mig_source_table_aria()}
 					class="w-full bg-field font-medium"
 					disabled={!store.migSourceConnId || !store.migSourceDb || store.migSourceTables.length === 0}
 					options={sourceTableOptions}
@@ -394,12 +397,12 @@
 				<Button
 					variant="ghost"
 					size="xs"
-					aria-label="Swap source and target"
-					tooltip="Swap source and target"
+					aria-label={m.db_mig_swap_aria()}
+					tooltip={m.db_mig_swap_aria()}
 					onclick={() => store.swapMigrationSides()}
 				>
 					<PhIcon name="arrows-down-up" size={13} />
-					<span>Swap</span>
+					<span>{m.db_mig_swap()}</span>
 				</Button>
 				<div class="h-px flex-1 bg-line"></div>
 			</div>
@@ -408,15 +411,15 @@
 			<div class="flex flex-col gap-2">
 				<div class="flex items-center justify-between px-0.5">
 					<span class="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
-						Target
+						{m.db_mig_target()}
 					</span>
 					<Button
 						variant="ghost"
 						size="xs"
 						iconOnly
 						disabled={!store.migTargetConnId}
-						aria-label="Refresh target catalog"
-						tooltip="Refresh target databases, tables & cached schemas"
+						aria-label={m.db_mig_refresh_target_aria()}
+						tooltip={m.db_mig_refresh_target_tip()}
 						onclick={() => store.loadMigrationMetadata('target', true)}
 					>
 						<PhIcon name="arrows-clockwise" size={13} />
@@ -426,9 +429,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search connections…"
-					placeholder="— Connection —"
-					aria-label="Target database connection"
+					searchPlaceholder={m.db_mig_search_conns()}
+					placeholder={m.db_mig_conn_placeholder()}
+					aria-label={m.db_mig_target_conn_aria()}
 					class="w-full bg-field font-medium"
 					disabled={dbConnections.length === 0}
 					options={dbConnectionOptions}
@@ -442,9 +445,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search databases…"
-					placeholder="— Database —"
-					aria-label="Target database"
+					searchPlaceholder={m.db_mig_search_dbs()}
+					placeholder={m.db_mig_db_placeholder()}
+					aria-label={m.db_mig_target_db_aria()}
 					class="w-full bg-field"
 					disabled={!store.migTargetConnId || store.migTargetDatabases.length === 0}
 					options={targetDbOptions}
@@ -459,9 +462,9 @@
 					size="sm"
 					mono
 					searchable
-					searchPlaceholder="Search tables…"
-					placeholder="— Table —"
-					aria-label="Target table"
+					searchPlaceholder={m.db_mig_search_tables()}
+					placeholder={m.db_mig_table_placeholder()}
+					aria-label={m.db_mig_target_table_aria()}
 					class="w-full bg-field font-medium"
 					disabled={!store.migTargetConnId || !store.migTargetDb || store.migTargetTables.length === 0}
 					options={targetTableOptions}
@@ -486,7 +489,7 @@
 			<SegmentedControl
 				items={sections}
 				bind:value={store.migSection}
-				ariaLabel="Migration sections"
+				ariaLabel={m.db_mig_sections_aria()}
 			/>
 
 			<div class="ml-auto flex flex-wrap items-center gap-2">
@@ -497,7 +500,7 @@
 						onclick={() => store.compareMigrationSchemas()}
 					>
 						<PhIcon name="arrows-clockwise" size={15} class={store.migComparing ? 'animate-spin' : ''} />
-						<span>{store.migComparing ? 'Comparing…' : 'Compare'}</span>
+						<span>{store.migComparing ? m.db_mig_comparing() : m.db_mig_compare()}</span>
 					</Button>
 				{:else}
 					<Button
@@ -509,7 +512,7 @@
 						}}
 					>
 						<PhIcon name="eye" size={15} />
-						<span>{store.migDataPreviewLoading ? 'Loading…' : 'Preview rows'}</span>
+						<span>{store.migDataPreviewLoading ? m.db_mig_loading() : m.db_mig_preview_rows()}</span>
 					</Button>
 					<Button
 						variant="primary"
@@ -517,7 +520,7 @@
 						onclick={() => handleRunDataMigration()}
 					>
 						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
-						<span>{store.migDataRunning ? 'Migrating…' : 'Run migration'}</span>
+						<span>{store.migDataRunning ? m.db_mig_migrating() : m.db_mig_run_migration()}</span>
 					</Button>
 				{/if}
 			</div>
@@ -539,16 +542,16 @@
 						bind:value={diffFilter}
 						variant="underline"
 						size="sm"
-						ariaLabel="Diff filter"
+						ariaLabel={m.db_mig_diff_filter_aria()}
 						class="px-3 pt-1"
 					>
 						{#snippet right()}
 							<div class="flex items-center gap-1 pb-1">
 								<Button variant="ghost" size="xs" onclick={() => store.setAllMigrationDiffs(true)}>
-									Select safe
+									{m.db_mig_select_safe()}
 								</Button>
 								<Button variant="ghost" size="xs" onclick={() => store.setAllMigrationDiffs(false)}>
-									Clear
+									{m.db_mig_clear()}
 								</Button>
 							</div>
 						{/snippet}
@@ -558,18 +561,18 @@
 						{#if !store.migComparison}
 							<EmptyState
 								compact
-								description="Compare the source and target tables to see differences."
+								description={m.db_mig_compare_empty()}
 								class="h-full"
 							/>
 						{:else}
 							<table class="w-full border-separate border-spacing-0 text-xs">
 								<thead>
 									<tr>
-										<th scope="col" class="{th} w-9"><span class="sr-only">Apply</span></th>
-										<th scope="col" class={th}>Object</th>
-										<th scope="col" class={th}>Status</th>
-										<th scope="col" class={th}>Source</th>
-										<th scope="col" class={th}>Target</th>
+										<th scope="col" class="{th} w-9"><span class="sr-only">{m.db_mig_col_apply()}</span></th>
+										<th scope="col" class={th}>{m.db_mig_col_object()}</th>
+										<th scope="col" class={th}>{m.db_mig_col_status()}</th>
+										<th scope="col" class={th}>{m.db_mig_source()}</th>
+										<th scope="col" class={th}>{m.db_mig_target()}</th>
 									</tr>
 								</thead>
 								<tbody class="[&>tr:last-child>td]:border-b-0">
@@ -579,7 +582,7 @@
 												{#if diff.kind !== 'matched'}
 													<Checkbox
 														checked={diff.selected}
-														aria-label="Include {diff.name} in migration"
+														aria-label={m.db_mig_include_aria({ name: diff.name })}
 														class="mt-px"
 														onchange={() => store.toggleMigrationDiff(diff.id)}
 													/>
@@ -637,12 +640,12 @@
 					{#if store.migComparison}
 						<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line bg-panel px-3 py-1.5 text-[12px] tabular-nums text-ink-muted">
 							<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-								<span class="text-acc">{store.migComparison.summary.added} added</span>
-								<span class="text-warn">{store.migComparison.summary.modified} modified</span>
-								<span class="text-danger">{store.migComparison.summary.removed} removed</span>
-								<span class="text-ink-subtle">{store.migComparison.summary.matched} matched</span>
+								<span class="text-acc">{m.db_mig_summary_added({ count: String(store.migComparison.summary.added) })}</span>
+								<span class="text-warn">{m.db_mig_summary_modified({ count: String(store.migComparison.summary.modified) })}</span>
+								<span class="text-danger">{m.db_mig_summary_removed({ count: String(store.migComparison.summary.removed) })}</span>
+								<span class="text-ink-subtle">{m.db_mig_summary_matched({ count: String(store.migComparison.summary.matched) })}</span>
 							</div>
-							<span>{selectedDiffCount} selected</span>
+							<span>{m.db_mig_summary_selected({ count: String(selectedDiffCount) })}</span>
 						</div>
 					{/if}
 				</div>
@@ -650,14 +653,16 @@
 				<!-- Bottom: collapsible Migration SQL drawer -->
 				<CollapsibleDrawer
 					bind:open={sqlPanelOpen}
-					title="Migration SQL"
+					title={m.db_mig_sql_drawer_title()}
 					icon="code"
-					toggleViewLabel={['View SQL', 'Hide SQL']}
+					toggleViewLabel={[m.db_mig_view_sql(), m.db_mig_hide_sql()]}
 				>
 					{#snippet headerMeta()}
 						<span class="font-mono uppercase text-ink-muted">{targetConn?.engine || 'sql'}</span>
 						<span class="font-mono tabular-nums text-ink-muted">
-							· {selectedDiffCount} {selectedDiffCount === 1 ? 'change' : 'changes'}
+							{selectedDiffCount === 1
+								? m.db_mig_changes_one()
+								: m.db_mig_changes_other({ count: String(selectedDiffCount) })}
 						</span>
 						{#if store.migComparison?.warnings.length}
 							<span class="inline-flex items-center gap-1 text-method-put tabular-nums">
@@ -668,7 +673,7 @@
 						{#if store.migApplyResult && !sqlPanelOpen}
 							<span class="inline-flex items-center gap-1 text-method-get">
 								<PhIcon name="check-circle" size={12} />
-								Applied
+								{m.db_mig_applied()}
 							</span>
 						{/if}
 					{/snippet}
@@ -682,7 +687,7 @@
 							onclick={() => copySqlScript()}
 						>
 							<PhIcon name={copiedSql ? 'check' : 'copy'} size={13} />
-							<span>{copiedSql ? 'Copied' : 'Copy'}</span>
+							<span>{copiedSql ? m.common_copied() : m.common_copy()}</span>
 						</Button>
 						<Button
 							variant="primary"
@@ -694,7 +699,7 @@
 							}}
 						>
 							<PhIcon name="play" size={13} class="translate-x-[0.5px]" />
-							<span>{store.migApplyingSchema ? 'Applying…' : `Apply (${selectedDiffCount})`}</span>
+							<span>{store.migApplyingSchema ? m.db_mig_applying() : m.db_mig_apply_count({ count: String(selectedDiffCount) })}</span>
 						</Button>
 					{/snippet}
 
@@ -714,7 +719,10 @@
 							<div class="flex items-center justify-between gap-2">
 								<span class="font-medium">{store.migApplyResult.message}</span>
 								<span class="font-mono tabular-nums text-ink-muted">
-									{store.migApplyResult.statementsExecuted} stmts · {store.migApplyResult.durationMs} ms
+									{m.db_mig_stmts_ms({
+										stmts: String(store.migApplyResult.statementsExecuted),
+										ms: String(store.migApplyResult.durationMs)
+									})}
 								</span>
 							</div>
 						</StatusNotice>
@@ -722,7 +730,7 @@
 
 					<CodeViewer
 						tokenLines={sqlLines}
-						emptyText="The script appears here after a comparison."
+						emptyText={m.db_mig_sql_empty()}
 					/>
 				</CollapsibleDrawer>
 			</div>
@@ -734,21 +742,21 @@
 						<div class="space-y-3">
 							<div>
 								<div class="mb-1.5 flex items-center justify-between">
-									<span class="text-xs font-medium text-ink-muted">Columns ({store.migDataColumns.length})</span>
+									<span class="text-xs font-medium text-ink-muted">{m.db_mig_columns_count({ count: String(store.migDataColumns.length) })}</span>
 									<div class="flex items-center gap-1">
 										<Button
 											variant="ghost"
 											size="xs"
 											onclick={() => (store.migDataColumns = [...availableColumns])}
 										>
-											Select all
+											{m.db_mig_select_all()}
 										</Button>
 										<Button
 											variant="ghost"
 											size="xs"
 											onclick={() => (store.migDataColumns = [])}
 										>
-											Clear
+											{m.db_mig_clear()}
 										</Button>
 									</div>
 								</div>
@@ -764,12 +772,12 @@
 											{col}
 										</ToggleChip>
 									{:else}
-										<span class="text-xs text-ink-muted">Select source and target tables to load columns.</span>
+										<span class="text-xs text-ink-muted">{m.db_mig_select_tables_cols()}</span>
 									{/each}
 								</div>
 							</div>
 
-							<Field label="Filter (WHERE)" for="mig-where-input">
+							<Field label={m.db_mig_filter_where()} for="mig-where-input">
 								<CodeMirror
 									id="mig-where-input"
 									bind:view={whereEditorView}
@@ -779,9 +787,9 @@
 									compact
 									lineNumbers={false}
 									lineWrapping
-									ariaLabel="Filter WHERE clause"
+									ariaLabel={m.db_mig_filter_where_aria()}
 									bind:value={store.migWhereClause}
-									placeholder="Optional, e.g. status = 'paid' AND updated_at >= '2026-01-01'"
+									placeholder={m.db_mig_filter_where_placeholder()}
 									class="min-h-14 max-h-28"
 								/>
 							</Field>
@@ -789,18 +797,18 @@
 
 						<div class="space-y-3">
 							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<Field label="Write strategy">
+								<Field label={m.db_mig_write_strategy()}>
 									<SegmentedControl
 										items={transferModes}
 										value={store.migDataMode}
 										size="sm"
 										fill
-										ariaLabel="Write strategy"
+										ariaLabel={m.db_mig_write_strategy()}
 										onChange={(id) => (store.migDataMode = id as DbDataMigrationMode)}
 									/>
 								</Field>
 
-								<Field label="Batch size" for="mig-batch-size">
+								<Field label={m.db_mig_batch_size()} for="mig-batch-size">
 									<Input
 										id="mig-batch-size"
 										type="number"
@@ -816,7 +824,7 @@
 
 							{#if store.migDataMode === 'update' || store.migDataMode === 'upsert'}
 								{#if !isMysqlUpsert}
-									<Field label="Key columns">
+									<Field label={m.db_mig_key_columns()}>
 										<div class="flex flex-wrap gap-1">
 											{#each availableColumns as col (col)}
 												{@const isKey = store.migKeyColumns.includes(col)}
@@ -829,14 +837,14 @@
 													{col}
 												</ToggleChip>
 											{:else}
-												<span class="text-xs text-ink-muted">Compare tables to pick key columns.</span>
+												<span class="text-xs text-ink-muted">{m.db_mig_compare_pick_keys()}</span>
 											{/each}
 										</div>
 									</Field>
 								{/if}
 
 								{#if store.migDataMode === 'upsert'}
-									<Field label="Update on conflict">
+									<Field label={m.db_mig_update_on_conflict()}>
 										<div class="flex flex-wrap gap-1">
 											{#each isMysqlUpsert ? availableColumns : availableColumns.filter((c) => !store.migKeyColumns.includes(c)) as col (col)}
 												{@const isUpd = store.migUpdateOnConflictCols.includes(col)}
@@ -855,7 +863,7 @@
 							{:else}
 								<Checkbox
 									bind:checked={store.migTruncateTarget}
-									label="Truncate target table first"
+									label={m.db_mig_truncate_target()}
 									class="pt-1 text-xs text-ink"
 								/>
 							{/if}
@@ -870,7 +878,7 @@
 						bind:value={dataPaneTab}
 						variant="underline"
 						size="sm"
-						ariaLabel="Data migration panes"
+						ariaLabel={m.db_mig_data_panes_aria()}
 						class="px-3 pt-1"
 					>
 						{#snippet right()}
@@ -881,7 +889,7 @@
 									</span>
 								{/if}
 								<span class="shrink-0 font-mono text-ink">
-									{targetConn?.name || 'Target'}{store.migTargetTable ? `.${store.migTargetTable}` : ''}
+									{targetConn?.name || m.db_mig_target()}{store.migTargetTable ? `.${store.migTargetTable}` : ''}
 								</span>
 							</div>
 						{/snippet}
@@ -892,7 +900,7 @@
 							{#if !store.migDataPreview}
 								<EmptyState
 									compact
-									description="Preview source rows before transferring."
+									description={m.db_mig_preview_empty()}
 									class="h-full"
 								/>
 							{:else}
@@ -920,14 +928,17 @@
 						{:else if store.migDataRunning}
 							<div class="space-y-2 px-3 py-3 text-xs" aria-live="polite">
 								<div class="text-ink-muted">
-									Migrating from {sourceConn?.name || 'source'} to {targetConn?.name || 'target'}…
+									{m.db_mig_migrating_from_to({
+										source: sourceConn?.name || m.db_mig_source().toLowerCase(),
+										target: targetConn?.name || m.db_mig_target().toLowerCase()
+									})}
 								</div>
 								<progress class="bench-progress w-full" max={100}></progress>
 							</div>
 						{:else if !store.migDataResult}
 							<EmptyState
 								compact
-								description="Results appear here after a migration run."
+								description={m.db_mig_results_empty()}
 								class="h-full"
 							/>
 						{:else}
@@ -944,33 +955,33 @@
 
 							<div class="flex flex-wrap items-center gap-x-6 gap-y-1 px-3 py-2 text-xs shadow-inset-line">
 								<div class="flex items-center gap-1.5">
-									<span class="text-ink-muted">Source ({sourceConn?.name || 'source'}.{store.migSourceTable}):</span>
+									<span class="text-ink-muted">{m.db_mig_source_count_label({ target: `${sourceConn?.name || m.db_mig_source().toLowerCase()}.${store.migSourceTable}` })}</span>
 									<span class="font-mono font-semibold tabular-nums text-ink">
-										{store.migDataResult.sourceRecordCount.toLocaleString()} records
+										{m.db_mig_records_count({ count: store.migDataResult.sourceRecordCount.toLocaleString() })}
 									</span>
 								</div>
 								<div class="flex items-center gap-1.5">
-									<span class="text-ink-muted">Target ({targetConn?.name || 'target'}.{store.migTargetTable}):</span>
+									<span class="text-ink-muted">{m.db_mig_target_count_label({ target: `${targetConn?.name || m.db_mig_target().toLowerCase()}.${store.migTargetTable}` })}</span>
 									<span class="font-mono tabular-nums text-ink-muted">
 										{store.migDataResult.targetRecordCountBefore.toLocaleString()} →
 									</span>
 									<span class="font-mono font-semibold tabular-nums text-ink">
-										{store.migDataResult.targetRecordCountAfter.toLocaleString()} records
+										{m.db_mig_records_count({ count: store.migDataResult.targetRecordCountAfter.toLocaleString() })}
 									</span>
 								</div>
 							</div>
 
 							<dl class="flex flex-wrap gap-x-8 gap-y-2 px-3 py-3 shadow-inset-line">
-								<StatItem label="Processed" value={store.migDataResult.totalProcessed.toLocaleString()} />
-								<StatItem label="Inserted" value={store.migDataResult.inserted.toLocaleString()} tone="success" />
-								<StatItem label="Updated" value={store.migDataResult.updated.toLocaleString()} tone="accent" />
-								<StatItem label="Skipped" value={store.migDataResult.skipped.toLocaleString()} />
-								<StatItem label="Failed" value={store.migDataResult.failed.toLocaleString()} tone="danger" />
+								<StatItem label={m.db_mig_stat_processed()} value={store.migDataResult.totalProcessed.toLocaleString()} />
+								<StatItem label={m.db_mig_stat_inserted()} value={store.migDataResult.inserted.toLocaleString()} tone="success" />
+								<StatItem label={m.db_mig_stat_updated()} value={store.migDataResult.updated.toLocaleString()} tone="accent" />
+								<StatItem label={m.db_mig_stat_skipped()} value={store.migDataResult.skipped.toLocaleString()} />
+								<StatItem label={m.db_mig_stat_failed()} value={store.migDataResult.failed.toLocaleString()} tone="danger" />
 							</dl>
 
 							{#if store.migDataResult.errors.length > 0}
 								<div class="px-3 pb-2 pt-2.5 text-sm font-bold text-ink">
-									Row errors
+									{m.db_mig_row_errors()}
 									<span class="ml-1 font-mono text-xs font-normal tabular-nums text-ink-muted">
 										{store.migDataResult.errors.length}
 									</span>
@@ -978,9 +989,9 @@
 								<table class="w-full border-separate border-spacing-0 text-xs">
 									<thead>
 										<tr>
-											<th scope="col" class={th}>Row</th>
-											<th scope="col" class={th}>Key</th>
-											<th scope="col" class={th}>Error</th>
+											<th scope="col" class={th}>{m.db_mig_col_row()}</th>
+											<th scope="col" class={th}>{m.db_mig_col_key()}</th>
+											<th scope="col" class={th}>{m.db_mig_col_error()}</th>
 										</tr>
 									</thead>
 									<tbody class="[&>tr:last-child>td]:border-b-0">

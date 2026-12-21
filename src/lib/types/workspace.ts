@@ -1,6 +1,7 @@
 export type ProtocolType = 'rest' | 'soap';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'SOAP';
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type AppLocale = 'en' | 'es';
 export type AppMode = 'api' | 'command' | 'sync' | 'export';
 export type ApiTab = 'explorer' | 'scenarios' | 'credentials';
 export type DbTab = 'explorer' | 'migration' | 'importer';
@@ -178,6 +179,8 @@ export interface WorkspaceSettings {
 	theme: ThemeMode;
 	/** Optional ID of an active built-in or user-created theme; omitted/empty uses default Matte Obsidian or Light. */
 	customTheme?: string;
+	/** Optional interface language ('en' | 'es'). Defaults to 'en'. */
+	locale?: AppLocale;
 	/** Optional custom UI sans-serif font family name (falls back to Plus Jakarta Sans). */
 	fontSans?: string;
 	/** Optional custom monospace font family name (falls back to JetBrains Mono). */

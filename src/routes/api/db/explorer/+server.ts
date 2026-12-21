@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { loadWorkspace } from '$lib/server/workspace/fs-store';
 import { updateDbExplorerWorkspaceTabs } from '$lib/server/workspace/state-store';
@@ -39,7 +40,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 		if (!body || typeof body !== 'object') {
-			return json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
+			return json({ ok: false, error: i18n.api_err_invalid_json() }, { status: 400 });
 		}
 
 		const action = String(body.action || '').trim();
@@ -62,7 +63,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'databases') {
 			const connectionId = String(body.connectionId || '').trim();
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_id_req() }, { status: 400 });
 			}
 			const payload = await listExplorerDatabases(workspace, connectionId, Boolean(body.refresh));
 			return json({ ok: true, ...payload });
@@ -72,7 +73,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const connectionId = String(body.connectionId || '').trim();
 			const database = String(body.database || '').trim();
 			if (!connectionId || !database) {
-				return json({ ok: false, error: 'connectionId and database are required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_db_req() }, { status: 400 });
 			}
 			const payload = await listExplorerDatabaseObjects(
 				workspace,
@@ -89,7 +90,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const tableName = String(body.tableName || '').trim();
 			if (!connectionId || !database || !tableName) {
 				return json(
-					{ ok: false, error: 'connectionId, database, and tableName are required.' },
+					{ ok: false, error: i18n.api_err_db_conn_db_table_req() },
 					{ status: 400 }
 				);
 			}
@@ -108,7 +109,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const database = String(body.database || '').trim();
 			if (!connectionId || !database) {
 				return json(
-					{ ok: false, error: 'connectionId and database are required.' },
+					{ ok: false, error: i18n.api_err_db_conn_db_req() },
 					{ status: 400 }
 				);
 			}
@@ -128,7 +129,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const objectName = String(body.objectName || '').trim();
 			if (!connectionId || !database || !objectName) {
 				return json(
-					{ ok: false, error: 'connectionId, database, and objectName are required.' },
+					{ ok: false, error: i18n.api_err_db_conn_db_obj_req() },
 					{ status: 400 }
 				);
 			}
@@ -156,7 +157,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const objectName = String(body.objectName || '').trim();
 			if (!connectionId || !database || !objectName) {
 				return json(
-					{ ok: false, error: 'connectionId, database, and objectName are required.' },
+					{ ok: false, error: i18n.api_err_db_conn_db_obj_req() },
 					{ status: 400 }
 				);
 			}
@@ -182,7 +183,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const tableName = String(body.tableName || '').trim();
 			if (!connectionId || !database || !tableName) {
 				return json(
-					{ ok: false, error: 'connectionId, database, and tableName are required.' },
+					{ ok: false, error: i18n.api_err_db_conn_db_table_req() },
 					{ status: 400 }
 				);
 			}
@@ -207,14 +208,14 @@ export const POST: RequestHandler = async ({ request }) => {
 			const item = body.item as Partial<DbExplorerCustomFrom> | undefined;
 			if (!item || !item.name?.trim() || !item.connectionId?.trim() || !item.database?.trim()) {
 				return json(
-					{ ok: false, error: 'Custom From requires name, connectionId, and database.' },
+					{ ok: false, error: i18n.api_err_db_cf_fields_req() },
 					{ status: 400 }
 				);
 			}
 			const sql = String(item.sql || '').trim();
 			if (!sql || !/^(SELECT|WITH)\b/i.test(sql)) {
 				return json(
-					{ ok: false, error: 'Custom From SQL must be a valid SELECT or WITH query.' },
+					{ ok: false, error: i18n.api_err_db_cf_sql_invalid() },
 					{ status: 400 }
 				);
 			}
@@ -238,7 +239,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'delete_custom_from') {
 			const id = String(body.id || '').trim();
 			if (!id) {
-				return json({ ok: false, error: 'Custom From id is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_cf_id_req() }, { status: 400 });
 			}
 			await deleteCustomFrom(id, dataDir);
 			return json({ ok: true });
@@ -248,7 +249,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const item = body.item as Partial<DbExplorerSavedQuery> | undefined;
 			if (!item || !item.name?.trim() || !item.connectionId?.trim()) {
 				return json(
-					{ ok: false, error: 'Saved query requires name and connectionId.' },
+					{ ok: false, error: i18n.api_err_db_saved_query_fields_req() },
 					{ status: 400 }
 				);
 			}
@@ -279,7 +280,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'duplicate_query') {
 			const id = String(body.id || '').trim();
 			if (!id) {
-				return json({ ok: false, error: 'Saved query id is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_saved_query_id_req() }, { status: 400 });
 			}
 			const copy = await duplicateSavedQuery(id, dataDir);
 			return json({ ok: true, item: copy });
@@ -288,7 +289,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'delete_query') {
 			const id = String(body.id || '').trim();
 			if (!id) {
-				return json({ ok: false, error: 'Saved query id is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_saved_query_id_req() }, { status: 400 });
 			}
 			await deleteSavedQuery(id, dataDir);
 			return json({ ok: true });
@@ -298,10 +299,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			const filename = String(body.filename || '').trim();
 			const content = typeof body.content === 'string' ? body.content : '';
 			if (!filename) {
-				return json({ ok: false, error: 'Copy script filename is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_copy_script_name_req() }, { status: 400 });
 			}
 			if (!filename.toLowerCase().endsWith('.mjs')) {
-				return json({ ok: false, error: 'Copy script must be a .mjs file.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_copy_script_ext() }, { status: 400 });
 			}
 			const item = await saveCopyScript(filename, content, dataDir);
 			return json({ ok: true, item });
@@ -310,7 +311,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'delete_copy_script') {
 			const filename = String(body.filename || '').trim();
 			if (!filename) {
-				return json({ ok: false, error: 'Copy script filename is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_copy_script_name_req() }, { status: 400 });
 			}
 			await deleteCopyScript(filename, dataDir);
 			return json({ ok: true });
@@ -322,7 +323,7 @@ export const POST: RequestHandler = async ({ request }) => {
 				? body.visibleDatabases.map(String)
 				: [];
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_id_req() }, { status: 400 });
 			}
 			await saveVisibleDatabases(connectionId, visibleDatabases, dataDir);
 			return json({ ok: true });
@@ -332,7 +333,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const workspaceKey = String(body.workspaceKey || '__default__').trim() || '__default__';
 			const state = body.state as PersistedDbExplorerTabsState | undefined;
 			if (!state || !Array.isArray(state.tabs)) {
-				return json({ ok: false, error: 'Invalid tabs state payload.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_invalid_tabs() }, { status: 400 });
 			}
 			await updateDbExplorerWorkspaceTabs(workspaceKey, state, dataDir);
 			return json({ ok: true });
@@ -342,7 +343,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const connectionId = String(body.connectionId || '').trim();
 			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_id_req() }, { status: 400 });
 			}
 			await invalidateConnectionSchemaCache(connectionId, database || undefined, dataDir);
 			return json({ ok: true });
@@ -364,7 +365,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ ok: true, ...preview });
 		}
 
-		return json({ ok: false, error: `Unknown explorer action: ${action}` }, { status: 400 });
+		return json(
+			{ ok: false, error: i18n.api_err_db_unknown_explorer_action({ action }) },
+			{ status: 400 }
+		);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'Database explorer request failed.';
 		console.log(err)

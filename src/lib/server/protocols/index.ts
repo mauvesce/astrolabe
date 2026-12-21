@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { ProtocolType } from '$lib/types/workspace';
 import type { ProtocolAdapter } from '../drivers/types';
 import { RestProtocolAdapter } from './rest';
@@ -12,7 +13,7 @@ export function registerProtocolAdapter(adapter: ProtocolAdapter): void {
 export function getProtocolAdapter(protocol: ProtocolType): ProtocolAdapter {
 	const adapter = adapters.get(protocol);
 	if (!adapter) {
-		throw new Error(`No protocol adapter registered for "${protocol}".`);
+		throw new Error(i18n.srv_proto_no_adapter({ protocol }));
 	}
 	return adapter;
 }

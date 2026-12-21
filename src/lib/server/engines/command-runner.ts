@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import util from 'node:util';
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	CommandExecutionResult,
 	CommandLogEntry,
@@ -307,7 +308,7 @@ export async function executeCommandScript(
 			logs: [],
 			progress: [],
 			result: null,
-			error: `Command script "${filename}" not found in workspace commands/.`
+			error: i18n.srv_cmd_script_not_found({ filename })
 		};
 	}
 
@@ -576,7 +577,7 @@ export async function executeCommandScript(
 				);
 				const sshConn = sshConnections.find((c) => c.id === connectionId);
 				if (!sshConn) {
-					throw new Error(`SSH connection "${connectionId}" not found.`);
+					throw new Error(i18n.srv_ssh_conn_not_found({ id: connectionId }));
 				}
 				return {
 					exec: async (command: string) =>
@@ -599,7 +600,7 @@ export async function executeCommandScript(
 					(a) => a.slug === slugOrId || a.id === slugOrId || a.name === slugOrId
 				);
 				if (!apiDef) {
-					throw new Error(`API "${slugOrId}" not found.`);
+					throw new Error(i18n.srv_fs_api_not_found({ id: slugOrId }));
 				}
 				const cred: CredentialDefinition | null = credentialId
 					? (workspace.credentials.find((c) => c.id === credentialId) ?? null)
@@ -615,7 +616,7 @@ export async function executeCommandScript(
 									e.id === endpointNameOrPath
 							) ?? apiDef.endpoints[0];
 						if (!ep) {
-							throw new Error(`Endpoint "${endpointNameOrPath}" not found on API "${apiDef.name}".`);
+							throw new Error(i18n.srv_cmd_endpoint_not_found({ endpoint: endpointNameOrPath, api: apiDef.name }));
 						}
 
 						const resolvedCredentials = await resolveCredentialValues(workspace, apiDef, cred);
@@ -732,7 +733,7 @@ export async function executeCommandScript(
 						(p) => p.id === presetIdOrName || p.name.toLowerCase() === presetIdOrName.toLowerCase()
 					);
 					if (!preset) {
-						throw new Error(`Importer preset "${presetIdOrName}" not found.`);
+						throw new Error(i18n.srv_cmd_preset_not_found({ preset: presetIdOrName }));
 					}
 					const fileInput =
 						input.content !== undefined || input.filePath

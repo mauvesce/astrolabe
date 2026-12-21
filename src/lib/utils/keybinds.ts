@@ -1,3 +1,5 @@
+import * as i18n from '$lib/paraglide/messages';
+
 export type KeybindScope = 'global' | 'navigation' | 'actions' | 'database';
 
 export type KeybindId =
@@ -41,10 +43,18 @@ export interface BuiltInKeybindHint {
 }
 
 export const KEYBIND_SCOPE_LABELS: Record<KeybindScope, string> = {
-	global: 'Global & Modals',
-	navigation: 'Workspace Navigation',
-	actions: 'Execution & Actions',
-	database: 'Database Explorer'
+	get global() {
+		return i18n.kb_scope_global();
+	},
+	get navigation() {
+		return i18n.kb_scope_navigation();
+	},
+	get actions() {
+		return i18n.kb_scope_actions();
+	},
+	get database() {
+		return i18n.kb_scope_database();
+	}
 };
 
 export const KEYBIND_SCOPES: KeybindScope[] = ['global', 'navigation', 'actions', 'database'];
@@ -53,8 +63,12 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	// Global & Modals
 	{
 		id: 'global.quickJump',
-		label: 'Quick Jump (Tables)',
-		description: 'Search and open tables, views, and custom FROMs in the current workspace',
+		get label() {
+			return i18n.kb_quick_jump_label();
+		},
+		get description() {
+			return i18n.kb_quick_jump_desc();
+		},
 		scope: 'global',
 		defaultChord: 'Mod+K',
 		allowInInput: true,
@@ -62,32 +76,48 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	},
 	{
 		id: 'global.commandPalette',
-		label: 'Command Palette (Actions)',
-		description: 'Search actions, toolbar commands, modes, and workspaces',
+		get label() {
+			return i18n.kb_cmd_palette_label();
+		},
+		get description() {
+			return i18n.kb_cmd_palette_desc();
+		},
 		scope: 'global',
 		defaultChord: 'Mod+Shift+P',
 		allowInInput: true
 	},
 	{
 		id: 'global.openSettings',
-		label: 'Open Settings',
-		description: 'Toggle the Settings dialog from anywhere',
+		get label() {
+			return i18n.kb_open_settings_label();
+		},
+		get description() {
+			return i18n.kb_open_settings_desc();
+		},
 		scope: 'global',
 		defaultChord: 'Mod+,',
 		allowInInput: true
 	},
 	{
 		id: 'global.openConnections',
-		label: 'Active Connections',
-		description: 'Toggle the Active Connections manager modal',
+		get label() {
+			return i18n.kb_open_conns_label();
+		},
+		get description() {
+			return i18n.kb_open_conns_desc();
+		},
 		scope: 'global',
 		defaultChord: 'Mod+Shift+C',
 		allowInInput: true
 	},
 	{
 		id: 'global.openAiPrompts',
-		label: 'AI Workspace Prompts',
-		description: 'Toggle the AI workspace prompts modal',
+		get label() {
+			return i18n.kb_open_ai_label();
+		},
+		get description() {
+			return i18n.kb_open_ai_desc();
+		},
 		scope: 'global',
 		defaultChord: 'Mod+Shift+A',
 		allowInInput: true
@@ -96,64 +126,96 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	// Workspace Navigation
 	{
 		id: 'nav.modeApi',
-		label: 'API Mode',
-		description: 'Switch workspace to API Explorer, Scenarios & Credentials',
+		get label() {
+			return i18n.kb_mode_api_label();
+		},
+		get description() {
+			return i18n.kb_mode_api_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+1',
 		allowInInput: true
 	},
 	{
 		id: 'nav.modeCommand',
-		label: 'Command Mode',
-		description: 'Switch workspace to Command Scripts',
+		get label() {
+			return i18n.kb_mode_cmd_label();
+		},
+		get description() {
+			return i18n.kb_mode_cmd_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+2',
 		allowInInput: true
 	},
 	{
 		id: 'nav.modeSync',
-		label: 'Sync Mode',
-		description: 'Switch workspace to Directory Sync & Diff',
+		get label() {
+			return i18n.kb_mode_sync_label();
+		},
+		get description() {
+			return i18n.kb_mode_sync_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+3',
 		allowInInput: true
 	},
 	{
 		id: 'nav.modeDatabase',
-		label: 'Database Mode',
-		description: 'Switch workspace to Database Explorer, Migration & Importer',
+		get label() {
+			return i18n.kb_mode_db_label();
+		},
+		get description() {
+			return i18n.kb_mode_db_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+4',
 		allowInInput: true
 	},
 	{
 		id: 'nav.toggleSidebar',
-		label: 'Toggle Sidebar',
-		description: 'Collapse or expand the active view sidebar',
+		get label() {
+			return i18n.kb_toggle_sidebar_label();
+		},
+		get description() {
+			return i18n.kb_toggle_sidebar_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+B',
 		allowInInput: true
 	},
 	{
 		id: 'nav.focusSearch',
-		label: 'Focus Search / Filter',
-		description: 'Focus the primary search or filter input in the active view',
+		get label() {
+			return i18n.kb_focus_search_label();
+		},
+		get description() {
+			return i18n.kb_focus_search_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+F',
 		allowInInput: true
 	},
 	{
 		id: 'nav.prevSubTab',
-		label: 'Previous Mode Tab',
-		description: 'Cycle backward through API or Database sub-tabs',
+		get label() {
+			return i18n.kb_prev_subtab_label();
+		},
+		get description() {
+			return i18n.kb_prev_subtab_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+Shift+[',
 		allowInInput: true
 	},
 	{
 		id: 'nav.nextSubTab',
-		label: 'Next Mode Tab',
-		description: 'Cycle forward through API or Database sub-tabs',
+		get label() {
+			return i18n.kb_next_subtab_label();
+		},
+		get description() {
+			return i18n.kb_next_subtab_desc();
+		},
 		scope: 'navigation',
 		defaultChord: 'Mod+Shift+]',
 		allowInInput: true
@@ -162,8 +224,12 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	// Execution & Actions
 	{
 		id: 'action.runPrimary',
-		label: 'Send / Run Primary Action',
-		description: 'Send API request, run Command script, or execute active SQL console',
+		get label() {
+			return i18n.kb_run_primary_label();
+		},
+		get description() {
+			return i18n.kb_run_primary_desc();
+		},
 		scope: 'actions',
 		defaultChord: 'Mod+Enter',
 		allowInInput: true,
@@ -173,16 +239,24 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	// Database Explorer
 	{
 		id: 'db.newConsole',
-		label: 'New SQL Console Tab',
-		description: 'Open a new SQL console tab in Database Explorer',
+		get label() {
+			return i18n.kb_new_console_label();
+		},
+		get description() {
+			return i18n.kb_new_console_desc();
+		},
 		scope: 'database',
 		defaultChord: 'Mod+T',
 		allowInInput: true
 	},
 	{
 		id: 'db.closeTab',
-		label: 'Close Active DB Tab',
-		description: 'Close the active tab in Database Explorer',
+		get label() {
+			return i18n.kb_close_tab_label();
+		},
+		get description() {
+			return i18n.kb_close_tab_desc();
+		},
 		scope: 'database',
 		defaultChord: 'Mod+W',
 		allowInInput: true,
@@ -190,24 +264,36 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 	},
 	{
 		id: 'db.prevTab',
-		label: 'Previous DB Tab',
-		description: 'Switch to the previous open tab in Database Explorer',
+		get label() {
+			return i18n.kb_prev_tab_label();
+		},
+		get description() {
+			return i18n.kb_prev_tab_desc();
+		},
 		scope: 'database',
 		defaultChord: 'Alt+[',
 		allowInInput: true
 	},
 	{
 		id: 'db.nextTab',
-		label: 'Next DB Tab',
-		description: 'Switch to the next open tab in Database Explorer',
+		get label() {
+			return i18n.kb_next_tab_label();
+		},
+		get description() {
+			return i18n.kb_next_tab_desc();
+		},
 		scope: 'database',
 		defaultChord: 'Alt+]',
 		allowInInput: true
 	},
 	{
 		id: 'db.toggleHistory',
-		label: 'Toggle SQL Query History',
-		description: 'Open or collapse the SQL query history drawer',
+		get label() {
+			return i18n.kb_toggle_history_label();
+		},
+		get description() {
+			return i18n.kb_toggle_history_desc();
+		},
 		scope: 'database',
 		defaultChord: 'Mod+Shift+H',
 		allowInInput: true
@@ -218,26 +304,42 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
 export const BUILTIN_KEYBIND_HINTS: BuiltInKeybindHint[] = [
 	{
 		id: 'builtin.escape',
-		label: 'Close / Dismiss',
-		description: 'Close active modal, popover, menu, or clear grid selection',
+		get label() {
+			return i18n.kb_builtin_escape_label();
+		},
+		get description() {
+			return i18n.kb_builtin_escape_desc();
+		},
 		chord: 'Escape'
 	},
 	{
 		id: 'builtin.gridArrows',
-		label: 'Grid Cell Navigation',
-		description: 'Move active cell focus in the Database Data Grid',
+		get label() {
+			return i18n.kb_builtin_arrows_label();
+		},
+		get description() {
+			return i18n.kb_builtin_arrows_desc();
+		},
 		chord: '↑ ↓ ← →'
 	},
 	{
 		id: 'builtin.gridEdit',
-		label: 'Edit Selected Cell',
-		description: 'Start inline editing on the focused Data Grid cell',
+		get label() {
+			return i18n.kb_builtin_edit_label();
+		},
+		get description() {
+			return i18n.kb_builtin_edit_desc();
+		},
 		chord: 'Enter / F2'
 	},
 	{
 		id: 'builtin.gridClipboard',
-		label: 'Copy / Paste Cell',
-		description: 'Copy selected cells or paste clipboard into focused cell',
+		get label() {
+			return i18n.kb_builtin_clipboard_label();
+		},
+		get description() {
+			return i18n.kb_builtin_clipboard_desc();
+		},
 		chord: 'Mod+C / Mod+V'
 	}
 ];

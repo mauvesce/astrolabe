@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { CommandScript, ResponsePayload } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
@@ -156,10 +157,10 @@
 	<Sidebar
 		collapsed={store.sidebarCollapsed.command}
 		onToggleCollapse={() => store.toggleSidebar('command')}
-		expandLabel="Expand commands sidebar"
-		collapseLabel="Collapse sidebar"
-		title="Commands"
-		addLabel="New command"
+		expandLabel={m.cmd_expand_sidebar()}
+		collapseLabel={m.cmd_collapse_sidebar()}
+		title={m.cmd_title()}
+		addLabel={m.cmd_new_command()}
 		onAdd={() => createScript('command')}
 		bind:search={scriptFilter}
 		bind:searchInputEl
@@ -169,11 +170,11 @@
 			searchHighlightIdx = 0;
 		}}
 		onSearchBlur={() => (searchFocused = false)}
-		searchPlaceholder="Search scripts…"
-		searchAriaLabel="Search commands and shared helpers"
+		searchPlaceholder={m.cmd_search_placeholder()}
+		searchAriaLabel={m.cmd_search_aria()}
 	>
 		{#if filteredCommands.length === 0 && scriptFilter.trim()}
-			<EmptyState compact description="No matching commands." />
+			<EmptyState compact description={m.cmd_no_matching_commands()} />
 		{:else}
 			{#each filteredCommands as item, idx (item.filename)}
 				{@const isKbHighlighted = searchFocused && idx === searchHighlightIdx}
@@ -191,12 +192,12 @@
 		{/if}
 
 		<div class="mt-4 flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-1 text-xs font-semibold text-ink-muted">
-			<span>Shared helpers</span>
+			<span>{m.cmd_shared_helpers()}</span>
 			<Button
 				variant="ghost"
 				iconOnly
-				aria-label="New shared helper"
-				tooltip="New shared helper"
+				aria-label={m.cmd_new_helper()}
+				tooltip={m.cmd_new_helper()}
 				onclick={() => createScript('shared')}
 			>
 				<PhIcon name="plus" />
@@ -204,7 +205,7 @@
 		</div>
 
 		{#if filteredHelpers.length === 0 && scriptFilter.trim()}
-			<EmptyState compact description="No matching helpers." />
+			<EmptyState compact description={m.cmd_no_matching_helpers()} />
 		{:else}
 			{#each filteredHelpers as item, idx (item.filename)}
 				{@const isKbHighlighted =
@@ -233,7 +234,7 @@
 						variant="title"
 						mono
 						class="-ml-1.5 h-8 min-w-28 flex-1 text-[13.5px] font-medium"
-						aria-label="Script filename"
+						aria-label={m.cmd_filename_aria()}
 						value={script.filename}
 						oninput={(e: Event) => {
 							script.filename = (e.currentTarget as HTMLInputElement).value;
@@ -248,8 +249,8 @@
 							variant="ghost"
 							iconOnly={true}
 							active={showContextRef}
-							aria-label="Toggle runtime context reference"
-							tooltip="Runtime context reference"
+							aria-label={m.cmd_context_ref_aria()}
+							tooltip={m.cmd_context_ref_tip()}
 							onclick={() => (showContextRef = !showContextRef)}
 						>
 							<PhIcon name="question-mark" />
@@ -259,7 +260,7 @@
 							{#if store.commandRunning}
 								<Button danger onclick={() => store.stopCommand()}>
 									<PhIcon name="stop" size={14} />
-									<span>Stop</span>
+									<span>{m.cmd_stop()}</span>
 								</Button>
 							{/if}
 							<Button
@@ -268,7 +269,7 @@
 								onclick={() => store.runCommand()}
 							>
 								<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
-								<span>{store.commandRunning ? 'Running…' : 'Run'}</span>
+								<span>{store.commandRunning ? m.cmd_running() : m.cmd_run()}</span>
 							</Button>
 						{/if}
 
@@ -276,8 +277,8 @@
 							variant="ghost"
 							iconOnly
 							danger
-							aria-label="Delete script"
-							tooltip="Delete script"
+							aria-label={m.cmd_delete_script()}
+							tooltip={m.cmd_delete_script()}
 							onclick={() => store.deleteScript(script)}
 						>
 							<PhIcon name="trash" />
@@ -291,7 +292,7 @@
 						out:subtleShift={PANEL_OUT}
 						class="bg-field px-4 py-3 text-xs shadow-inset-line"
 					>
-						<div class="mb-1.5 font-semibold text-ink">Available runtime context (<code class="font-mono">ctx</code>)</div>
+						<div class="mb-1.5 font-semibold text-ink">{m.cmd_context_ref_heading_prefix()}<code class="font-mono">ctx</code>{m.cmd_context_ref_heading_suffix()}</div>
 						<div class="grid grid-cols-1 gap-1 font-mono text-ink-muted md:grid-cols-2">
 							<div>ctx.db(connId).query(sql, params)</div>
 							<div>ctx.ssh(connId).exec(cmd)</div>
@@ -313,7 +314,7 @@
 						language="javascript"
 						surface="transparent"
 						class="min-h-0 flex-1"
-						ariaLabel="Script source"
+						ariaLabel={m.cmd_script_source_aria()}
 						value={script.code}
 						onChange={(val) => {
 							script.code = val;
@@ -329,7 +330,7 @@
 					{#if script.kind === 'command'}
 						<div class="flex shrink-0 flex-col shadow-inset-top">
 							<div class="flex items-center justify-between bg-field px-3 py-1.5 text-xs font-medium text-ink-muted shadow-inset-line">
-								<span>Arguments JSON (<code class="font-mono">ctx.args</code>)</span>
+								<span>{m.cmd_args_heading_prefix()}<code class="font-mono">ctx.args</code>{m.cmd_args_heading_suffix()}</span>
 							</div>
 							<CodeMirror
 								language="json"
@@ -337,7 +338,7 @@
 								compact
 								lineNumbers={false}
 								class="h-28"
-								ariaLabel="Command arguments JSON"
+								ariaLabel={m.cmd_args_aria()}
 								bind:value={store.commandArgsJson}
 								onModEnter={() => {
 									if (!store.commandRunning) {
@@ -358,9 +359,9 @@
 							<div class="flex items-center gap-1.5">
 								{#if store.commandRunning}
 									<PhIcon name="arrows-clockwise" size={13} class="animate-spin text-acc" />
-									<span>Running command…</span>
+									<span>{m.cmd_running_command()}</span>
 								{:else}
-							<span>Console output</span>
+									<span>{m.cmd_console_output()}</span>
 								{/if}
 							</div>
 							{#if store.commandResult}
@@ -398,7 +399,7 @@
 								{/each}
 							</div>
 						{:else if !store.commandRunning && store.commandProgressBars.length === 0}
-							<div class="text-xs text-ink-muted">No console logs emitted.</div>
+							<div class="text-xs text-ink-muted">{m.cmd_no_logs()}</div>
 						{/if}
 					</Sheet>
 				{/if}
@@ -420,7 +421,7 @@
 		<Sheet class="grid place-items-center p-8 text-center text-ink-muted">
 			<EmptyState>
 				<div>
-					No scripts in <code class="font-mono">commands/</code> yet.
+					{m.cmd_empty_prefix()}<code class="font-mono">commands/</code>{m.cmd_empty_suffix()}
 				</div>
 			</EmptyState>
 		</Sheet>

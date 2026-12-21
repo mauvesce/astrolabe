@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	deleteApi,
@@ -59,10 +60,10 @@ export const POST: RequestHandler = async ({ params, request }) => {
 			return json({ ok: true, api });
 		}
 
-		return json({ error: 'Unsupported action' }, { status: 400 });
+		return json({ error: i18n.api_err_unsupported_action() }, { status: 400 });
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'API operation failed' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_api_op_failed() },
 			{ status: 400 }
 		);
 	}

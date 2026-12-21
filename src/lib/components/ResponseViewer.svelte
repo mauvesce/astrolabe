@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import type { ResponsePayload } from '$lib/types/workspace';
 	import JsonTreeNode, { type CopyKind, type CopyNodeEvent } from './JsonTreeNode.svelte';
 	import PhIcon from './PhIcon.svelte';
@@ -69,14 +70,26 @@
 
 	let detailTabItems = $derived.by((): TabItem[] => {
 		const items: TabItem[] = [
-			{ id: 'body', label: 'Body' },
-			{ id: 'headers', label: 'Headers', count: responseHeaderEntries.length }
+			{ id: 'body', label: m.response_tab_body() },
+			{ id: 'headers', label: m.response_tab_headers(), count: responseHeaderEntries.length }
 		];
 		if (hasRequestDetails) {
-			items.push({ id: 'request', label: 'Request' });
+			items.push({ id: 'request', label: m.response_tab_request() });
 		}
 		return items;
 	});
+
+	let viewItems = $derived([
+		{ id: 'tree', label: m.response_tree() },
+		{ id: 'raw', label: m.response_raw() }
+	]);
+	let copyModeItems = $derived([
+		{ id: 'value', label: m.json_tree_value() },
+		{ id: 'path', label: m.json_tree_path() },
+		{ id: 'both', label: m.json_tree_both() }
+	]);
+	let effEmptyMessage = $derived(emptyMessage || m.response_default_empty());
+	let popoutHeaderLabel = $derived(headerLabel || m.response_default_header());
 
 	function formatBytes(bytes?: number): string {
 		if (bytes === undefined || Number.isNaN(bytes)) return '';
@@ -153,10 +166,10 @@
 		}
 		const label =
 			ev.kind === 'path'
-				? `Copied path: ${targetText}`
+				? m.response_copied_path({ path: targetText })
 				: ev.kind === 'both'
-					? 'Copied key & value'
-					: 'Copied value';
+					? m.response_copied_both()
+					: m.response_copied_value();
 		await copyText(targetText, label);
 	}
 
@@ -190,8 +203,8 @@
 					bind:inputEl={searchInputEl}
 					size="md"
 					class="min-w-0 flex-1"
-					placeholder="Filter keys and values…"
-					ariaLabel="Filter response"
+					placeholder={m.response_filter_placeholder()}
+					ariaLabel={m.response_filter_aria()}
 					value={filter}
 					disabled={!response || loading}
 					onClear={() => onFilterChange?.('')}
@@ -208,7 +221,7 @@
 					}}
 				/>
 
-				<Button onclick={closeSearchBar}>Done</Button>
+				<Button onclick={closeSearchBar}>{m.response_done()}</Button>
 			</div>
 		</Toolbar>
 	{:else}
@@ -220,8 +233,8 @@
 						iconOnly
 						active={Boolean(filter.trim())}
 						class={filter.trim() ? 'text-acc' : ''}
-						aria-label="Filter response"
-						tooltip={filter.trim() ? `Filtering: "${filter}"` : 'Search / filter response'}
+						aria-label={m.response_filter_aria()}
+						tooltip={filter.trim() ? m.response_filtering({ query: filter }) : m.response_search_filter()}
 						disabled={!response || loading}
 						onclick={openSearchBar}
 					>
@@ -230,13 +243,10 @@
 
 					{#if detailTab === 'body'}
 						<SegmentedControl
-							items={[
-								{ id: 'tree', label: 'Tree' },
-								{ id: 'raw', label: 'Raw' }
-							]}
+							items={viewItems}
 							value={rawView ? 'raw' : 'tree'}
 							size="md"
-							ariaLabel="View"
+							ariaLabel={m.response_view()}
 							onChange={(id) => onRawToggle?.(id === 'raw')}
 						/>
 					{/if}
@@ -247,8 +257,8 @@
 						<Button
 							variant="ghost"
 							iconOnly
-							aria-label="Expand all"
-							tooltip="Expand all"
+							aria-label={m.response_expand_all()}
+							tooltip={m.response_expand_all()}
 							disabled={!response || loading || rawView}
 							onclick={handleExpandAll}
 						>
@@ -258,8 +268,8 @@
 						<Button
 							variant="ghost"
 							iconOnly
-							aria-label="Collapse all"
-							tooltip="Collapse all"
+							aria-label={m.response_collapse_all()}
+							tooltip={m.response_collapse_all()}
 							disabled={!response || loading || rawView}
 							onclick={handleCollapseAll}
 						>
@@ -270,8 +280,8 @@
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label={detailTab === 'body' ? 'Copy response body' : detailTab === 'headers' ? 'Copy response headers' : 'Copy request details'}
-						tooltip={detailTab === 'body' ? 'Copy body' : detailTab === 'headers' ? 'Copy headers JSON' : 'Copy request details'}
+						aria-label={detailTab === 'body' ? m.response_copy_body_aria() : detailTab === 'headers' ? m.response_copy_headers_aria() : m.response_copy_request_aria()}
+						tooltip={detailTab === 'body' ? m.response_copy_body() : detailTab === 'headers' ? m.response_copy_headers_json() : m.response_copy_request()}
 						disabled={!response || loading}
 						onclick={handleCopyCurrentTab}
 					>
@@ -287,8 +297,8 @@
 						<Button
 							variant="ghost"
 							iconOnly
-							aria-label="Pop out full-size viewer"
-							tooltip="Pop out full-size viewer"
+							aria-label={m.response_popout()}
+							tooltip={m.response_popout()}
 							disabled={!response || loading}
 							onclick={() => (popoutOpen = true)}
 						>
@@ -298,8 +308,8 @@
 						<Button
 							variant="ghost"
 							iconOnly
-							aria-label="Close full-size viewer"
-							tooltip="Close full-size viewer"
+							aria-label={m.response_close_popout()}
+							tooltip={m.response_close_popout()}
 							onclick={() => onClosePopout?.()}
 						>
 							<PhIcon name="arrows-in" />
@@ -308,12 +318,12 @@
 
 					{#if showImport}
 						<Button
-							aria-label="Import response"
-							tooltip="Import response"
+							aria-label={m.response_import_response()}
+							tooltip={m.response_import_response()}
 							onclick={() => onOpenImport?.()}
 						>
 							<PhIcon name="upload-simple" />
-							<span class="toolbar-label-sm">Import</span>
+							<span class="toolbar-label-sm">{m.response_import()}</span>
 						</Button>
 					{/if}
 				</div>
@@ -323,7 +333,7 @@
 
 	{#if loading}
 		<div class="flex flex-1 flex-col gap-3 px-4 py-6">
-			<div class="text-xs font-medium text-ink-muted">Sending request…</div>
+			<div class="text-xs font-medium text-ink-muted">{m.response_sending()}</div>
 			<div class="space-y-2 opacity-60">
 				<div class="h-3.5 w-3/4 animate-pulse rounded bg-sel"></div>
 				<div class="h-3.5 w-1/2 animate-pulse rounded bg-sel"></div>
@@ -359,7 +369,7 @@
 						{/if}
 						· <span class="font-mono uppercase">{response.format}</span>
 					{:else}
-						Imported {response.format.toUpperCase()}
+						{m.response_imported({ format: response.format.toUpperCase() })}
 					{/if}
 				</div>
 			{/snippet}
@@ -369,15 +379,11 @@
 			{#if !rawView}
 				<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs text-ink-muted">
 					<div class="flex items-center gap-1.5">
-						<span>Click copies:</span>
+						<span>{m.response_click_copies()}</span>
 						<SegmentedControl
 							size="xs"
-							ariaLabel="JSON click copy mode"
-							items={[
-								{ id: 'value', label: 'Value' },
-								{ id: 'path', label: 'Path' },
-								{ id: 'both', label: 'Both' }
-							]}
+							ariaLabel={m.response_click_copy_mode_aria()}
+							items={copyModeItems}
 							value={copyMode}
 							onChange={(id) => (copyMode = id as CopyKind)}
 						/>
@@ -388,7 +394,7 @@
 							<button
 								type="button"
 								class="inline-flex items-center gap-1 rounded bg-sel px-1.5 py-0.5 font-mono text-xs text-ink transition-[background-color,transform] duration-150 ease-ui hover:bg-hover active:scale-[0.98]"
-								data-tip="Edit or clear filter"
+								data-tip={m.response_edit_clear_filter()}
 								onclick={() => onFilterChange?.('')}
 							>
 								<span class="truncate">"{filter}"</span>
@@ -396,7 +402,7 @@
 							</button>
 						{/if}
 						<span class="truncate">
-							{copiedHint || 'Hover any row for Value / Path / Both'}
+							{copiedHint || m.response_hover_hint()}
 						</span>
 					</div>
 				</div>
@@ -426,18 +432,18 @@
 			<div class="min-h-0 flex-1 overflow-auto p-4">
 				<div class="mb-4 grid grid-cols-2 gap-2 rounded-r2 bg-field p-3 text-xs md:grid-cols-3">
 					<StatItem
-						label="Status"
+						label={m.response_status()}
 						value="{response.status || '—'}{response.statusText ? ` ${response.statusText}` : ''}"
 						tone={response.status >= 400 ? 'danger' : 'default'}
 					/>
-					<StatItem label="Duration" value="{response.ms} ms" />
+					<StatItem label={m.response_duration()} value="{response.ms} ms" />
 					<StatItem
-						label="Size"
+						label={m.response_size()}
 						value={computedSizeBytes !== undefined ? formatBytes(computedSizeBytes) : '—'}
 					/>
-					<StatItem label="Format" value={response.format.toUpperCase()} />
+					<StatItem label={m.response_format()} value={response.format.toUpperCase()} />
 					<StatItem
-						label="Source"
+						label={m.response_source()}
 						value={response.sourceLabel || '—'}
 						class="col-span-2"
 					/>
@@ -445,23 +451,23 @@
 
 				<div class="mb-2 flex items-center justify-between gap-2">
 					<span class="text-xs font-semibold text-ink-muted">
-						Response headers ({responseHeaderEntries.length})
+						{m.response_response_headers({ count: String(responseHeaderEntries.length) })}
 					</span>
 					{#if responseHeaderEntries.length > 0}
 						<Button
 							variant="ghost"
 							size="sm"
-							onclick={() => copyText(JSON.stringify(response.headers ?? {}, null, 2), 'Copied response headers JSON')}
+							onclick={() => copyText(JSON.stringify(response.headers ?? {}, null, 2), m.response_copied_response_headers())}
 						>
 							<PhIcon name="copy" size={13} />
-							<span>Copy JSON</span>
+							<span>{m.response_copy_json()}</span>
 						</Button>
 					{/if}
 				</div>
 
 				{#if responseHeaderEntries.length === 0}
 					<div class="rounded-r2 bg-field px-3 py-4 text-center text-xs text-ink-muted">
-						No response headers recorded.
+						{m.response_no_response_headers()}
 					</div>
 				{:else}
 					<div class="divide-y divide-line rounded-r2 bg-field text-xs">
@@ -476,10 +482,10 @@
 								<button
 									type="button"
 									class="row-action shrink-0 rounded px-1.5 py-0.5 text-ink-muted hover:bg-sel hover:text-ink"
-									data-tip="Copy header value"
-									onclick={() => copyText(hVal, `Copied ${hKey}`)}
+									data-tip={m.response_copy_header_value()}
+									onclick={() => copyText(hVal, m.response_copied_key({ key: hKey }))}
 								>
-									Copy
+									{m.response_copy()}
 								</button>
 							</div>
 						{/each}
@@ -491,14 +497,14 @@
 			<div class="min-h-0 flex-1 overflow-auto p-4">
 				<div class="mb-4 rounded-r2 bg-field p-3 text-xs">
 					<div class="mb-1 flex items-center justify-between gap-2 text-ink-muted">
-						<span>Sent URL</span>
+						<span>{m.response_sent_url()}</span>
 						<Button
 							variant="ghost"
 							size="xs"
-							onclick={() => copyText(req.url, 'Copied request URL')}
+							onclick={() => copyText(req.url, m.response_copied_request_url())}
 						>
 							<PhIcon name="copy" size={13} />
-							<span>Copy URL</span>
+							<span>{m.response_copy_url()}</span>
 						</Button>
 					</div>
 					<div class="flex items-start gap-2 break-all font-mono">
@@ -507,30 +513,30 @@
 					</div>
 					{#if req.via}
 						<div class="mt-2 text-ink-muted">
-							Transport: <span class="font-mono text-ink">SSH tunnel ({req.via})</span>
+							{m.response_transport()} <span class="font-mono text-ink">{m.response_ssh_tunnel({ via: String(req.via) })}</span>
 						</div>
 					{/if}
 				</div>
 
 				<div class="mb-2 flex items-center justify-between gap-2">
 					<span class="text-xs font-semibold text-ink-muted">
-						Sent headers ({requestHeaderEntries.length})
+						{m.response_sent_headers({ count: String(requestHeaderEntries.length) })}
 					</span>
 					{#if requestHeaderEntries.length > 0}
 						<Button
 							variant="ghost"
 							size="sm"
-							onclick={() => copyText(JSON.stringify(req.headers, null, 2), 'Copied sent headers JSON')}
+							onclick={() => copyText(JSON.stringify(req.headers, null, 2), m.response_copied_sent_headers())}
 						>
 							<PhIcon name="copy" size={13} />
-							<span>Copy JSON</span>
+							<span>{m.response_copy_json()}</span>
 						</Button>
 					{/if}
 				</div>
 
 				{#if requestHeaderEntries.length === 0}
 					<div class="mb-4 rounded-r2 bg-field px-3 py-3 text-xs text-ink-muted">
-						No custom headers sent.
+						{m.response_no_custom_headers()}
 					</div>
 				{:else}
 					<div class="mb-4 divide-y divide-line rounded-r2 bg-field text-xs">
@@ -545,10 +551,10 @@
 								<button
 									type="button"
 									class="row-action shrink-0 rounded px-1.5 py-0.5 text-ink-muted hover:bg-sel hover:text-ink"
-									data-tip="Copy header value"
-									onclick={() => copyText(hVal, `Copied ${hKey}`)}
+									data-tip={m.response_copy_header_value()}
+									onclick={() => copyText(hVal, m.response_copied_key({ key: hKey }))}
 								>
-									Copy
+									{m.response_copy()}
 								</button>
 							</div>
 						{/each}
@@ -556,15 +562,15 @@
 				{/if}
 
 				<div class="mb-2 flex items-center justify-between gap-2">
-					<span class="text-xs font-semibold text-ink-muted">Sent body</span>
+					<span class="text-xs font-semibold text-ink-muted">{m.response_sent_body()}</span>
 					{#if req.body}
 						<Button
 							variant="ghost"
 							size="sm"
-							onclick={() => copyText(req.body ?? '', 'Copied sent body')}
+							onclick={() => copyText(req.body ?? '', m.response_copied_sent_body())}
 						>
 							<PhIcon name="copy" size={13} />
-							<span>Copy body</span>
+							<span>{m.response_copy_body_btn()}</span>
 						</Button>
 					{/if}
 				</div>
@@ -575,7 +581,7 @@
 					>{req.body}</pre>
 				{:else}
 					<div class="rounded-r2 bg-field px-3 py-3 text-xs text-ink-muted">
-						No request body was sent.
+						{m.response_no_request_body()}
 					</div>
 				{/if}
 			</div>
@@ -590,12 +596,12 @@
 		{/if}
 	{:else}
 		<EmptyState
-			description={emptyMessage || 'No response yet.\nSend the request or import JSON/XML to inspect it.'}
+			description={effEmptyMessage}
 		>
 			{#if showImport}
 				<Button onclick={() => onOpenImport?.()}>
 					<PhIcon name="upload-simple" />
-					<span>Import JSON / XML</span>
+					<span>{m.response_import_json_xml()}</span>
 				</Button>
 			{/if}
 		</EmptyState>
@@ -608,7 +614,7 @@
 		onClose={() => (popoutOpen = false)}
 		size="full"
 		showClose={false}
-		ariaLabel={headerLabel || 'Full-size response viewer'}
+		ariaLabel={headerLabel || m.response_full_size_viewer()}
 	>
 		{#snippet header()}{/snippet}
 		<ResponseViewer
@@ -617,7 +623,7 @@
 			{rawView}
 			showImport={false}
 			isPopout={true}
-			headerLabel={headerLabel || 'Response viewer'}
+			headerLabel={popoutHeaderLabel}
 			{copyPathWrapper}
 			{actionSummaries}
 			class="flex-1 rounded-none shadow-none"

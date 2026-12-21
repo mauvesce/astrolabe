@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import mysql, { type Connection, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import type { DbConnection } from '$lib/types/workspace';
 import { compileNamedSql, quoteIdentifier } from './sql-helpers';
@@ -13,7 +14,7 @@ const MYSQL_PARAM_BATCH_LIMIT = 500;
 
 function getMysqlConnection(handle: SqlConnectionHandle): Connection {
 	if (handle.engine !== 'mysql' || !handle.client) {
-		throw new Error('Invalid MySQL connection handle.');
+		throw new Error(i18n.srv_mysql_invalid_handle());
 	}
 	return handle.client as Connection;
 }
@@ -146,7 +147,7 @@ export class MysqlDriver implements SqlDriver {
 			new Set(rows.flatMap((r) => Object.keys(r).filter((k) => k.trim().length > 0)))
 		);
 		if (columns.length === 0) {
-			throw new Error('batchInsert requires at least one column.');
+			throw new Error(i18n.srv_sql_batch_col_req());
 		}
 
 		const conn = getMysqlConnection(handle);
@@ -199,14 +200,14 @@ export class MysqlDriver implements SqlDriver {
 			return { rows: [], rowCount: 0, affectedRows: 0, durationMs: 0 };
 		}
 		if (!keyColumn.trim()) {
-			throw new Error('upsert requires a key column.');
+			throw new Error(i18n.srv_sql_upsert_key_req());
 		}
 
 		const columns = Array.from(
 			new Set(rows.flatMap((r) => Object.keys(r).filter((k) => k.trim().length > 0)))
 		);
 		if (columns.length === 0) {
-			throw new Error('upsert requires at least one column.');
+			throw new Error(i18n.srv_sql_upsert_col_req());
 		}
 
 		const conn = getMysqlConnection(handle);
@@ -268,13 +269,17 @@ export class MysqlDriver implements SqlDriver {
 			return {
 				ok: true,
 				latencyMs: Date.now() - startedAt,
-				message: `Connected to MySQL ${config.host}:${config.port || '3306'}/${config.database}`
+				message: i18n.srv_mysql_connected({
+					host: config.host,
+					port: String(config.port || '3306'),
+					db: config.database || ''
+				})
 			};
 		} catch (err) {
 			return {
 				ok: false,
 				latencyMs: Date.now() - startedAt,
-				message: err instanceof Error ? err.message : 'MySQL connection failed'
+				message: err instanceof Error ? err.message : i18n.srv_mysql_conn_failed()
 			};
 		} finally {
 			if (handle) await this.close(handle);

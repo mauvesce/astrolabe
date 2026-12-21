@@ -1,5 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
+import * as i18n from '$lib/paraglide/messages';
 import type { ActiveTunnel } from '../drivers/types';
 
 export interface HttpExecutionOptions {
@@ -45,11 +46,11 @@ export async function performHttpRequest(
 	try {
 		parsedUrl = new URL(options.url);
 	} catch {
-		throw new Error(`Invalid URL: "${options.url}"`);
+		throw new Error(i18n.srv_http_invalid_url({ url: options.url }));
 	}
 
 	if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-		throw new Error(`Unsupported URL protocol "${parsedUrl.protocol}". Expected http: or https:.`);
+		throw new Error(i18n.srv_http_unsupported_protocol({ protocol: parsedUrl.protocol }));
 	}
 
 	const method = options.method.toUpperCase();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { DbExplorerTab } from '$lib/types/db-explorer';
@@ -28,12 +29,12 @@
 	let menuPos = $state<{ top: number; left: number }>({ top: 0, left: 0 });
 	let triggerBtn = $state<HTMLButtonElement | null>(null);
 
-	const formatOptions: Array<{ value: ExportFormat; label: string; icon: string }> = [
-		{ value: 'xlsx', label: 'Excel (.xlsx)', icon: 'file-xls' },
-		{ value: 'csv', label: 'CSV (.csv)', icon: 'file-csv' },
-		{ value: 'json', label: 'JSON (.json)', icon: 'brackets-curly' },
-		{ value: 'zip', label: 'ZIP archive (.zip)', icon: 'file-zip' }
-	];
+	let formatOptions = $derived<Array<{ value: ExportFormat; label: string; icon: string }>>([
+		{ value: 'xlsx', label: m.dbe_export_xlsx(), icon: 'file-xls' },
+		{ value: 'csv', label: m.dbe_export_csv(), icon: 'file-csv' },
+		{ value: 'json', label: m.dbe_export_json(), icon: 'brackets-curly' },
+		{ value: 'zip', label: m.dbe_export_zip(), icon: 'file-zip' }
+	]);
 
 	let activeFormat = $derived<ExportFormat>(tab.exportConfig?.format ?? 'xlsx');
 
@@ -82,8 +83,8 @@
 	data-export-menu-trigger
 	aria-haspopup="menu"
 	aria-expanded={menuOpen}
-	aria-label="Export data"
-	tooltip={store.exportRunning ? 'Exporting…' : 'Export data'}
+	aria-label={m.dbe_export_data()}
+	tooltip={store.exportRunning ? m.dbe_export_exporting() : m.dbe_export_data()}
 	onclick={toggleMenu}
 >
 	<PhIcon
@@ -98,11 +99,11 @@
 	position={menuPos}
 	widthClass="w-48"
 	role="menu"
-	ariaLabel="Export options"
+	ariaLabel={m.dbe_export_options_aria()}
 	triggerAttr="data-export-menu-trigger"
 >
 	<div class="px-2 pb-1 pt-0.5 text-[11px] font-medium text-ink-muted">
-		Export format
+		{m.dbe_export_format_heading()}
 	</div>
 	{#each formatOptions as opt (opt.value)}
 		{@const isSelected = activeFormat === opt.value}
@@ -135,6 +136,6 @@
 		}}
 	>
 		<PhIcon name="sliders-horizontal" size={14} class="shrink-0" />
-		<span class="flex-1 truncate">Export settings…</span>
+		<span class="flex-1 truncate">{m.dbe_export_settings()}</span>
 	</button>
 </PopoverMenu>

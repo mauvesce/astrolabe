@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from "$lib/paraglide/messages";
   import type {
     SshConnection,
     SyncCompareResponse,
@@ -91,10 +92,10 @@
   let scrollSyncRaf = 0;
   let customUndoStack = $state<string[]>([]);
 
-  const viewModeItems: SegmentedItem[] = [
-    { id: "unified", label: "Unified" },
-    { id: "split", label: "Split" },
-  ];
+  let viewModeItems = $derived<SegmentedItem[]>([
+    { id: "unified", label: m.sync_diff_unified() },
+    { id: "split", label: m.sync_diff_split() },
+  ]);
 
   let masterTarget = $derived(
     workspace.targets.find(
@@ -140,7 +141,7 @@
 
   function targetDisplayName(t: SyncTarget): string {
     if (t.label.trim()) return t.label.trim();
-    if (t.type === "local") return t.workingDir || "Local folder";
+    if (t.type === "local") return t.workingDir || m.sync_local_folder();
     const conn = sshConnections.find((c) => c.id === t.connectionId);
     return conn ? conn.name : t.workingDir;
   }
@@ -178,9 +179,11 @@
 
   let writeReferenceLabel = $derived.by(() => {
     if (writeCompareSource === "master") {
-      return `${masterTarget ? targetDisplayName(masterTarget) : "Master"} (Master)`;
+      return m.sync_diff_master_tag({
+        name: masterTarget ? targetDisplayName(masterTarget) : m.sync_diff_master(),
+      });
     }
-    return compareTarget ? targetDisplayName(compareTarget) : "Target";
+    return compareTarget ? targetDisplayName(compareTarget) : m.sync_diff_target();
   });
 
   let writeDiff = $derived.by(() => {
@@ -359,14 +362,16 @@
             aria-haspopup="listbox"
             aria-expanded={targetMenuOpen}
             tooltip={manualEditOpen
-              ? "Choose reference file to compare against (Master or another server)"
-              : "Select target server to compare"}
+              ? m.sync_diff_choose_ref_tip()
+              : m.sync_diff_select_target_tip()}
             onclick={() => (targetMenuOpen = !targetMenuOpen)}
           >
             {#if manualEditOpen && writeCompareSource === "master"}
               <PhIcon name="crown" weight="fill" size={12} class="shrink-0 text-acc" />
               <span class="max-w-36 truncate font-medium">
-                {masterTarget ? targetDisplayName(masterTarget) : "Master"} (Master)
+                {m.sync_diff_master_tag({
+                  name: masterTarget ? targetDisplayName(masterTarget) : m.sync_diff_master(),
+                })}
               </span>
             {:else if compareTarget}
               <span
@@ -405,7 +410,7 @@
             align="left"
             widthClass="min-w-api-select max-w-xs"
             role="listbox"
-            ariaLabel="Comparison reference"
+            ariaLabel={m.sync_diff_ref_aria()}
             triggerAttr="data-target-trigger"
           >
             {#if manualEditOpen && isCustomActive && masterTarget}
@@ -423,7 +428,7 @@
               >
                 <PhIcon name="crown" weight="fill" size={13} class="shrink-0 text-acc" />
                 <span class="min-w-0 flex-1 truncate">
-                  {targetDisplayName(masterTarget)} (Master)
+                  {m.sync_diff_master_tag({ name: targetDisplayName(masterTarget) })}
                 </span>
                 {#if writeCompareSource === "master"}
                   <PhIcon name="check" size={13} class="shrink-0 text-acc" />
@@ -495,8 +500,8 @@
             variant="ghost"
             size="sm"
             iconOnly
-            aria-label="Set {targetDisplayName(compareTarget)} as Master"
-            tooltip="Set {targetDisplayName(compareTarget)} as Master"
+            aria-label={m.sync_diff_set_master_aria({ name: targetDisplayName(compareTarget) })}
+            tooltip={m.sync_diff_set_master_aria({ name: targetDisplayName(compareTarget) })}
             onclick={() => onSelectMaster(compareTarget.id)}
           >
             <PhIcon name="crown" size={14} />
@@ -508,7 +513,7 @@
         <span
           class="shrink-0 rounded bg-acc-soft px-1.5 py-0.5 font-mono text-xs font-medium text-acc"
         >
-          Edit{isCustomModified ? " *" : ""}
+          {m.sync_diff_edit_badge()}{isCustomModified ? " *" : ""}
         </span>
       {/if}
     </div>
@@ -525,8 +530,8 @@
                 variant="ghost"
                 size="sm"
                 iconOnly
-                aria-label="Previous change"
-                tooltip="Previous diff hunk"
+                aria-label={m.sync_diff_prev_change_aria()}
+                tooltip={m.sync_diff_prev_hunk_tip()}
                 onclick={() => jumpToHunk(-1)}
               >
                 <PhIcon name="caret-up" size={13} />
@@ -535,8 +540,8 @@
                 variant="ghost"
                 size="sm"
                 iconOnly
-                aria-label="Next change"
-                tooltip="Next diff hunk"
+                aria-label={m.sync_diff_next_change_aria()}
+                tooltip={m.sync_diff_next_hunk_tip()}
                 onclick={() => jumpToHunk(1)}
               >
                 <PhIcon name="caret-down" size={13} />
@@ -550,11 +555,11 @@
             iconOnly
             active={onlyChanges}
             class={onlyChanges ? "text-acc" : ""}
-            aria-label="Changes only"
+            aria-label={m.sync_diff_changes_only_aria()}
             aria-pressed={onlyChanges}
             tooltip={onlyChanges
-              ? "Showing diff hunks only (click for full file)"
-              : "Changes only (collapse unchanged lines)"}
+              ? m.sync_diff_showing_hunks_tip()
+              : m.sync_diff_changes_only_tip()}
             onclick={() => (onlyChanges = !onlyChanges)}
           >
             <PhIcon name="git-diff" size={14} />
@@ -569,11 +574,11 @@
             size="sm"
             iconOnly
             class={isCustomActive ? "bg-acc-soft text-acc" : ""}
-            aria-label="Edit"
+            aria-label={m.sync_diff_edit_aria()}
             aria-pressed={isCustomActive}
             tooltip={isCustomActive
-              ? "Exit edit mode and return to live Master file"
-              : "Edit file (pick diffs or write code)"}
+              ? m.sync_diff_exit_edit_tip()
+              : m.sync_diff_enter_edit_tip()}
             onclick={() => {
               if (isCustomActive) {
                 manualEditOpen = false;
@@ -592,7 +597,7 @@
           items={viewModeItems}
           value={viewStyle}
           size="md"
-          ariaLabel="Diff view mode"
+          ariaLabel={m.sync_diff_view_mode_aria()}
           onChange={(id) => {
             viewStyle = id as "unified" | "split";
           }}
@@ -604,9 +609,9 @@
           iconOnly
           active={wrapLines}
           class={wrapLines ? "text-acc" : ""}
-          aria-label="Toggle text wrap"
+          aria-label={m.sync_diff_wrap_aria()}
           aria-pressed={wrapLines}
-          tooltip={wrapLines ? "Disable text wrap" : "Wrap long lines"}
+          tooltip={wrapLines ? m.sync_diff_disable_wrap_tip() : m.sync_diff_wrap_lines_tip()}
           onclick={() => (wrapLines = !wrapLines)}
         >
           <PhIcon name="arrow-u-down-left" size={14} />
@@ -618,8 +623,8 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="Reload files"
-          tooltip="Reload files and diff"
+          aria-label={m.sync_diff_reload_aria()}
+          tooltip={m.sync_diff_reload_tip()}
           disabled={loading}
           onclick={onReload}
         >
@@ -636,8 +641,8 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="Pop out comparison viewer"
-          tooltip="Pop out full-size comparison"
+          aria-label={m.sync_diff_popout_aria()}
+          tooltip={m.sync_diff_popout_tip()}
           disabled={!compare}
           onclick={() => (popoutOpen = true)}
         >
@@ -648,8 +653,8 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="Close full-size viewer"
-          tooltip="Close full-size viewer"
+          aria-label={m.sync_diff_close_popout_aria()}
+          tooltip={m.sync_diff_close_popout_aria()}
           onclick={() => onClosePopout?.()}
         >
           <PhIcon name="arrows-in" size={15} />
@@ -663,9 +668,9 @@
       <div class="flex flex-wrap items-center gap-2">
         <span class="font-medium text-ink">
           {#if manualEditOpen}
-            Editing ({customLineCount} lines · {lang})
+            {m.sync_diff_editing_meta({ lines: String(customLineCount), lang })}
           {:else}
-            Pick diff hunks or switch to Write code to edit manually
+            {m.sync_diff_pick_or_write()}
           {/if}
         </span>
 
@@ -677,7 +682,7 @@
               onclick={() => (manualEditOpen = true)}
             >
               <PhIcon name="pencil-line" size={12} />
-              <span>Write code</span>
+              <span>{m.sync_diff_write_code()}</span>
             </Button>
           {:else}
             <Button
@@ -686,7 +691,7 @@
               onclick={() => (manualEditOpen = false)}
             >
               <PhIcon name="git-diff" size={12} />
-              <span>Pick diffs</span>
+              <span>{m.sync_diff_pick_diffs()}</span>
             </Button>
           {/if}
 
@@ -695,11 +700,11 @@
               variant="ghost"
               size="xs"
               class="gap-1"
-              tooltip="Undo last change"
+              tooltip={m.sync_diff_undo_tip()}
               onclick={undoCustomEdit}
             >
               <PhIcon name="arrow-counter-clockwise" size={12} />
-              <span>Undo</span>
+              <span>{m.sync_diff_undo()}</span>
             </Button>
           {/if}
 
@@ -708,10 +713,10 @@
               variant="ghost"
               size="xs"
               class="text-ink-muted"
-              tooltip="Reset edits back to Master server content"
+              tooltip={m.sync_diff_reset_tip()}
               onclick={resetCustomToMaster}
             >
-              Reset
+              {m.common_reset()}
             </Button>
           {/if}
         </div>
@@ -720,7 +725,7 @@
       <div class="flex flex-wrap items-center gap-2">
         <Checkbox
           checked={Boolean(customMaster.includeMaster)}
-          label="Also update Master server"
+          label={m.sync_diff_also_update_master()}
           class="text-xs text-ink-muted hover:text-ink"
           onchange={(e: Event) =>
             onToggleIncludeMaster?.(
@@ -734,11 +739,11 @@
           class="gap-1 !px-2.5"
           disabled={pushing ||
             (enabledTargetsCount === 0 && !customMaster.includeMaster)}
-          tooltip="Sync edited file to selected targets"
+          tooltip={m.sync_diff_sync_edits_tip()}
           onclick={() => onSyncTargetPath(compare.relativePath)}
         >
           <PhIcon name="paper-plane-tilt" size={12} />
-          <span>Sync Edits</span>
+          <span>{m.sync_diff_sync_edits()}</span>
         </Button>
 
         <Button
@@ -746,8 +751,8 @@
           size="xs"
           iconOnly
           class="text-ink-muted"
-          aria-label="Discard edits"
-          tooltip="Discard edits"
+          aria-label={m.sync_diff_discard_edits()}
+          tooltip={m.sync_diff_discard_edits()}
           onclick={() => {
             manualEditOpen = false;
             onExitCustomMaster?.();
@@ -763,7 +768,7 @@
   <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
     {#if loading && !compare}
       <div class="flex flex-1 flex-col gap-3 p-4">
-        <div class="text-xs font-medium text-ink-muted">Loading…</div>
+        <div class="text-xs font-medium text-ink-muted">{m.sync_diff_loading()}</div>
         <div class="space-y-2 opacity-60">
           <div class="h-4 w-3/4 animate-pulse rounded bg-sel"></div>
           <div class="h-4 w-1/2 animate-pulse rounded bg-sel"></div>
@@ -772,13 +777,13 @@
       </div>
     {:else if otherTargets.length === 0}
       <EmptyState
-        description="Add at least one more server working directory in the left pane to compare files and sync changes."
+        description={m.sync_diff_need_more_targets()}
         class="flex-1"
       />
     {:else if !compare || compare.entryType !== "file"}
       <EmptyState
-        title="No file selected"
-        description="Select a single file from the directory list or jump to a path to compare it against other servers."
+        title={m.sync_diff_no_file_title()}
+        description={m.sync_diff_no_file_desc()}
         compact
         class="flex-1"
       />
@@ -790,9 +795,9 @@
           <div class="flex min-h-0 min-w-0 flex-col overflow-hidden lg:shadow-inset-right">
             <div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3 py-1.5 text-xs text-ink-muted shadow-inset-line">
               <span class="truncate font-medium text-ink">
-                Edited ({customLineCount} lines · {lang})
+                {m.sync_diff_edited_meta({ lines: String(customLineCount), lang })}
               </span>
-              <span class="shrink-0 font-mono text-method text-acc">Write mode</span>
+              <span class="shrink-0 font-mono text-method text-acc">{m.sync_diff_write_mode()}</span>
             </div>
             <CodeMirror
               filename={compare.relativePath}
@@ -800,7 +805,7 @@
               surface="transparent"
               lineWrapping={wrapLines}
               class="min-h-0 flex-1"
-              ariaLabel="Edited file content"
+              ariaLabel={m.sync_diff_edited_content_aria()}
               value={customMaster.content}
               onChange={(val) => onChangeCustomMaster?.(val)}
             />
@@ -810,7 +815,7 @@
           <div class="flex min-h-0 min-w-0 flex-col overflow-hidden shadow-inset-top lg:shadow-none">
             <div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3 py-1.5 text-xs text-ink-muted shadow-inset-line">
               <span class="min-w-0 truncate">
-                Diff vs <strong class="font-medium text-ink">{writeReferenceLabel}</strong>
+                {m.sync_diff_diff_vs_prefix()}<strong class="font-medium text-ink">{writeReferenceLabel}</strong>
               </span>
               <div class="flex shrink-0 items-center gap-2">
                 <span class="font-mono tabular-nums text-method-get">+{writeDiff.stats.added}</span>
@@ -818,7 +823,7 @@
                 <Button
                   variant="ghost"
                   size="xs"
-                  tooltip={`Copy full ${writeReferenceLabel} content`}
+                  tooltip={m.sync_diff_copy_ref_tip({ name: writeReferenceLabel })}
                   onclick={() => void copyWriteReference()}
                 >
                   <PhIcon
@@ -828,7 +833,7 @@
                     size={12}
                     class={copiedRef ? "text-method-get" : ""}
                   />
-                  <span>{copiedRef ? "Copied" : "Copy"}</span>
+                  <span>{copiedRef ? m.common_copied() : m.common_copy()}</span>
                 </Button>
               </div>
             </div>
@@ -840,14 +845,16 @@
               {#if writeDiff.stats.added === 0 && writeDiff.stats.removed === 0}
                 <EmptyState
                   compact
-                  description={`Your edits match ${writeReferenceLabel} identically.`}
+                  description={m.sync_diff_matches_ref({ name: writeReferenceLabel })}
                 />
               {:else}
                 <div class={wrapLines ? "w-full" : "min-w-full w-max"}>
                   {#each displayWriteUnified as row, idx (idx)}
                     {#if row.type === "hunk"}
                       <div class="bg-field px-3 py-0.5 font-sans text-xs text-ink-muted">
-                        ⋯ {row.hiddenCount} unchanged line{row.hiddenCount === 1 ? "" : "s"}
+                        ⋯ {row.hiddenCount === 1
+                          ? m.sync_diff_unchanged_one()
+                          : m.sync_diff_unchanged_other({ count: String(row.hiddenCount) })}
                       </div>
                     {:else}
                       {#if row.hunkStart !== undefined}
@@ -855,23 +862,25 @@
                           data-hunk={row.hunkStart}
                           class="flex items-center justify-between gap-2 bg-field px-3 py-1 font-sans text-xs text-ink-muted shadow-inset-top"
                         >
-                          <span class="font-mono tabular-nums">Change #{row.hunkStart + 1}</span>
+                          <span class="font-mono tabular-nums">{m.sync_diff_change_num({ num: String(row.hunkStart + 1) })}</span>
                           <div class="flex items-center gap-1">
                             <Button
                               variant="ghost"
                               size="xs"
-                              tooltip={`Apply ${writeReferenceLabel} lines into editor`}
+                              tooltip={m.sync_diff_apply_ref_tip({ name: writeReferenceLabel })}
                               onclick={() => pickHunk(row.hunkStart!, "target")}
                             >
-                              Use {writeCompareSource === "master" ? "Master" : "Target"}
+                              {m.sync_diff_use_name({
+                                name: writeCompareSource === "master" ? m.sync_diff_master() : m.sync_diff_target(),
+                              })}
                             </Button>
                             <Button
                               variant="ghost"
                               size="xs"
-                              tooltip="Keep both edited and reference lines"
+                              tooltip={m.sync_diff_keep_both_tip()}
                               onclick={() => pickHunk(row.hunkStart!, "both")}
                             >
-                              Keep Both
+                              {m.sync_diff_keep_both()}
                             </Button>
                           </div>
                         </div>
@@ -919,7 +928,7 @@
             surface="transparent"
             lineWrapping={wrapLines}
             class="min-h-0 flex-1"
-            ariaLabel="Edited file content"
+            ariaLabel={m.sync_diff_edited_content_aria()}
             value={customMaster.content}
             onChange={(val) => onChangeCustomMaster?.(val)}
           />
@@ -927,13 +936,13 @@
       {/if}
     {:else if viewStyle === "split" && computedDiff}
       {@const leftLabel = isCustomActive
-        ? "Edited"
+        ? m.sync_diff_edited()
         : masterTarget
           ? targetDisplayName(masterTarget)
-          : "Master"}
+          : m.sync_diff_master()}
       {@const rightLabel = compareTarget
         ? targetDisplayName(compareTarget)
-        : "Target"}
+        : m.sync_diff_target()}
       <!-- Split Diff: Non-scrollable outer shell with collapsible, synchronized scrollable halves -->
       <div
         class="code-hljs flex min-h-0 flex-1 flex-col overflow-hidden font-mono text-code-ui leading-relaxed"
@@ -951,8 +960,8 @@
                 size="xs"
                 iconOnly
                 class="shrink-0"
-                aria-label="Collapse {leftLabel} panel"
-                tooltip="Collapse {leftLabel} panel"
+                aria-label={m.sync_diff_collapse_panel({ name: leftLabel })}
+                tooltip={m.sync_diff_collapse_panel({ name: leftLabel })}
                 onclick={() => (splitCollapse = "left")}
               >
                 <PhIcon name="caret-line-left" size={13} />
@@ -965,8 +974,8 @@
                 size="xs"
                 iconOnly
                 class="shrink-0"
-                aria-label="Collapse {rightLabel} panel"
-                tooltip="Collapse {rightLabel} panel"
+                aria-label={m.sync_diff_collapse_panel({ name: rightLabel })}
+                tooltip={m.sync_diff_collapse_panel({ name: rightLabel })}
                 onclick={() => (splitCollapse = "right")}
               >
                 <PhIcon name="caret-line-right" size={13} />
@@ -981,8 +990,8 @@
               variant="ghost"
               size="xs"
               class="gap-1 !px-1.5 text-ink-muted hover:text-ink"
-              aria-label="Expand {leftLabel} panel"
-              tooltip="Expand {leftLabel} panel"
+              aria-label={m.sync_diff_expand_panel({ name: leftLabel })}
+              tooltip={m.sync_diff_expand_panel({ name: leftLabel })}
               onclick={() => (splitCollapse = "none")}
             >
               <PhIcon name="caret-line-right" size={13} />
@@ -1000,8 +1009,8 @@
               variant="ghost"
               size="xs"
               class="gap-1 !px-1.5 text-ink-muted hover:text-ink"
-              aria-label="Expand {rightLabel} panel"
-              tooltip="Expand {rightLabel} panel"
+              aria-label={m.sync_diff_expand_panel({ name: rightLabel })}
+              tooltip={m.sync_diff_expand_panel({ name: rightLabel })}
               onclick={() => (splitCollapse = "none")}
             >
               <span class="max-w-36 truncate">{rightLabel}</span>
@@ -1011,7 +1020,7 @@
         {/if}
 
         {#if displaySideBySide.length === 0}
-          <EmptyState compact description="No line differences." class="flex-1 font-sans" />
+          <EmptyState compact description={m.sync_diff_no_line_diffs()} class="flex-1 font-sans" />
         {:else if wrapLines}
           <div
             bind:this={diffScroller}
@@ -1023,16 +1032,16 @@
                   class="flex items-center justify-between gap-3 bg-hover px-4 py-1 font-sans text-xs text-ink-muted shadow-inset-line shadow-inset-top"
                 >
                   <span class="tabular-nums">
-                    ··· {row.hiddenCount} unchanged line{row.hiddenCount === 1
-                      ? ""
-                      : "s"} ···
+                    ··· {row.hiddenCount === 1
+                      ? m.sync_diff_unchanged_one()
+                      : m.sync_diff_unchanged_other({ count: String(row.hiddenCount) })} ···
                   </span>
                   <button
                     type="button"
                     class="border-0 bg-transparent p-0 text-xs font-medium text-acc hover:underline"
                     onclick={() => (onlyChanges = false)}
                   >
-                    Show all lines
+                    {m.sync_diff_show_all_lines()}
                   </button>
                 </div>
               {:else}
@@ -1043,18 +1052,18 @@
                   >
                     <div class="flex items-center gap-1">
                       <Button size="xs" onclick={() => pickHunk(row.hunkStart!, "target")}>
-                        Use {targetDisplayName(compareTarget)}
+                        {m.sync_diff_use_name({ name: targetDisplayName(compareTarget) })}
                       </Button>
                       <Button
                         variant="ghost"
                         size="xs"
                         onclick={() => pickHunk(row.hunkStart!, "both")}
                       >
-                        Keep Both
+                        {m.sync_diff_keep_both()}
                       </Button>
                     </div>
                     <span class="font-mono text-ink-muted tabular-nums">
-                      Change #{row.hunkStart + 1}
+                      {m.sync_diff_change_num({ num: String(row.hunkStart + 1) })}
                       {#if hunkObj}
                         (+{hunkObj.masterLines.length} / −{hunkObj.targetLines
                           .length})
@@ -1169,10 +1178,9 @@
                         class="flex h-7 items-center justify-between gap-3 bg-hover px-3 font-sans text-xs text-ink-muted shadow-inset-line shadow-inset-top"
                       >
                         <span class="truncate tabular-nums">
-                          ··· {row.hiddenCount} unchanged line{row.hiddenCount ===
-                          1
-                            ? ""
-                            : "s"} ···
+                          ··· {row.hiddenCount === 1
+                            ? m.sync_diff_unchanged_one()
+                            : m.sync_diff_unchanged_other({ count: String(row.hiddenCount) })} ···
                         </span>
                         {#if splitCollapse === "right"}
                           <button
@@ -1180,7 +1188,7 @@
                             class="border-0 bg-transparent p-0 text-xs font-medium text-acc hover:underline"
                             onclick={() => (onlyChanges = false)}
                           >
-                            Show all lines
+                            {m.sync_diff_show_all_lines()}
                           </button>
                         {/if}
                       </div>
@@ -1198,7 +1206,7 @@
                                 onclick={() =>
                                   pickHunk(row.hunkStart!, "target")}
                               >
-                                Use {targetDisplayName(compareTarget)}
+                                {m.sync_diff_use_name({ name: targetDisplayName(compareTarget) })}
                               </Button>
                               <Button
                                 variant="ghost"
@@ -1206,14 +1214,14 @@
                                 class="shrink-0"
                                 onclick={() => pickHunk(row.hunkStart!, "both")}
                               >
-                                Keep Both
+                                {m.sync_diff_keep_both()}
                               </Button>
                             </div>
                           {/if}
                           <span
                             class="truncate font-mono text-ink-muted tabular-nums"
                           >
-                            Change #{row.hunkStart + 1}
+                            {m.sync_diff_change_num({ num: String(row.hunkStart + 1) })}
                             {#if hunkObj}
                               (+{hunkObj.masterLines.length} / −{hunkObj
                                 .targetLines.length})
@@ -1277,10 +1285,9 @@
                       >
                         {#if splitCollapse === "left"}
                           <span class="truncate tabular-nums">
-                            ··· {row.hiddenCount} unchanged line{row.hiddenCount ===
-                            1
-                              ? ""
-                              : "s"} ···
+                            ··· {row.hiddenCount === 1
+                              ? m.sync_diff_unchanged_one()
+                              : m.sync_diff_unchanged_other({ count: String(row.hiddenCount) })} ···
                           </span>
                         {:else}
                           <span></span>
@@ -1290,7 +1297,7 @@
                           class="border-0 bg-transparent p-0 text-xs font-medium text-acc hover:underline"
                           onclick={() => (onlyChanges = false)}
                         >
-                          Show all lines
+                          {m.sync_diff_show_all_lines()}
                         </button>
                       </div>
                     {:else}
@@ -1305,7 +1312,7 @@
                               class="shrink-0"
                               onclick={() => pickHunk(row.hunkStart!, "target")}
                             >
-                              Use {targetDisplayName(compareTarget)}
+                              {m.sync_diff_use_name({ name: targetDisplayName(compareTarget) })}
                             </Button>
                             <Button
                               variant="ghost"
@@ -1313,14 +1320,14 @@
                               class="shrink-0"
                               onclick={() => pickHunk(row.hunkStart!, "both")}
                             >
-                              Keep Both
+                              {m.sync_diff_keep_both()}
                             </Button>
                           </div>
                           {#if splitCollapse === "left"}
                             <span
                               class="truncate font-mono text-ink-muted tabular-nums"
                             >
-                              Change #{row.hunkStart + 1}
+                              {m.sync_diff_change_num({ num: String(row.hunkStart + 1) })}
                               {#if hunkObj}
                                 (+{hunkObj.masterLines.length} / −{hunkObj
                                   .targetLines.length})
@@ -1382,7 +1389,7 @@
       >
         <div class="{wrapLines ? 'w-full' : 'min-w-full w-max'} py-1.5">
           {#if displayUnified.length === 0}
-            <EmptyState compact description="No line differences." class="font-sans" />
+            <EmptyState compact description={m.sync_diff_no_line_diffs()} class="font-sans" />
           {:else}
             {#each displayUnified as row, ri (ri)}
               {#if row.type === "hunk"}
@@ -1390,16 +1397,16 @@
                   class="my-1 flex items-center justify-between gap-3 bg-hover px-4 py-1 font-sans text-xs text-ink-muted shadow-inset-line shadow-inset-top"
                 >
                   <span class="tabular-nums">
-                    ··· {row.hiddenCount} unchanged line{row.hiddenCount === 1
-                      ? ""
-                      : "s"} ···
+                    ··· {row.hiddenCount === 1
+                      ? m.sync_diff_unchanged_one()
+                      : m.sync_diff_unchanged_other({ count: String(row.hiddenCount) })} ···
                   </span>
                   <button
                     type="button"
                     class="border-0 bg-transparent p-0 text-xs font-medium text-acc hover:underline"
                     onclick={() => (onlyChanges = false)}
                   >
-                    Show all lines
+                    {m.sync_diff_show_all_lines()}
                   </button>
                 </div>
               {:else}
@@ -1410,18 +1417,18 @@
                   >
                     <div class="flex items-center gap-1">
                       <Button size="xs" onclick={() => pickHunk(row.hunkStart!, "target")}>
-                        Use {targetDisplayName(compareTarget)}
+                        {m.sync_diff_use_name({ name: targetDisplayName(compareTarget) })}
                       </Button>
                       <Button
                         variant="ghost"
                         size="xs"
                         onclick={() => pickHunk(row.hunkStart!, "both")}
                       >
-                        Keep Both
+                        {m.sync_diff_keep_both()}
                       </Button>
                     </div>
                     <span class="font-mono text-ink-muted tabular-nums">
-                      Change #{row.hunkStart + 1}
+                      {m.sync_diff_change_num({ num: String(row.hunkStart + 1) })}
                       {#if hunkObj}
                         (+{hunkObj.masterLines.length} / −{hunkObj.targetLines
                           .length})
@@ -1502,7 +1509,7 @@
     onClose={() => (popoutOpen = false)}
     size="full"
     showClose={false}
-    ariaLabel="Full-size comparison viewer"
+    ariaLabel={m.sync_diff_full_viewer_aria()}
   >
     <SyncDiffViewer
       {workspace}

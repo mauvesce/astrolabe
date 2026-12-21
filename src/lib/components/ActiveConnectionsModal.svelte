@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import {
@@ -274,14 +275,14 @@
 	});
 </script>
 
-<Modal open={true} {onClose} size="lg" showClose={false} ariaLabel="Connections">
+<Modal open={true} {onClose} size="lg" showClose={false} ariaLabel={m.active_conns_title()}>
 	{#snippet header()}
 		<div class="flex flex-none items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
 			<div class="flex min-w-0 items-center gap-2">
-				<h2 class="truncate text-[14.5px] font-medium tracking-[-0.01em] text-ink-strong">Connections</h2>
+				<h2 class="truncate text-[14.5px] font-medium tracking-[-0.01em] text-ink-strong">{m.active_conns_title()}</h2>
 				{#if totalActiveCount > 0}
 					<span class="inline-flex h-[22px] items-center rounded-[6px] bg-acc-soft px-2 font-mono text-[11.5px] font-medium tabular-nums text-acc">
-						{totalActiveCount} live
+						{m.active_conns_live({ count: String(totalActiveCount) })}
 					</span>
 				{/if}
 			</div>
@@ -292,8 +293,8 @@
 					size="sm"
 					iconOnly
 					disabled={refreshing || isDisconnectingAll}
-					aria-label="Refresh connections"
-					tooltip={refreshing ? 'Refreshing…' : 'Refresh'}
+					aria-label={m.common_refresh()}
+					tooltip={refreshing ? m.common_refreshing() : m.common_refresh()}
 					onclick={handleRefresh}
 				>
 					<PhIcon name="arrows-clockwise" size={15} class={refreshing ? 'animate-spin' : ''} />
@@ -308,11 +309,11 @@
 						onclick={handleDisconnectAll}
 					>
 						<PhIcon name="power" size={14} />
-						<span>{isDisconnectingAll ? 'Disconnecting…' : 'Disconnect all'}</span>
+						<span>{isDisconnectingAll ? m.active_conns_disconnecting() : m.active_conns_disconnect_all()}</span>
 					</Button>
 				{/if}
 
-				<Button variant="ghost" iconOnly aria-label="Close" tooltip="Close" onclick={onClose}>
+				<Button variant="ghost" iconOnly aria-label={m.common_close()} tooltip={m.common_close()} onclick={onClose}>
 					<PhIcon name="x" />
 				</Button>
 			</div>
@@ -325,7 +326,7 @@
 			items={tabItems}
 			value={activeTab}
 			role="tablist"
-			ariaLabel="Connection view"
+			ariaLabel={m.active_conns_title()}
 			onChange={(id) => {
 				initializedTab = true;
 				activeTab = id as ViewTab;
@@ -336,8 +337,8 @@
 			<SearchInput
 				bind:value={search}
 				size="sm"
-				placeholder="Filter connections…"
-				ariaLabel="Filter connections"
+				placeholder={m.active_conns_filter_placeholder()}
+				ariaLabel={m.active_conns_filter_placeholder()}
 			/>
 		</div>
 	</div>
@@ -352,7 +353,7 @@
 						variant="ghost"
 						size="xs"
 						iconOnly
-						aria-label="Dismiss message"
+						aria-label={m.common_close()}
 						onclick={() => (feedback = null)}
 					>
 						<PhIcon name="x" size={12} />
@@ -363,42 +364,42 @@
 
 		{#if activeTab === 'active'}
 			{#if !initializedTab && refreshing && totalActiveCount === 0}
-				<div class="py-10 text-center text-xs text-ink-muted">Loading active connections…</div>
+				<div class="py-10 text-center text-xs text-ink-muted">{m.active_conns_loading()}</div>
 			{:else if totalActiveCount === 0}
 				<EmptyState
-					title="No active sessions"
-					description="Database pools and SSH tunnels appear here once connected."
+					title={m.active_conns_empty_title()}
+					description={m.active_conns_empty_desc()}
 				>
 					<div class="flex flex-wrap items-center justify-center gap-2">
 						{#if store.dbConnections.length > 0}
 							<Button size="sm" onclick={() => { initializedTab = true; activeTab = 'databases'; }}>
 								<PhIcon name="database" size={14} />
-								<span>Browse databases</span>
+								<span>{m.active_conns_browse_dbs()}</span>
 							</Button>
 						{/if}
 						{#if store.sshConnections.length > 0}
 							<Button size="sm" onclick={() => { initializedTab = true; activeTab = 'ssh'; }}>
 								<PhIcon name="terminal" size={14} />
-								<span>Browse SSH servers</span>
+								<span>{m.active_conns_browse_ssh()}</span>
 							</Button>
 						{/if}
 						{#if store.dbConnections.length === 0 && store.sshConnections.length === 0}
 							<Button size="sm" variant="primary" onclick={() => openInSettings()}>
-								<span>Add connection in Settings</span>
+								<span>{m.active_conns_add_in_settings()}</span>
 							</Button>
 						{/if}
 					</div>
 				</EmptyState>
 			{:else if filteredActiveDb.length === 0 && filteredActiveSsh.length === 0}
-				<EmptyState compact description="No active sessions match that filter.">
-					<Button size="sm" onclick={() => (search = '')}>Clear filter</Button>
+				<EmptyState compact description={m.active_conns_no_match()}>
+					<Button size="sm" onclick={() => (search = '')}>{m.common_clear_filter()}</Button>
 				</EmptyState>
 			{:else}
 				<div class="space-y-5">
 					{#if filteredActiveDb.length > 0}
 						<section>
 							<div class="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink-muted">
-								<span class="tabular-nums">Database sessions ({filteredActiveDb.length})</span>
+								<span class="tabular-nums">{m.active_conns_db_sessions({ count: String(filteredActiveDb.length) })}</span>
 							</div>
 							<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
 								{#each filteredActiveDb as dbSession (dbSession.key)}

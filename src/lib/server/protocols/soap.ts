@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import * as soap from 'soap';
 import type { IExOptions, IHeaders } from 'soap/lib/types';
@@ -341,7 +342,7 @@ export class SoapProtocolAdapter implements ProtocolAdapter {
 			| undefined;
 
 		if (typeof invoker !== 'function') {
-			throw new Error(`SOAP operation "${operationName}" not found on WSDL client.`);
+			throw new Error(i18n.srv_soap_op_not_found({ op: operationName }));
 		}
 
 		const [resultObj, rawResponse] = await invoker.call(client, args);

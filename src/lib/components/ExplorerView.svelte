@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { HttpMethod } from '$lib/types/workspace';
 	import { buildCurlCommand } from '$lib/utils/curl';
@@ -42,11 +43,11 @@
 	let subTabItems = $derived.by((): TabItem[] => {
 		if (!ep || !api) return [];
 		const items: TabItem[] = [
-			{ id: 'params', label: 'Parameters', count: ep.params.length },
-			{ id: 'headers', label: 'Headers', count: (ep.headers?.length ?? 0) + (api.headers?.length ?? 0) }
+			{ id: 'params', label: m.explorer_tab_parameters(), count: ep.params.length },
+			{ id: 'headers', label: m.explorer_tab_headers(), count: (ep.headers?.length ?? 0) + (api.headers?.length ?? 0) }
 		];
 		if (ep.method !== 'GET') {
-			items.push({ id: 'body', label: 'Body' });
+			items.push({ id: 'body', label: m.explorer_tab_body() });
 		}
 		return items;
 	});
@@ -171,7 +172,7 @@
 			id: `ep_${uid()}`,
 			method: api.protocol === 'soap' ? 'SOAP' : 'GET',
 			path: '/new-endpoint',
-			name: 'New endpoint',
+			name: m.explorer_new_endpoint(),
 			params: []
 		});
 		store.epIndex = api.endpoints.length - 1;
@@ -252,10 +253,10 @@
 	<Sidebar
 		collapsed={store.sidebarCollapsed.explorer}
 		onToggleCollapse={() => store.toggleSidebar('explorer')}
-		expandLabel="Expand endpoints sidebar"
-		collapseLabel="Collapse sidebar"
-		title="Endpoints"
-		addLabel="Add endpoint"
+		expandLabel={m.explorer_expand_sidebar()}
+		collapseLabel={m.explorer_collapse_sidebar()}
+		title={m.explorer_endpoints()}
+		addLabel={m.explorer_add_endpoint()}
 		onAdd={addEndpoint}
 		bind:search={endpointFilter}
 		bind:searchInputEl
@@ -265,15 +266,15 @@
 			searchHighlightIdx = 0;
 		}}
 		onSearchBlur={() => (searchFocused = false)}
-		searchPlaceholder="Search endpoints…"
-		searchAriaLabel="Search endpoints"
+		searchPlaceholder={m.explorer_search_endpoints_placeholder()}
+		searchAriaLabel={m.explorer_search_endpoints()}
 	>
 		{#snippet top()}
 			<WorkspaceSidebarHeader {store} />
 		{/snippet}
 		{#if api}
 			{#if filteredEndpoints.length === 0 && endpointFilter.trim()}
-				<EmptyState compact description="No matching endpoints." />
+				<EmptyState compact description={m.explorer_no_matching_endpoints()} />
 			{:else}
 				{#each filteredEndpoints as { item, idx }, listIdx (`${item.id || 'ep'}-${idx}`)}
 					{@const isKbHighlighted = searchFocused && listIdx === searchHighlightIdx}
@@ -301,7 +302,7 @@
 				<div class="flex min-w-0 flex-1 items-center gap-2">
 					<Select
 						class="w-method-select flex-none font-medium"
-						aria-label="Method"
+						aria-label={m.explorer_method()}
 						options={methodOptions}
 						value={ep.method}
 						onChange={(val) => {
@@ -313,7 +314,7 @@
 					<Input
 						mono
 						class="flex-1"
-						aria-label="Path"
+						aria-label={m.explorer_path()}
 						autocomplete="off"
 						spellcheck={false}
 						value={ep.path}
@@ -326,8 +327,8 @@
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label="Copy request as cURL"
-						tooltip={copiedCurl ? 'Copied cURL' : 'Copy as cURL'}
+						aria-label={m.explorer_copy_curl_aria()}
+						tooltip={copiedCurl ? m.explorer_copied_curl() : m.explorer_copy_curl()}
 						onclick={copyCurl}
 					>
 						<PhIcon
@@ -341,13 +342,13 @@
 					<Button
 						variant="accent"
 						tooltip={store.formatKeybind('action.runPrimary')
-							? `Send (${store.formatKeybind('action.runPrimary')})`
-							: 'Send request'}
+							? m.explorer_send_with_key({ key: store.formatKeybind('action.runPrimary') })
+							: m.explorer_send_request()}
 						disabled={store.responseLoading}
 						onclick={() => store.sendRequest()}
 					>
 						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
-						<span>Send</span>
+						<span>{m.explorer_send()}</span>
 					</Button>
 				</div>
 			</Toolbar>
@@ -364,8 +365,8 @@
 
 			<div class="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-3">
 				<Field
-					label="Credential"
-					hint={viaConn ? `through ${viaConn.name}` : undefined}
+					label={m.explorer_credential()}
+					hint={viaConn ? m.explorer_through({ name: viaConn.name }) : undefined}
 					class="mb-3"
 				>
 					<CredentialPicker
@@ -375,7 +376,7 @@
 						adhocQueryId={store.adhocQueryId}
 						adhocQueryParams={store.data.queries.find((q) => q.id === store.adhocQueryId)?.cache}
 						adhocQueryTag={store.adhocQueryTag}
-						ariaLabel="Explorer credential"
+						ariaLabel={m.explorer_credential_aria()}
 						onChange={(next) => {
 							store.activeCredId = next.credentialId;
 							store.activeCredTag = next.credentialTag || '';
@@ -406,8 +407,8 @@
 						{#each ep.params as param, idx (idx)}
 							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 								<Input
-									aria-label="Name"
-									placeholder="name"
+									aria-label={m.explorer_name()}
+									placeholder={m.explorer_name_placeholder()}
 									autocomplete="off"
 									spellcheck={false}
 									value={param.key}
@@ -417,8 +418,8 @@
 									}}
 								/>
 								<Input
-									aria-label="Value"
-									placeholder="value"
+									aria-label={m.explorer_value()}
+									placeholder={m.explorer_value_placeholder()}
 									autocomplete="off"
 									spellcheck={false}
 									value={param.value}
@@ -431,8 +432,8 @@
 									variant="ghost"
 									iconOnly
 									class="row-action"
-									aria-label="Remove parameter"
-									tooltip="Remove parameter"
+									aria-label={m.explorer_remove_parameter()}
+									tooltip={m.explorer_remove_parameter()}
 									onclick={() => removeParameter(idx)}
 								>
 									<PhIcon name="x" />
@@ -441,19 +442,19 @@
 						{/each}
 						<Button variant="ghost" onclick={addParameter}>
 							<PhIcon name="plus" />
-							<span>Add parameter</span>
+							<span>{m.explorer_add_parameter()}</span>
 						</Button>
 					</div>
 				{:else if activeSubTab === 'headers'}
 					<div>
 						<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
-							<span>Request headers</span>
-							<em class="text-xs not-italic opacity-90">overrides API headers</em>
+							<span>{m.explorer_request_headers()}</span>
+							<em class="text-xs not-italic opacity-90">{m.explorer_overrides_api_headers()}</em>
 						</div>
 						{#each ep.headers ?? [] as header, idx (idx)}
 							<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 								<Input
-									aria-label="Request header name"
+									aria-label={m.explorer_request_header_name()}
 									placeholder="Header-Name"
 									autocomplete="off"
 									spellcheck={false}
@@ -464,8 +465,8 @@
 									}}
 								/>
 								<Input
-									aria-label="Request header value"
-									placeholder="value or {'{cred}'}"
+									aria-label={m.explorer_request_header_value()}
+									placeholder={m.explorer_value_or_cred({ token: '{cred}' })}
 									autocomplete="off"
 									spellcheck={false}
 									value={header.value}
@@ -478,8 +479,8 @@
 									variant="ghost"
 									iconOnly
 									class="row-action"
-									aria-label="Remove request header"
-									tooltip="Remove header"
+									aria-label={m.explorer_remove_request_header()}
+									tooltip={m.explorer_remove_header()}
 									onclick={() => removeEndpointHeader(idx)}
 								>
 									<PhIcon name="x" />
@@ -488,18 +489,18 @@
 						{/each}
 						<Button variant="ghost" onclick={addEndpointHeader}>
 							<PhIcon name="plus" />
-							<span>Add header</span>
+							<span>{m.explorer_add_header()}</span>
 						</Button>
 
 						<div class="mt-5 pt-4 shadow-inset-top">
 							<div class="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
-								<span>API headers (all endpoints)</span>
-								<em class="text-xs not-italic opacity-90">applied across {api.name}</em>
+								<span>{m.explorer_api_headers_all()}</span>
+								<em class="text-xs not-italic opacity-90">{m.explorer_applied_across({ name: api.name })}</em>
 							</div>
 							{#each api.headers ?? [] as apiHeader, idx (idx)}
 								<div class="row-reveal mb-1.5 grid grid-cols-row-c3 items-center gap-2">
 									<Input
-										aria-label="API header name"
+										aria-label={m.explorer_api_header_name()}
 										placeholder="Header-Name"
 										autocomplete="off"
 										spellcheck={false}
@@ -510,8 +511,8 @@
 										}}
 									/>
 									<Input
-										aria-label="API header value"
-										placeholder="value or {'{cred}'}"
+										aria-label={m.explorer_api_header_value()}
+										placeholder={m.explorer_value_or_cred({ token: '{cred}' })}
 										autocomplete="off"
 										spellcheck={false}
 										value={apiHeader.value}
@@ -524,8 +525,8 @@
 										variant="ghost"
 										iconOnly
 										class="row-action"
-										aria-label="Remove API header"
-										tooltip="Remove API header"
+										aria-label={m.explorer_remove_api_header()}
+										tooltip={m.explorer_remove_api_header()}
 										onclick={() => removeApiHeader(idx)}
 									>
 										<PhIcon name="x" />
@@ -534,7 +535,7 @@
 							{/each}
 							<Button variant="ghost" onclick={addApiHeader}>
 								<PhIcon name="plus" />
-								<span>Add API header</span>
+								<span>{m.explorer_add_api_header()}</span>
 							</Button>
 						</div>
 					</div>
@@ -545,7 +546,7 @@
 							surface="field"
 							lineWrapping
 							class="min-h-56 max-h-96"
-							ariaLabel="Body"
+							ariaLabel={m.explorer_body()}
 							value={ep.body || ''}
 							onChange={(val) => {
 								ep.body = val;
@@ -561,7 +562,7 @@
 				{/if}
 			</div>
 		{:else}
-			<EmptyState description="No endpoint selected." />
+			<EmptyState description={m.explorer_no_endpoint_selected()} />
 		{/if}
 	</Sheet>
 

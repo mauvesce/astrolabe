@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 
 const execFileAsync = promisify(execFile);
@@ -70,9 +71,7 @@ async function pickDirectoryNative(): Promise<{ path: string | null; cancelled: 
 			if (kCode === 1) {
 				return { path: null, cancelled: true };
 			}
-			throw new Error(
-				'No native folder picker (zenity or kdialog) is available. Please enter the directory path manually.'
-			);
+			throw new Error(i18n.api_err_ws_no_folder_picker());
 		}
 	}
 }
@@ -86,7 +85,7 @@ export const POST: RequestHandler = async () => {
 			{
 				path: null,
 				cancelled: false,
-				error: err instanceof Error ? err.message : 'Failed to open native folder picker.'
+				error: err instanceof Error ? err.message : i18n.api_err_ws_open_folder_picker()
 			},
 			{ status: 500 }
 		);

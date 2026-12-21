@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerIndexOrder } from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
 	import { Button, Select, type SelectOption } from '../ui';
@@ -20,15 +21,17 @@
 		availableColumns,
 		selected,
 		showOrder = false,
-		label = 'Columns',
+		label,
 		onChange
 	}: Props = $props();
 
-	const orderOptions: SelectOption[] = [
-		{ value: 'NONE', label: 'Default (None)', icon: 'minus' },
-		{ value: 'ASC', label: 'Ascending (ASC)', icon: 'sort-ascending' },
-		{ value: 'DESC', label: 'Descending (DESC)', icon: 'sort-descending' }
-	];
+	let effectiveLabel = $derived(label ?? m.dbe_schema_col_label_default());
+
+	let orderOptions = $derived<SelectOption[]>([
+		{ value: 'NONE', label: m.dbe_schema_order_none(), icon: 'minus' },
+		{ value: 'ASC', label: m.dbe_schema_order_asc(), icon: 'sort-ascending' },
+		{ value: 'DESC', label: m.dbe_schema_order_desc(), icon: 'sort-descending' }
+	]);
 
 	let cleanAvailable = $derived(availableColumns.filter((name) => Boolean(name.trim())));
 	let canAppend = $derived(cleanAvailable.length > 0 && selected.length < cleanAvailable.length);
@@ -70,7 +73,7 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-	<span class="text-xs text-ink-muted">{label}:</span>
+	<span class="text-xs text-ink-muted">{effectiveLabel}:</span>
 
 	{#each selected as spec, idx (idx)}
 		<div class="inline-flex items-center gap-1">
@@ -78,10 +81,10 @@
 				size="sm"
 				mono
 				searchable
-				searchPlaceholder="Search columns…"
-				placeholder="Select column…"
+				searchPlaceholder={m.db_imp_search_cols()}
+				placeholder={m.dbe_schema_select_col()}
 				class="w-40"
-				aria-label={`Column ${idx + 1}`}
+				aria-label={m.dbe_schema_col_num_aria({ num: String(idx + 1) })}
 				options={optionsForSlot(idx)}
 				value={spec.name}
 				onChange={(v) => updateName(idx, v)}
@@ -91,8 +94,8 @@
 					size="sm"
 					iconOnly
 					class="w-8 justify-center !px-0"
-					aria-label={`Sort order for column ${idx + 1}`}
-					tooltip={`Sort order: ${spec.order ?? 'NONE'}`}
+					aria-label={m.dbe_schema_sort_order_aria({ num: String(idx + 1) })}
+					tooltip={m.dbe_schema_sort_order_tip({ order: spec.order ?? 'NONE' })}
 					options={orderOptions}
 					value={spec.order ?? 'NONE'}
 					onChange={(v) => updateOrder(idx, v as DbExplorerIndexOrder)}
@@ -103,8 +106,10 @@
 				size="xs"
 				iconOnly
 				danger
-				aria-label={spec.name ? `Remove column ${spec.name}` : `Remove column ${idx + 1}`}
-				tooltip="Remove column"
+				aria-label={spec.name
+					? m.dbe_schema_remove_col_named({ name: spec.name })
+					: m.dbe_schema_remove_col_num({ num: String(idx + 1) })}
+				tooltip={m.dbe_schema_remove_col_tip()}
 				onclick={() => removeAt(idx)}
 			>
 				<PhIcon name="x" size={12} />
@@ -121,8 +126,8 @@
 		size="sm"
 		iconOnly
 		disabled={!canAppend}
-		aria-label="Add column"
-		tooltip={canAppend ? 'Add column' : 'All columns added'}
+		aria-label={m.dbe_schema_add_col()}
+		tooltip={canAppend ? m.dbe_schema_add_col() : m.dbe_schema_all_cols_added()}
 		onclick={appendSlot}
 	>
 		<PhIcon name="plus" size={14} />

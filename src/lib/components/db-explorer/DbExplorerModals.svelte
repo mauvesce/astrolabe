@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { EditorView } from 'codemirror';
+	import * as m from '$lib/paraglide/messages';
 	import {
 		buildSqlSchemaCatalog,
 		createSqlIntelligenceExtension,
@@ -44,26 +45,26 @@
 	});
 
 	let dbModalDdl = $derived.by(() => {
-		const m = explorer.dbModal;
-		if (!m) return '';
-		const engine = explorer.getConnection(m.connectionId)?.engine ?? 'postgres';
+		const dbm = explorer.dbModal;
+		if (!dbm) return '';
+		const engine = explorer.getConnection(dbm.connectionId)?.engine ?? 'postgres';
 		return generateDatabaseDdl({
-			mode: m.mode,
+			mode: dbm.mode,
 			engine,
 			original:
-				m.mode === 'edit'
+				dbm.mode === 'edit'
 					? {
-							name: m.originalName || m.name,
-							encoding: m.originalEncoding ?? m.encoding,
-							collation: m.originalCollation ?? m.collation,
-							owner: m.originalOwner ?? ''
+							name: dbm.originalName || dbm.name,
+							encoding: dbm.originalEncoding ?? dbm.encoding,
+							collation: dbm.originalCollation ?? dbm.collation,
+							owner: dbm.originalOwner ?? ''
 						}
 					: undefined,
 			draft: {
-				name: m.name,
-				encoding: m.encoding,
-				collation: m.collation,
-				owner: m.owner
+				name: dbm.name,
+				encoding: dbm.encoding,
+				collation: dbm.collation,
+				owner: dbm.owner
 			}
 		});
 	});
@@ -128,34 +129,34 @@
 
 	let schemaInitialSnapshot = $state<string>('');
 	$effect(() => {
-		const m = explorer.schemaModal;
-		if (m?.open) {
-			schemaInitialSnapshot = untrack(() => JSON.stringify($state.snapshot(m.draft)));
+		const sm = explorer.schemaModal;
+		if (sm?.open) {
+			schemaInitialSnapshot = untrack(() => JSON.stringify($state.snapshot(sm.draft)));
 		} else {
 			schemaInitialSnapshot = '';
 		}
 	});
 
 	let schemaModalDirty = $derived.by(() => {
-		const m = explorer.schemaModal;
-		if (!m?.open) return false;
-		if (m.isNew) {
-			return JSON.stringify($state.snapshot(m.draft)) !== schemaInitialSnapshot;
+		const sm = explorer.schemaModal;
+		if (!sm?.open) return false;
+		if (sm.isNew) {
+			return JSON.stringify($state.snapshot(sm.draft)) !== schemaInitialSnapshot;
 		}
 		return explorer.hasUnsavedSchemaChanges();
 	});
 
 	let dbModalDirty = $derived.by(() => {
-		const m = explorer.dbModal;
-		if (!m?.open) return false;
-		if (m.mode === 'create') {
-			return Boolean(m.name.trim() || m.owner.trim());
+		const dbm = explorer.dbModal;
+		if (!dbm?.open) return false;
+		if (dbm.mode === 'create') {
+			return Boolean(dbm.name.trim() || dbm.owner.trim());
 		}
 		return (
-			m.name !== (m.originalName ?? '') ||
-			m.encoding !== (m.originalEncoding ?? '') ||
-			m.collation !== (m.originalCollation ?? '') ||
-			m.owner !== (m.originalOwner ?? '')
+			dbm.name !== (dbm.originalName ?? '') ||
+			dbm.encoding !== (dbm.originalEncoding ?? '') ||
+			dbm.collation !== (dbm.originalCollation ?? '') ||
+			dbm.owner !== (dbm.originalOwner ?? '')
 		);
 	});
 
@@ -201,11 +202,13 @@
 		size="full"
 		showClose={false}
 		dirty={schemaModalDirty}
-		confirmDiscardTitle={explorer.schemaModal.isNew ? 'Discard new table?' : 'Discard schema changes?'}
+		confirmDiscardTitle={explorer.schemaModal.isNew
+			? m.dbe_modal_discard_new_table_title()
+			: m.dbe_modal_discard_schema_title()}
 		confirmDiscardMessage={explorer.schemaModal.isNew
-			? 'Closing the table creator will discard your unsaved table definition.'
-			: `"${explorer.schemaModal.draft.name}" has unapplied schema edits that will be lost if you close.`}
-		confirmDiscardLabel="Discard & Close"
+			? m.dbe_modal_discard_new_table_msg()
+			: m.dbe_modal_discard_schema_msg({ name: explorer.schemaModal.draft.name })}
+		confirmDiscardLabel={m.dbe_modal_discard_close()}
 		onClose={() => explorer.closeSchemaModal(true)}
 	>
 		<DbExplorerSchemaView
@@ -240,11 +243,11 @@
 			<Button
 				onclick={async () => {
 					await navigator.clipboard?.writeText(ddl.sql);
-					explorer.showToast('Copied DDL to clipboard', 'info');
+					explorer.showToast(m.dbe_modal_copied_ddl_toast(), 'info');
 				}}
 			>
 				<PhIcon name="copy" size={14} />
-				<span>Copy SQL</span>
+				<span>{m.dbe_explain_copy_sql()}</span>
 			</Button>
 			<Button
 				variant="primary"
@@ -258,7 +261,7 @@
 				}}
 			>
 				<PhIcon name="terminal" size={14} />
-				<span>Open in console</span>
+				<span>{m.dbe_view_open_in_console()}</span>
 			</Button>
 		{/snippet}
 	</Modal>
@@ -266,43 +269,45 @@
 
 <!-- Create / Edit Database Modal -->
 {#if explorer.dbModal?.open}
-	{@const m = explorer.dbModal}
+	{@const dbm = explorer.dbModal}
 	<Modal
 		bind:this={dbModalRef}
 		open={true}
-		title={m.mode === 'create' ? 'Create database' : `Edit database · ${m.originalName}`}
+		title={dbm.mode === 'create'
+			? m.dbe_modal_create_db_title()
+			: m.dbe_modal_edit_db_title({ name: dbm.originalName ?? '' })}
 		size="sm"
 		dirty={dbModalDirty}
 		onClose={() => (explorer.dbModal = null)}
 	>
 		<div class="space-y-3 p-5">
-			<Field label="Database name">
-				<Input mono placeholder="e.g. analytics_eu" bind:value={m.name} />
+			<Field label={m.dbe_modal_db_name_label()}>
+				<Input mono placeholder={m.dbe_modal_db_name_placeholder()} bind:value={dbm.name} />
 			</Field>
 			<div class="grid grid-cols-2 gap-3">
-				<Field label="Encoding / Charset">
-					<Input mono bind:value={m.encoding} />
+				<Field label={m.dbe_modal_encoding_label()}>
+					<Input mono bind:value={dbm.encoding} />
 				</Field>
-				<Field label="Collation">
-					<Input mono bind:value={m.collation} />
+				<Field label={m.dbe_modal_collation_label()}>
+					<Input mono bind:value={dbm.collation} />
 				</Field>
 			</div>
-			<Field label="Owner (optional)">
-				<Input mono bind:value={m.owner} />
+			<Field label={m.dbe_modal_owner_label()}>
+				<Input mono bind:value={dbm.owner} />
 			</Field>
 			<div class="pt-1">
-				<div class="mb-1 text-xs font-medium text-ink-muted">DDL Preview</div>
+				<div class="mb-1 text-xs font-medium text-ink-muted">{m.dbe_modal_ddl_preview()}</div>
 				<pre class="overflow-auto rounded-r1 bg-field p-2.5 font-mono text-xs text-ink">{dbModalDdl}</pre>
 			</div>
 		</div>
 		{#snippet footer()}
-			<Button onclick={() => dbModalRef?.requestClose()}>Cancel</Button>
+			<Button onclick={() => dbModalRef?.requestClose()}>{m.common_cancel()}</Button>
 			<Button
 				variant="primary"
-				disabled={!m.name.trim()}
+				disabled={!dbm.name.trim()}
 				onclick={() => explorer.saveDatabaseModal()}
 			>
-				{m.mode === 'create' ? 'Create database' : 'Save changes'}
+				{dbm.mode === 'create' ? m.dbe_modal_create_db_title() : m.db_ws_save_btn()}
 			</Button>
 		{/snippet}
 	</Modal>
@@ -312,7 +317,7 @@
 {#if explorer.visibleDbModal?.open && visibleConn}
 	<Modal
 		open={true}
-		title={`Visible databases · ${visibleConn.name}`}
+		title={m.dbe_modal_visible_dbs_title({ name: visibleConn.name })}
 		size="xs"
 		onClose={() => {
 			visFilter = '';
@@ -324,15 +329,15 @@
 				<SearchInput
 					bind:value={visFilter}
 					size="sm"
-					placeholder="Filter databases…"
-					ariaLabel="Filter databases"
+					placeholder={m.dbe_modal_filter_dbs_placeholder()}
+					ariaLabel={m.dbe_modal_filter_dbs_aria()}
 				/>
 			{/if}
 			<div class="max-h-64 divide-y divide-line overflow-y-auto rounded-r1 bg-field px-2">
 				{#if visibleConn.loadingDatabases}
-					<div class="py-4 text-center text-xs text-ink-muted">Loading databases…</div>
+					<div class="py-4 text-center text-xs text-ink-muted">{m.dbe_sb_loading_dbs()}</div>
 				{:else if filteredVisibleDbs.length === 0}
-					<div class="py-4 text-center text-xs text-ink-muted">No databases found.</div>
+					<div class="py-4 text-center text-xs text-ink-muted">{m.dbe_modal_no_dbs_found()}</div>
 				{:else}
 					{#each filteredVisibleDbs as d (d.name)}
 						<label class="flex cursor-pointer items-center justify-between gap-2 py-2 text-xs">
@@ -373,7 +378,7 @@
 					}
 				}}
 			>
-				Show all
+				{m.dbe_modal_show_all()}
 			</Button>
 			<Button
 				variant="primary"
@@ -382,7 +387,7 @@
 					explorer.visibleDbModal = null;
 				}}
 			>
-				Done
+				{m.sql_export_done()}
 			</Button>
 		{/snippet}
 	</Modal>
@@ -394,17 +399,19 @@
 	<Modal
 		bind:this={cfModalRef}
 		open={true}
-		title={cf.mode === 'create' ? 'New Custom From' : `Edit Custom From · ${cf.name}`}
+		title={cf.mode === 'create'
+			? m.dbe_modal_new_cf_title()
+			: m.dbe_modal_edit_cf_title({ name: cf.name })}
 		size="md"
 		dirty={cfModalDirty}
 		onClose={() => (explorer.customFromModal = null)}
 	>
 		<div class="space-y-3 p-5">
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-				<Field label="Virtual table name">
-					<Input mono placeholder="e.g. orders_with_users" bind:value={cf.name} />
+				<Field label={m.dbe_modal_virtual_table_label()}>
+					<Input mono placeholder={m.dbe_modal_virtual_table_placeholder()} bind:value={cf.name} />
 				</Field>
-				<Field label="Connection">
+				<Field label={m.db_imp_connection()}>
 					<Select
 						searchable
 						options={cfConnOptions}
@@ -423,7 +430,7 @@
 						}}
 					/>
 				</Field>
-				<Field label="Database">
+				<Field label={m.db_imp_database()}>
 					<Select
 						mono
 						searchable
@@ -434,8 +441,8 @@
 				</Field>
 			</div>
 
-			<Field label="Description">
-				<Input placeholder="Optional note about this join" bind:value={cf.description} />
+			<Field label={m.dbe_modal_description_label()}>
+				<Input placeholder={m.dbe_modal_cf_desc_placeholder()} bind:value={cf.description} />
 			</Field>
 
 			<div>
@@ -448,18 +455,18 @@
 					surface="field"
 					lineWrapping
 					class="h-44"
-					ariaLabel="Custom from SQL definition"
+					ariaLabel={m.dbe_modal_cf_sql_aria()}
 				/>
 			</div>
 		</div>
 		{#snippet footer()}
-			<Button onclick={() => cfModalRef?.requestClose()}>Cancel</Button>
+			<Button onclick={() => cfModalRef?.requestClose()}>{m.common_cancel()}</Button>
 			<Button
 				variant="primary"
 				disabled={!cf.name.trim() || !cf.sql.trim()}
 				onclick={() => explorer.saveCustomFromModal()}
 			>
-				{cf.mode === 'create' ? 'Save & Open' : 'Save changes'}
+				{cf.mode === 'create' ? m.dbe_modal_save_open() : m.db_ws_save_btn()}
 			</Button>
 		{/snippet}
 	</Modal>
@@ -471,7 +478,7 @@
 	<Modal
 		bind:this={sqModalRef}
 		open={true}
-		title="Save SQL query"
+		title={m.dbe_modal_save_query_title()}
 		size="xs"
 		dirty={Boolean(sq.name.trim())}
 		onClose={() => (explorer.saveQueryModal = null)}
@@ -483,12 +490,12 @@
 				explorer.confirmSaveQuery();
 			}}
 		>
-			<Field label="Query name">
-				<Input placeholder="e.g. Active enterprise accounts" bind:value={sq.name} />
+			<Field label={m.dbe_modal_query_name_label()}>
+				<Input placeholder={m.dbe_modal_query_name_placeholder()} bind:value={sq.name} />
 			</Field>
 			<div class="mt-4 flex justify-end gap-2">
-				<Button onclick={() => sqModalRef?.requestClose()}>Cancel</Button>
-				<Button type="submit" variant="primary" disabled={!sq.name.trim()}>Save</Button>
+				<Button onclick={() => sqModalRef?.requestClose()}>{m.common_cancel()}</Button>
+				<Button type="submit" variant="primary" disabled={!sq.name.trim()}>{m.common_save()}</Button>
 			</div>
 		</form>
 	</Modal>

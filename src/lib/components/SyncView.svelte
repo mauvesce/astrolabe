@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { SyncTarget } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
@@ -388,9 +389,9 @@
 	<Sidebar
 		collapsed={store.sidebarCollapsed.sync}
 		onToggleCollapse={() => store.toggleSidebar('sync')}
-		expandLabel="Expand servers sidebar"
-		collapseLabel="Collapse sidebar"
-		title="Directories"
+		expandLabel={m.sync_expand_sidebar()}
+		collapseLabel={m.sync_collapse_sidebar()}
+		title={m.sync_directories_title()}
 	>
 		{#snippet top()}
 			<WorkspaceSidebarHeader {store} onOpenSyncSettings={() => openDirectoriesModal()} />
@@ -401,8 +402,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="Manage directories"
-					tooltip="Manage directories"
+					aria-label={m.sync_manage_directories()}
+					tooltip={m.sync_manage_directories()}
 					onclick={() => openDirectoriesModal()}
 				>
 					<PhIcon name="sliders" size={14} />
@@ -429,15 +430,15 @@
 									: ''}"
 								disabled={isMaster}
 								aria-label={isMaster
-									? 'Master directory'
+									? m.sync_master_dir_aria()
 									: target.enabled
-										? 'Disable sync to this directory'
-										: 'Enable sync to this directory'}
+										? m.sync_disable_dir_aria()
+										: m.sync_enable_dir_aria()}
 								data-tip={isMaster
-									? 'Source (master)'
+									? m.sync_source_master()
 									: target.enabled
-										? 'Enabled for sync (click to disable)'
-										: 'Disabled — excluded from sync (click to enable)'}
+										? m.sync_enabled_tip()
+										: m.sync_disabled_tip()}
 								onclick={() => toggleTargetEnabled(target)}
 							>
 								{#if isMaster}
@@ -457,15 +458,15 @@
 								type="button"
 								class="flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left"
 								data-tip={isMaster
-									? 'Current source (master)'
-									: 'Click to use as source (master)'}
+									? m.sync_current_master_tip()
+									: m.sync_use_as_master_tip()}
 								onclick={() => setMasterTarget(target.id)}
 							>
 								{#if isLocal}
 									<PhIcon name="folder" size={13} class="shrink-0 text-ink-muted" />
 								{/if}
 								<span class="min-w-0 flex-1 truncate {!target.enabled && !isMaster ? 'text-ink-muted' : 'text-ink'}">
-									{target.label || (isLocal ? target.workingDir || 'Local folder' : conn?.name || 'SSH server')}
+									{target.label || (isLocal ? target.workingDir || m.sync_local_folder() : conn?.name || m.sync_ssh_server())}
 								</span>
 							</button>
 
@@ -475,8 +476,8 @@
 									size="xs"
 									iconOnly
 									class="row-action text-ink-muted"
-									aria-label="Edit directory"
-									tooltip="Edit directory"
+									aria-label={m.sync_edit_directory()}
+									tooltip={m.sync_edit_directory()}
 									onclick={() => openDirectoriesModal(target.id)}
 								>
 									<PhIcon name="pencil-simple" size={13} />
@@ -487,10 +488,10 @@
 				{/each}
 			</div>
 		{:else}
-			<EmptyState compact description="No sync workspaces yet.">
+			<EmptyState compact description={m.sync_no_workspaces()}>
 				<Button size="sm" onclick={createSyncWorkspace}>
 					<PhIcon name="plus" size={14} />
-					<span>New sync workspace</span>
+					<span>{m.sync_new_workspace()}</span>
 				</Button>
 			</EmptyState>
 		{/if}
@@ -512,8 +513,8 @@
 							type="button"
 							class="inline-flex shrink-0 items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-[12.5px] font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink-strong active:scale-[0.98]"
 							data-tip={masterTarget.workingDir
-								? `Go to root (${masterTarget.workingDir})`
-								: 'Go to working directory root'}
+								? m.sync_go_to_root_dir({ dir: masterTarget.workingDir })
+								: m.sync_go_to_root()}
 							onclick={navigateToSyncRoot}
 						>
 							<PhIcon name="hard-drives" size={14} class="shrink-0 text-ink-muted" />
@@ -532,9 +533,9 @@
 							type="text"
 							bind:value={syncPathDraft}
 							class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-[12.5px] text-ink placeholder:text-ink-subtle focus:outline-none focus-visible:outline-none"
-							placeholder="Jump to path/to/dir or file… (Tab to browse)"
+							placeholder={m.sync_path_placeholder()}
 							role="combobox"
-							aria-label="Current directory or file path"
+							aria-label={m.sync_path_aria()}
 							aria-autocomplete="list"
 							aria-expanded={acOpen}
 							aria-controls="sync-path-suggestions"
@@ -568,8 +569,8 @@
 								iconOnly
 								class="shrink-0 text-acc"
 								disabled={store.syncLoading}
-								aria-label="Go to path"
-								tooltip="Jump to path (Enter)"
+								aria-label={m.sync_go_to_path_aria()}
+								tooltip={m.sync_jump_to_path_tip()}
 							>
 								<PhIcon name="arrow-right" size={14} />
 							</Button>
@@ -580,17 +581,17 @@
 						<div
 							id="sync-path-suggestions"
 							role="listbox"
-							aria-label="Path suggestions"
+							aria-label={m.sync_path_suggestions_aria()}
 							class="overlay-bloom-cool absolute left-0 right-0 top-[calc(100%+4px)] z-40 max-h-72 overflow-y-auto rounded-[12px] border border-line-overlay bg-elevated p-1.5 shadow-pop"
 						>
 							{#if acLoading && acMatches.length === 0}
 								<div class="flex items-center gap-2 px-2.5 py-2 text-xs text-ink-subtle">
 									<PhIcon name="arrows-clockwise" size={13} class="animate-spin" />
-									<span>Listing /{parsedDraft.parentDir}…</span>
+									<span>{m.sync_listing_dir({ dir: parsedDraft.parentDir })}</span>
 								</div>
 							{:else if acMatches.length === 0}
 								<div class="px-2.5 py-2 text-xs text-ink-subtle">
-									No matching entries in /{parsedDraft.parentDir}
+									{m.sync_no_matching_entries({ dir: parsedDraft.parentDir })}
 								</div>
 							{:else}
 								{#each acMatches as entry, idx (entry.path)}
@@ -639,8 +640,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="Reload files"
-					tooltip="Reload files and comparison"
+					aria-label={m.sync_reload_files_aria()}
+					tooltip={m.sync_reload_files_tip()}
 					disabled={store.syncLoading || !hasConfiguredTarget}
 					onclick={() => store.refreshSyncCompare()}
 				>
@@ -652,20 +653,24 @@
 					size="sm"
 					disabled={store.syncPushing || (destinationTargets.length === 0 && !store.syncCustomMaster?.includeMaster)}
 					tooltip={destinationTargets.length === 0 && !store.syncCustomMaster?.includeMaster
-						? 'Add at least one destination server in the left pane to sync'
+						? m.sync_need_dest_tip()
 						: store.syncSelectedQueue.length > 0
-							? `Confirm & sync ${store.syncSelectedQueue.length} selected item${store.syncSelectedQueue.length === 1 ? '' : 's'}`
-							: `Confirm & sync ${store.syncCompare?.entryType === 'file' ? 'selected file' : 'directory'}`}
+							? store.syncSelectedQueue.length === 1
+								? m.sync_confirm_queue_one()
+								: m.sync_confirm_queue_other({ count: String(store.syncSelectedQueue.length) })
+							: store.syncCompare?.entryType === 'file'
+								? m.sync_confirm_file_tip()
+								: m.sync_confirm_dir_tip()}
 					onclick={() => openConfirmSync()}
 				>
 					<PhIcon name="paper-plane-tilt" size={14} />
 					<span class="tabular-nums">
 						{#if store.syncPushing}
-							Syncing…
+							{m.sync_syncing()}
 						{:else if enabledTargetsCount > 0}
-							Sync ({enabledTargetsCount})
+							{m.sync_button_count({ count: String(enabledTargetsCount) })}
 						{:else}
-							Sync…
+							{m.sync_button_ellipsis()}
 						{/if}
 					</span>
 				</Button>
@@ -675,8 +680,8 @@
 				<SearchInput
 					bind:value={fileFilter}
 					size="md"
-					placeholder="Filter files in current folder…"
-					ariaLabel="Filter master files"
+					placeholder={m.sync_filter_files_placeholder()}
+					ariaLabel={m.sync_filter_files_aria()}
 				/>
 			</div>
 
@@ -703,7 +708,7 @@
 									disabled={store.syncLoading}
 									onclick={() => store.refreshSyncCompare()}
 								>
-									Retry
+									{m.sync_retry()}
 								</Button>
 								<Button
 									variant="ghost"
@@ -713,7 +718,7 @@
 										store.modal = 'settings';
 									}}
 								>
-									SSH settings
+									{m.sync_ssh_settings()}
 								</Button>
 							</div>
 						</div>
@@ -721,28 +726,28 @@
 				{:else if sw.targets.length === 0}
 					<EmptyState
 						compact
-						title="No directories yet"
-						description="Add an SSH server directory or a local folder to inspect and sync files."
+						title={m.sync_no_dirs_title()}
+						description={m.sync_no_dirs_desc()}
 					>
 						<Button size="sm" variant="primary" onclick={() => openDirectoriesModal()}>
 							<PhIcon name="sliders" size={14} />
-							<span>Manage directories</span>
+							<span>{m.sync_manage_directories()}</span>
 						</Button>
 					</EmptyState>
 				{:else if !hasConfiguredTarget}
 					<EmptyState
 						compact
-						description="Configure an SSH connection or local folder on a directory to load files."
+						description={m.sync_configure_dir_desc()}
 					>
 						<Button size="sm" onclick={() => openDirectoriesModal()}>
 							<PhIcon name="sliders" size={14} />
-							<span>Manage directories</span>
+							<span>{m.sync_manage_directories()}</span>
 						</Button>
 					</EmptyState>
 				{:else if filteredMasterEntries.length === 0}
 					<EmptyState
 						compact
-						description={fileFilter.trim() ? 'No files match that filter.' : 'This directory is empty.'}
+						description={fileFilter.trim() ? m.sync_no_matching_files() : m.sync_dir_empty()}
 					/>
 				{:else}
 					{#each filteredMasterEntries as entry (entry.path)}
@@ -760,10 +765,10 @@
 									? 'text-acc opacity-100'
 									: 'text-ink-muted opacity-40 hover:text-ink hover:opacity-100'}"
 								aria-label={isQueued
-									? `Remove ${entry.name} from sync selection`
-									: `Select ${entry.name} for sync`}
+									? m.sync_remove_from_selection_aria({ name: entry.name })
+									: m.sync_select_for_sync_aria({ name: entry.name })}
 								aria-pressed={isQueued}
-								data-tip={isQueued ? 'Remove from sync selection' : 'Select for batch sync'}
+								data-tip={isQueued ? m.sync_remove_from_selection_tip() : m.sync_select_batch_tip()}
 								onclick={() => store.toggleSyncQueueItem(entry.path, entry.type)}
 							>
 								<PhIcon name={isQueued ? 'check-square' : 'square'} size={15} />
@@ -808,16 +813,16 @@
 				<div class="flex h-1/4 min-h-28 shrink-0 flex-col overflow-hidden shadow-inset-top">
 					<div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
 						<span class="font-semibold text-ink-muted tabular-nums">
-							Selected ({store.syncSelectedQueue.length})
+							{m.sync_selected_count({ count: String(store.syncSelectedQueue.length) })}
 						</span>
 						<Button
 							variant="ghost"
 							size="xs"
 							class="text-ink-muted"
-							tooltip="Clear selected items"
+							tooltip={m.sync_clear_selected_tip()}
 							onclick={() => store.clearSyncQueue()}
 						>
-							Clear
+							{m.sync_clear()}
 						</Button>
 					</div>
 					<div class="min-h-0 flex-1 overflow-auto px-2 pb-1.5">
@@ -850,8 +855,8 @@
 									size="xs"
 									iconOnly
 									class="shrink-0 text-ink-muted"
-									aria-label="Remove {item.path}"
-									tooltip="Remove from selection"
+									aria-label={m.sync_remove_path_aria({ path: item.path })}
+									tooltip={m.sync_remove_path_tip()}
 									onclick={() => store.removeSyncQueueItem(item.path)}
 								>
 									<PhIcon name="x" size={12} />
@@ -892,10 +897,10 @@
 		</div>
 	{:else}
 		<Sheet class="grid place-items-center p-8 text-center text-ink-muted">
-			<EmptyState description="Create a Sync workspace to map directories across your SSH servers and compare diffs.">
+			<EmptyState description={m.sync_empty_workspace_desc()}>
 				<Button variant="primary" onclick={createSyncWorkspace}>
 					<PhIcon name="plus" size={15} />
-					<span>Create sync workspace</span>
+					<span>{m.sync_create_workspace()}</span>
 				</Button>
 			</EmptyState>
 		</Sheet>

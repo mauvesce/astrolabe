@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	deleteScenarioFile,
@@ -16,7 +17,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 	const workspace = await loadWorkspace();
 	const api = workspace.apis.find((a) => a.id === apiId);
 	if (!api) {
-		return json({ error: `API "${apiId}" not found` }, { status: 404 });
+		return json({ error: i18n.api_err_api_not_found({ apiId }) }, { status: 404 });
 	}
 	await saveScenario(api.slug, scenario, workspace.settings.dataDir);
 	return json({ ok: true, scenario });
@@ -31,7 +32,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const workspace = await loadWorkspace();
 		const api = workspace.apis.find((a) => a.id === apiId);
 		if (!api) {
-			return json({ error: `API "${apiId}" not found` }, { status: 404 });
+			return json({ error: i18n.api_err_api_not_found({ apiId }) }, { status: 404 });
 		}
 		const scenario = await duplicateScenarioFile(
 			api.slug,
@@ -41,7 +42,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json({ ok: true, scenario });
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Failed to duplicate scenario' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_scen_dup_failed() },
 			{ status: 400 }
 		);
 	}
@@ -52,7 +53,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 	const workspace = await loadWorkspace();
 	const api = workspace.apis.find((a) => a.id === apiId);
 	if (!api) {
-		return json({ error: `API "${apiId}" not found` }, { status: 404 });
+		return json({ error: i18n.api_err_api_not_found({ apiId }) }, { status: 404 });
 	}
 	await deleteScenarioFile(api.slug, scenarioId, workspace.settings.dataDir);
 	return json({ ok: true });

@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	ApiDefinition,
 	CredentialDefinition,
@@ -49,12 +50,12 @@ export async function executeApiRequest(input: ExecuteRequestInput): Promise<Res
 	const workspace = await loadWorkspace();
 	const api: ApiDefinition | undefined = workspace.apis.find((a) => a.id === input.apiId);
 	if (!api) {
-		throw new Error(`API "${input.apiId}" not found.`);
+		throw new Error(i18n.srv_fs_api_not_found({ id: input.apiId }));
 	}
 
 	const endpoint: EndpointDefinition | undefined = api.endpoints[input.endpointIndex];
 	if (!endpoint) {
-		throw new Error(`Endpoint index ${input.endpointIndex} not found on API "${api.name}".`);
+		throw new Error(i18n.srv_req_endpoint_idx_not_found({ index: input.endpointIndex, api: api.name }));
 	}
 
 	const isAdhoc = input.credentialId === 'q' && Boolean(input.adhocQueryId);
@@ -84,7 +85,7 @@ export async function executeApiRequest(input: ExecuteRequestInput): Promise<Res
 		);
 		const ssh = sshConnections.find((c) => c.id === credential.via);
 		if (!ssh) {
-			throw new Error(`SSH connection "${credential.via}" not found.`);
+			throw new Error(i18n.srv_ssh_conn_not_found({ id: credential.via }));
 		}
 		const target = resolveTargetHostPort(api, resolvedCredentials);
 		tunnel = await sshTunnelProvider.openTunnel(ssh, target.host, target.port, sshConnections);

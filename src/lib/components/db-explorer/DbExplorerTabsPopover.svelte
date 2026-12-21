@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type { DbExplorerTab } from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
@@ -190,8 +191,8 @@
 		iconOnly
 		aria-haspopup="listbox"
 		aria-expanded={open}
-		aria-label={`Open tabs (${explorer.tabs.length})`}
-		tooltip={`Open tabs (${explorer.tabs.length})`}
+		aria-label={m.dbe_tabs_open_count({ count: String(explorer.tabs.length) })}
+		tooltip={m.dbe_tabs_open_count({ count: String(explorer.tabs.length) })}
 		onclick={() => {
 			if (open) {
 				closeMenu(false);
@@ -209,7 +210,7 @@
 		use:portal
 		bind:this={menuEl}
 		role="dialog"
-		aria-label="Open tabs"
+		aria-label={m.dbe_tabs_open_aria()}
 		tabindex="-1"
 		in:subtleShift={MENU_IN}
 		out:subtleShift={MENU_OUT}
@@ -225,8 +226,8 @@
 					bind:value={query}
 					bind:inputEl={searchInputEl}
 					size="sm"
-					placeholder="Filter tabs…"
-					ariaLabel="Filter open tabs"
+					placeholder={m.dbe_tabs_filter_placeholder()}
+					ariaLabel={m.dbe_tabs_filter_aria()}
 				/>
 			</div>
 		{/if}
@@ -234,11 +235,11 @@
 		<div
 			bind:this={listEl}
 			role="listbox"
-			aria-label="Open tabs"
+			aria-label={m.dbe_tabs_open_aria()}
 			class="max-h-72 overflow-y-auto p-1"
 		>
 			{#if filteredTabs.length === 0}
-				<div class="px-3 py-4 text-center text-xs text-ink-muted">No matching tabs.</div>
+				<div class="px-3 py-4 text-center text-xs text-ink-muted">{m.dbe_tabs_no_match()}</div>
 			{:else}
 				{#each filteredTabs as tab, idx (tab.id)}
 					{@const isCurrent = tab.id === activeTabId}
@@ -269,7 +270,7 @@
 								{resolveLabel(tab)}
 							</span>
 							{#if dirty}
-								<span class="shrink-0 font-mono text-[11px] font-medium text-warn" title="Unsaved changes">*</span>
+								<span class="shrink-0 font-mono text-[11px] font-medium text-warn" title={m.dbe_tabs_unsaved_title()}>*</span>
 							{/if}
 						</button>
 
@@ -278,7 +279,7 @@
 							size="xs"
 							iconOnly
 							class="row-action shrink-0 text-ink-muted hover:text-ink"
-							aria-label={`Close ${tab.title}`}
+							aria-label={m.dbe_tabs_close_tab({ title: tab.title })}
 							onclick={(e) => {
 								e.stopPropagation();
 								explorer.closeTab(tab.id);
@@ -295,9 +296,9 @@
 		{#if explorer.tabs.length > 1}
 			<div class="flex items-center justify-end gap-1 px-1.5 py-1 shadow-inset-top">
 				{#if activeTabId}
-					<Button variant="ghost" size="xs" onclick={closeOtherTabs}>Close others</Button>
+					<Button variant="ghost" size="xs" onclick={closeOtherTabs}>{m.dbe_tabs_close_others()}</Button>
 				{/if}
-				<Button variant="ghost" size="xs" danger onclick={closeAllTabs}>Close all</Button>
+				<Button variant="ghost" size="xs" danger onclick={closeAllTabs}>{m.dbe_tabs_close_all()}</Button>
 			</div>
 		{/if}
 	</div>

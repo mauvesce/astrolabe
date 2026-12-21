@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import * as m from "$lib/paraglide/messages";
   import type { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import type { DbExplorerTab } from "$lib/types/db-explorer";
   import type {
@@ -201,11 +202,13 @@
     explorer.persistTabsToStorage();
   });
 
-  const pageSizeOptions: SelectOption[] = [25, 50, 100, 250].map((n) => ({
-    value: n,
-    label: `${n} rows`,
-    mono: false,
-  }));
+  let pageSizeOptions = $derived<SelectOption[]>(
+    [25, 50, 100, 250].map((n) => ({
+      value: n,
+      label: m.dbe_page_rows_option({ count: String(n) }),
+      mono: false,
+    })),
+  );
 
   // Schema-driven autocomplete suggestions for WHERE / GROUP BY / ORDER BY
   let activeColumns = $derived.by(() => {
@@ -295,20 +298,23 @@
     includeAllColumns = false,
   ): string {
     if (override) return override;
-    if (tab.kind === "console") return "Full query";
+    if (tab.kind === "console") return m.sql_export_scope_full_query();
     const kindLabel =
       tab.kind === "view"
-        ? "View"
+        ? m.dbe_view_scope_view()
         : tab.kind === "custom_from"
-          ? "Custom From"
-          : "Table";
+          ? m.dbe_view_scope_custom_from()
+          : m.dbe_view_scope_table();
     const modifiers: string[] = [];
-    if (tab.whereClause.trim()) modifiers.push("filtered");
-    if (tab.orderByClause.trim()) modifiers.push("sorted");
+    if (tab.whereClause.trim()) modifiers.push(m.dbe_view_mod_filtered());
+    if (tab.orderByClause.trim()) modifiers.push(m.dbe_view_mod_sorted());
     const colSummary = explorer.getTabColumnSummary(tab);
     if (!includeAllColumns && colSummary.hiddenCount > 0) {
       modifiers.push(
-        `${colSummary.visible.length}/${colSummary.all.length} cols`,
+        m.dbe_view_mod_cols({
+          visible: String(colSummary.visible.length),
+          total: String(colSummary.all.length),
+        }),
       );
     }
     const suffix = modifiers.length > 0 ? ` (${modifiers.join(", ")})` : "";
@@ -330,7 +336,7 @@
       includeAllColumns: false,
     });
     if (!tab || !built) {
-      explorer.showToast("No SQL query available to export", "error");
+      explorer.showToast(m.dbe_view_no_sql_export(), "error");
       return;
     }
     if (opts?.format) {
@@ -581,7 +587,7 @@
           class:fade-left={canScrollLeft}
           class:fade-right={canScrollRight}
           role="tablist"
-          aria-label="Open database tabs"
+          aria-label={m.dbe_view_open_tabs_aria()}
           onscroll={updateTabScrollFades}
           onwheel={handleTabWheel}
         >
@@ -641,7 +647,7 @@
                 {#if dirty}
                   <span
                     class="shrink-0 font-mono text-[11px] font-medium text-warn"
-                    title="Unsaved changes"
+                    title={m.dbe_tabs_unsaved_title()}
                   >
                     *
                   </span>
@@ -653,7 +659,7 @@
                 class="absolute right-1.5 top-1/2 flex h-[22px] w-[22px] -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-muted transition-[background-color,color,opacity,transform] duration-150 ease-ui hover:bg-sel hover:text-ink-strong active:scale-[0.95] {isActive
                   ? 'opacity-75 hover:opacity-100'
                   : 'opacity-0 group-hover:opacity-75 hover:!opacity-100'}"
-                aria-label={`Close ${displayLabel}`}
+                aria-label={m.dbe_tabs_close_tab({ title: displayLabel })}
                 onclick={(e) => {
                   e.stopPropagation();
                   explorer.closeTab(tab.id);
@@ -671,10 +677,10 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="New SQL console tab"
+          aria-label={m.dbe_view_new_console_aria()}
           tooltip={store.formatKeybind("db.newConsole")
-            ? `New SQL console (${store.formatKeybind("db.newConsole")})`
-            : "New SQL console"}
+            ? m.dbe_view_new_console_tip({ key: store.formatKeybind("db.newConsole") })
+            : m.dbe_view_new_console()}
           onclick={() => explorer.openConsoleTab()}
         >
           <PhIcon name="plus" size={15} />
@@ -690,7 +696,7 @@
     {#if !activeTab}
       <div class="flex min-h-0 flex-1 flex-col">
         <EmptyState
-          description="Select a table, view, or custom from in the sidebar, or press Cmd+K to jump directly."
+          description={m.dbe_view_empty_desc()}
         >
           <div class="flex flex-wrap items-center justify-center gap-2">
             <Button
@@ -699,16 +705,16 @@
             >
               <PhIcon name="magnifying-glass" size={14} />
               <span>
-                Quick jump ({store.formatKeybind("global.quickJump") || "⌘K"})
+                {m.dbe_view_quick_jump({ key: store.formatKeybind("global.quickJump") || "⌘K" })}
               </span>
             </Button>
             <Button onclick={() => explorer.openConsoleTab()}>
               <PhIcon name="terminal" size={14} />
-              <span>New SQL console</span>
+              <span>{m.dbe_view_new_console()}</span>
             </Button>
             <Button onclick={() => explorer.openCreateCustomFromModal()}>
               <PhIcon name="git-merge" size={14} />
-              <span>New custom from</span>
+              <span>{m.dbe_view_new_custom_from()}</span>
             </Button>
           </div>
         </EmptyState>
@@ -755,8 +761,8 @@
               size="sm"
               iconOnly
               disabled={tab.loading}
-              aria-label="Run query"
-              tooltip="Apply clauses & run query"
+              aria-label={m.dbe_view_run_query_aria()}
+              tooltip={m.dbe_view_run_query_tip()}
               onclick={() => explorer.runTabQuery(tab.id, true)}
             >
               <PhIcon
@@ -771,8 +777,8 @@
               size="sm"
               iconOnly
               disabled={!tab.loading}
-              aria-label="Stop query"
-              tooltip="Stop query"
+              aria-label={m.dbe_view_stop_query()}
+              tooltip={m.dbe_view_stop_query()}
               onclick={() => explorer.stopTabQuery(tab.id)}
             >
               <PhIcon
@@ -787,8 +793,8 @@
               size="sm"
               iconOnly
               disabled={tab.loading}
-              aria-label="Reload data"
-              tooltip="Reload current page"
+              aria-label={m.dbe_view_reload_data_aria()}
+              tooltip={m.dbe_view_reload_page_tip()}
               onclick={() => explorer.runTabQuery(tab.id)}
             >
               <PhIcon name="arrows-clockwise" size={14} />
@@ -804,10 +810,10 @@
               size="sm"
               iconOnly
               disabled={!editable}
-              aria-label="Add row"
+              aria-label={m.dbe_view_add_row_aria()}
               tooltip={editable
-                ? "Insert new row"
-                : res?.readOnlyReason || "Read-only"}
+                ? m.dbe_view_insert_row_tip()
+                : res?.readOnlyReason || m.dbe_view_read_only()}
               onclick={() => explorer.addBlankRow(tab.id)}
             >
               <PhIcon name="plus" size={14} />
@@ -820,10 +826,10 @@
               danger={tab.selectedRowKeys.length > 0 ||
                 Boolean(tab.selectedCell)}
               disabled={!editable}
-              aria-label="Delete selected rows"
+              aria-label={m.dbe_view_delete_rows_aria()}
               tooltip={editable
-                ? "Delete selected row(s)"
-                : res?.readOnlyReason || "Read-only"}
+                ? m.dbe_view_delete_rows_tip()
+                : res?.readOnlyReason || m.dbe_view_read_only()}
               onclick={() => explorer.toggleDeleteSelectedRows(tab.id)}
             >
               <PhIcon name="trash" size={14} />
@@ -834,10 +840,10 @@
               size="sm"
               iconOnly
               disabled={activePendingCount === 0 && !tab.inTransaction}
-              aria-label="Rollback / revert changes"
+              aria-label={m.dbe_view_rollback_aria()}
               tooltip={tab.inTransaction
-                ? "Rollback transaction & discard edits"
-                : "Revert pending edits"}
+                ? m.dbe_view_rollback_tx_tip()
+                : m.dbe_view_revert_edits_tip()}
               onclick={() => explorer.revertTabChanges(tab.id)}
             >
               <PhIcon name="arrow-u-up-left" size={14} />
@@ -848,10 +854,10 @@
               size="sm"
               iconOnly
               disabled={activePendingCount === 0}
-              aria-label="Preview pending changes"
+              aria-label={m.dbe_view_preview_changes_aria()}
               tooltip={activePendingCount > 0
-                ? `Preview ${activePendingCount} pending change(s)`
-                : "No pending changes to preview"}
+                ? m.dbe_view_preview_changes_tip({ count: String(activePendingCount) })
+                : m.dbe_view_no_pending_preview()}
               onclick={() => explorer.openSqlPreviewModal(tab.id)}
             >
               <PhIcon name="eye" size={14} />
@@ -862,10 +868,10 @@
               size="sm"
               iconOnly={activePendingCount === 0}
               disabled={activePendingCount === 0 && !tab.inTransaction}
-              aria-label="Save / commit changes"
+              aria-label={m.dbe_view_save_changes_aria()}
               tooltip={tab.inTransaction
-                ? `Commit transaction (${activePendingCount + tab.txStatementsCount} pending)`
-                : `Save ${activePendingCount} pending edit(s)`}
+                ? m.dbe_view_commit_tx_tip({ count: String(activePendingCount + tab.txStatementsCount) })
+                : m.dbe_view_save_edits_tip({ count: String(activePendingCount) })}
               onclick={() =>
                 tab.inTransaction
                   ? explorer.commitTransaction(tab.id)
@@ -893,8 +899,8 @@
               variant="ghost"
               size="sm"
               iconOnly
-              aria-label="Modify table schema"
-              tooltip="Modify table schema"
+              aria-label={m.dbe_view_modify_schema()}
+              tooltip={m.dbe_view_modify_schema()}
               onclick={() =>
                 explorer.openSchemaModal(
                   tab.connectionId,
@@ -908,8 +914,8 @@
               variant="ghost"
               size="sm"
               iconOnly
-              aria-label="Open in console"
-              tooltip="Open in console"
+              aria-label={m.dbe_view_open_in_console()}
+              tooltip={m.dbe_view_open_in_console()}
               onclick={() =>
                 explorer.openConsoleTab({
                   connectionId: tab.connectionId,
@@ -924,8 +930,8 @@
               variant="ghost"
               size="sm"
               iconOnly
-              aria-label="Edit custom from SQL"
-              tooltip="Edit custom from query"
+              aria-label={m.dbe_view_edit_cf_aria()}
+              tooltip={m.dbe_view_edit_cf_tip()}
               onclick={() =>
                 tab.customFromId &&
                 explorer.openEditCustomFromModal(tab.customFromId)}
@@ -954,8 +960,8 @@
             variant="ghost"
             size="sm"
             iconOnly
-            aria-label="View DDL"
-            tooltip="View DDL / object definition"
+            aria-label={m.dbe_view_view_ddl()}
+            tooltip={m.dbe_view_view_ddl_tip()}
             onclick={() =>
               explorer.openDdlForObject(
                 tab.connectionId,
@@ -1038,10 +1044,10 @@
     <CollapsibleDrawer
       bind:open={explorer.historyOpen}
       bind:popoutOpen={explorer.historyPopoutOpen}
-      title="Query history"
+      title={m.dbe_view_history_title()}
       icon="clock-counter-clockwise"
       canPopout
-      popoutTitle="Database Query History"
+      popoutTitle={m.dbe_view_history_popout()}
       heightClass="h-52 min-h-40"
     >
       {#snippet headerMeta()}
@@ -1058,18 +1064,18 @@
             bind:value={explorer.historyFilter}
             size="sm"
             class="w-44"
-            placeholder="Filter history…"
-            ariaLabel="Filter query history"
+            placeholder={m.dbe_view_filter_history_placeholder()}
+            ariaLabel={m.dbe_view_filter_history_aria()}
           />
           <Button
             variant="ghost"
             size="sm"
             iconOnly
-            aria-label="Clear query history"
-            tooltip="Clear history"
+            aria-label={m.dbe_view_clear_history_aria()}
+            tooltip={m.dbe_view_clear_history_tip()}
             onclick={() => {
               explorer.history = [];
-              explorer.showToast("Cleared query history", "info");
+              explorer.showToast(m.dbe_view_cleared_history_toast(), "info");
             }}
           >
             <PhIcon name="trash" size={13} />
@@ -1082,7 +1088,7 @@
               class="inline-flex h-5 items-center gap-1 rounded-r1 px-1.5 font-mono text-[11px] tabular-nums transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] {activeTab.explainOpen
                 ? 'bg-acc-soft text-acc'
                 : 'text-ink-muted hover:bg-hover hover:text-ink'}"
-              data-tip="Explain last query"
+              data-tip={m.dbe_view_explain_last_tip()}
               onclick={(e) => {
                 e.stopPropagation();
                 if (activeTab.explainOpen) {
@@ -1103,7 +1109,7 @@
           {:else}
             <span
               class="px-1.5 font-mono text-[11px] tabular-nums text-ink-muted"
-              data-tip="Last query execution time"
+              data-tip={m.dbe_view_last_duration_tip()}
             >
               {lastDurationMs} ms
             </span>
@@ -1114,7 +1120,7 @@
       <div class="min-h-0 flex-1 divide-y divide-line overflow-auto text-xs">
         {#if filteredHistory.length === 0}
           <div class="px-4 py-6 text-center font-sans text-xs text-ink-muted">
-            No executed queries match.
+            {m.dbe_view_no_history_match()}
           </div>
         {:else}
           {#each filteredHistory as entry (entry.id)}
@@ -1158,8 +1164,8 @@
                   variant="ghost"
                   size="xs"
                   iconOnly
-                  aria-label="Open SQL in console"
-                  tooltip="Open in SQL console"
+                  aria-label={m.dbe_view_open_sql_console_aria()}
+                  tooltip={m.dbe_view_open_sql_console_tip()}
                   onclick={() =>
                     explorer.openConsoleTab({
                       connectionId: entry.connectionId,
@@ -1173,11 +1179,11 @@
                   variant="ghost"
                   size="xs"
                   iconOnly
-                  aria-label="Copy SQL"
-                  tooltip="Copy SQL"
+                  aria-label={m.dbe_explain_copy_sql()}
+                  tooltip={m.dbe_explain_copy_sql()}
                   onclick={async () => {
                     await navigator.clipboard?.writeText(entry.sql);
-                    explorer.showToast("Copied SQL", "info");
+                    explorer.showToast(m.dbe_view_copied_sql_toast(), "info");
                   }}
                 >
                   <PhIcon name="copy" size={12} />

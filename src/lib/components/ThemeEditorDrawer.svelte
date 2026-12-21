@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ThemeBase, ThemePalette, ThemeSyntax, UserTheme } from '$lib/types/theme';
 	import {
@@ -60,8 +61,8 @@
 	let copiedJson = $state<boolean>(false);
 
 	const baseItems: SegmentedItem[] = [
-		{ id: 'dark', label: 'Dark' },
-		{ id: 'light', label: 'Light' }
+		{ id: 'dark', label: m.common_dark() },
+		{ id: 'light', label: m.common_light() }
 	];
 
 	const surfaceFields: { key: keyof ThemePalette; label: string }[] = [
@@ -296,12 +297,15 @@
 	async function handleSave() {
 		errorMsg = '';
 		if (invalidTokenCount > 0) {
-			errorMsg = `Fix ${invalidTokenCount} invalid color ${invalidTokenCount === 1 ? 'value' : 'values'} highlighted in red before saving.`;
+			errorMsg =
+				invalidTokenCount === 1
+					? m.theme_editor_error_invalid_token_one()
+					: m.theme_editor_error_invalid_tokens({ count: String(invalidTokenCount) });
 			return;
 		}
 		const candidate = buildCandidateTheme();
 		if (isReservedThemeId(candidate.id)) {
-			errorMsg = `File ID "${candidate.id}" is reserved by a built-in scheme. Choose a different ID.`;
+			errorMsg = m.theme_editor_error_reserved_id({ id: candidate.id });
 			return;
 		}
 		const validated = validateAndNormalizeTheme(candidate);
@@ -344,8 +348,8 @@
 					size="sm"
 					iconOnly
 					class="mt-0.5 shrink-0"
-					aria-label="Back to Settings"
-					tooltip="Back to Settings"
+					aria-label={m.theme_editor_back_settings()}
+					tooltip={m.theme_editor_back_settings()}
 					onclick={() => requestClose(onBackToSettings)}
 				>
 					<PhIcon name="arrow-left" size={15} />
@@ -353,10 +357,10 @@
 			{/if}
 			<div class="min-w-0">
 				<h2 class="truncate text-sm font-semibold text-ink-strong">
-					{mode === 'edit' ? `Edit "${initialTheme?.name ?? 'Theme'}"` : 'New Color Theme'}
+					{mode === 'edit' ? m.theme_editor_edit_title({ name: initialTheme?.name ?? 'Theme' }) : m.theme_editor_new_title()}
 				</h2>
 				<p class="mt-0.5 text-[11px] text-ink-muted">
-					Paste color values (hex, rgb, oklch) — empty fields inherit from Base.
+					{m.theme_editor_subtitle()}
 				</p>
 			</div>
 		</div>
@@ -364,8 +368,8 @@
 			variant="ghost"
 			size="sm"
 			iconOnly
-			aria-label="Close theme editor"
-			tooltip="Close"
+			aria-label={m.theme_editor_close_aria()}
+			tooltip={m.common_close()}
 			onclick={() => requestClose()}
 		>
 			<PhIcon name="x" size={16} />
@@ -376,7 +380,7 @@
 	<div class="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-4">
 		<!-- Metadata (compact 2x2 grid) -->
 		<div class="grid grid-cols-2 gap-3">
-			<Field label="Theme name">
+			<Field label={m.theme_editor_name_label()}>
 				<Input
 					size="sm"
 					value={draftName}
@@ -384,7 +388,7 @@
 					oninput={(e: Event) => handleNameInput((e.currentTarget as HTMLInputElement).value)}
 				/>
 			</Field>
-			<Field label="File ID">
+			<Field label={m.theme_editor_id_label()}>
 				<div class="flex items-center gap-1">
 					<Input
 						size="sm"
@@ -402,22 +406,22 @@
 					<span class="shrink-0 font-mono text-[11px] text-ink-subtle">.json</span>
 				</div>
 			</Field>
-			<Field label="Author (optional)">
+			<Field label={m.theme_editor_author_label()}>
 				<Input
 					size="sm"
 					value={draftAuthor}
-					placeholder="Credit or your name"
+					placeholder={m.theme_editor_author_placeholder()}
 					oninput={(e: Event) => {
 						clearError();
 						draftAuthor = (e.currentTarget as HTMLInputElement).value;
 					}}
 				/>
 			</Field>
-			<Field label="Base">
+			<Field label={m.theme_editor_base_label()}>
 				<SegmentedControl
 					items={baseItems}
 					value={draftBase}
-					ariaLabel="Base appearance"
+					ariaLabel={m.theme_editor_base_label()}
 					onChange={(id) => {
 						clearError();
 						draftBase = id as ThemeBase;
@@ -428,7 +432,7 @@
 
 		<!-- Surfaces -->
 		<section class="border-t border-line pt-4">
-			<div class="mb-2.5 text-xs font-semibold text-ink-strong">Surfaces</div>
+			<div class="mb-2.5 text-xs font-semibold text-ink-strong">{m.theme_editor_section_surfaces()}</div>
 			<div class="grid grid-cols-2 gap-2.5">
 				{#each surfaceFields as field (field.key)}
 					{@const val = draftColors[field.key]}
@@ -466,7 +470,7 @@
 
 		<!-- Text -->
 		<section class="border-t border-line pt-4">
-			<div class="mb-2.5 text-xs font-semibold text-ink-strong">Text</div>
+			<div class="mb-2.5 text-xs font-semibold text-ink-strong">{m.theme_editor_section_text()}</div>
 			<div class="grid grid-cols-2 gap-2.5">
 				{#each textFields as field (field.key)}
 					{@const val = draftColors[field.key]}
@@ -504,7 +508,7 @@
 
 		<!-- Accents & Semantic -->
 		<section class="border-t border-line pt-4">
-			<div class="mb-2.5 text-xs font-semibold text-ink-strong">Accents & Semantic</div>
+			<div class="mb-2.5 text-xs font-semibold text-ink-strong">{m.theme_editor_section_semantic()}</div>
 			<div class="grid grid-cols-2 gap-2.5">
 				{#each semanticFields as field (field.key)}
 					{@const val = draftColors[field.key]}
@@ -548,7 +552,7 @@
 				aria-expanded={syntaxOpen}
 				onclick={() => (syntaxOpen = !syntaxOpen)}
 			>
-				<span>Syntax tokens <span class="font-normal text-ink-subtle">(8 optional)</span></span>
+				<span>{m.theme_editor_section_syntax()} <span class="font-normal text-ink-subtle">{m.theme_editor_section_syntax_optional()}</span></span>
 				<PhIcon
 					name="caret-right"
 					size={14}
@@ -606,11 +610,11 @@
 						size={14}
 						class="text-ink-muted transition-transform duration-150 ease-ui {jsonPreviewOpen ? 'rotate-90' : ''}"
 					/>
-					<span>Generated JSON</span>
+					<span>{m.theme_editor_generated_json()}</span>
 				</button>
 				<Button variant="ghost" size="xs" onclick={copyJson}>
 					<PhIcon name={copiedJson ? 'check' : 'copy'} size={13} />
-					{copiedJson ? 'Copied' : 'Copy JSON'}
+					{copiedJson ? m.common_copied() : m.theme_editor_copy_json()}
 				</Button>
 			</div>
 			{#if jsonPreviewOpen}
@@ -633,9 +637,9 @@
 			{sanitizeThemeId(draftId || draftName) || 'custom-theme'}.json
 		</span>
 		<div class="flex shrink-0 items-center gap-2">
-			<Button variant="ghost" onclick={() => requestClose()}>Cancel</Button>
+			<Button variant="ghost" onclick={() => requestClose()}>{m.common_cancel()}</Button>
 			<Button variant="primary" disabled={saving} onclick={handleSave}>
-				{saving ? 'Saving…' : 'Save & apply'}
+				{saving ? m.common_saving() : m.theme_editor_save_apply()}
 			</Button>
 		</div>
 	</footer>
@@ -644,9 +648,9 @@
 <ConfirmModal
 	open={confirmingDiscard}
 	danger
-	title="Discard theme changes?"
-	message="Your unsaved token edits will be lost and the previous theme will be restored."
-	confirmLabel="Discard"
+	title={m.theme_editor_discard_title()}
+	message={m.theme_editor_discard_message()}
+	confirmLabel={m.common_discard()}
 	onCancel={() => {
 		confirmingDiscard = false;
 		pendingCloseAction = null;

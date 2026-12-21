@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import type { UserTheme } from '$lib/types/theme';
 import {
 	BUILT_IN_THEMES,
@@ -17,12 +18,12 @@ export function getThemesDir(): string {
 function getThemeFilePath(id: string): string {
 	const safeId = sanitizeThemeId(id);
 	if (!safeId) {
-		throw new Error('Invalid theme ID.');
+		throw new Error(i18n.srv_theme_invalid_id());
 	}
 	const dir = getThemesDir();
 	const resolved = path.resolve(dir, `${safeId}.json`);
 	if (!resolved.startsWith(path.resolve(dir) + path.sep)) {
-		throw new Error('Invalid theme path.');
+		throw new Error(i18n.srv_theme_invalid_path());
 	}
 	return resolved;
 }
@@ -67,6 +68,26 @@ export async function listAllThemes(): Promise<UserTheme[]> {
 	return [...BUILT_IN_THEMES, ...custom];
 }
 
+export async function findThemeById(id: string): Promise<UserTheme | null> {
+	const safeId = sanitizeThemeId(id);
+	if (!safeId) return null;
+	const builtIn = BUILT_IN_THEMES.find((t) => t.id === safeId);
+	if (builtIn) return builtIn;
+
+	try {
+		const rawText = await fs.readFile(getThemeFilePath(safeId), 'utf-8');
+		const validated = validateAndNormalizeTheme(JSON.parse(rawText));
+		if (validated.ok && validated.theme.id === safeId) {
+			return { ...validated.theme, builtIn: false };
+		}
+	} catch {
+		// Fall back to scanning custom themes in case filename differs from theme.id
+	}
+
+	const custom = await listCustomThemes();
+	return custom.find((t) => t.id === safeId) ?? null;
+}
+
 export async function saveCustomTheme(
 	raw: unknown
 ): Promise<{ ok: true; theme: UserTheme } | { ok: false; error: string }> {
@@ -77,7 +98,7 @@ export async function saveCustomTheme(
 	if (isReservedThemeId(theme.id)) {
 		return {
 			ok: false,
-			error: `Theme ID "${theme.id}" is reserved by a built-in theme. Choose a different ID.`
+			error: i18n.srv_theme_reserved_id({ id: theme.id })
 		};
 	}
 
@@ -93,10 +114,10 @@ export async function deleteCustomTheme(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
 	const safeId = sanitizeThemeId(id);
 	if (!safeId) {
-		return { ok: false, error: 'Invalid theme ID.' };
+		return { ok: false, error: i18n.srv_theme_invalid_id() };
 	}
 	if (isReservedThemeId(safeId)) {
-		return { ok: false, error: 'Built-in themes cannot be deleted.' };
+		return { ok: false, error: i18n.srv_theme_builtin_delete() };
 	}
 
 	const dir = getThemesDir();
@@ -124,6 +145,6 @@ export async function deleteCustomTheme(
 		} catch {
 			// dir doesn't exist
 		}
-		return { ok: false, error: `Theme "${safeId}" not found.` };
+		return { ok: false, error: i18n.srv_theme_not_found({ id: safeId }) };
 	}
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import {
 		BUILTIN_KEYBIND_HINTS,
@@ -129,9 +130,9 @@
 	<!-- Top Filter & Reset Strip -->
 	<div class="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
 		<div class="min-w-0 flex-1">
-			<div class="text-[13.5px] font-medium text-ink-strong">Keyboard shortcuts</div>
+			<div class="text-[13.5px] font-medium text-ink-strong">{m.keybinds_title()}</div>
 			<div class="mt-0.5 text-[12px] text-ink-muted">
-				Click any shortcut to record a new key combination. Press <Kbd>Esc</Kbd> to cancel or <Kbd>⌫</Kbd> to unbind.
+				{m.keybinds_desc_prefix()} <Kbd>Esc</Kbd> {m.keybinds_desc_mid()} <Kbd>⌫</Kbd> {m.keybinds_desc_suffix()}
 			</div>
 		</div>
 		<div class="flex shrink-0 items-center gap-2">
@@ -139,8 +140,8 @@
 				bind:value={search}
 				size="sm"
 				class="w-48"
-				placeholder="Filter shortcuts…"
-				ariaLabel="Filter keyboard shortcuts"
+				placeholder={m.keybinds_filter_placeholder()}
+				ariaLabel={m.keybinds_filter_placeholder()}
 			/>
 			{#if customizedCount > 0}
 				<Button
@@ -149,7 +150,7 @@
 					onclick={() => void store.resetAllKeybinds()}
 				>
 					<PhIcon name="arrow-counter-clockwise" size={14} />
-					<span>Reset all ({customizedCount})</span>
+					<span>{m.keybinds_reset_all({ count: String(customizedCount) })}</span>
 				</Button>
 			{/if}
 		</div>
@@ -158,7 +159,7 @@
 	<!-- Scrollable Shortcut Groups -->
 	<div class="min-h-0 flex-1 overflow-auto px-5 py-4">
 		{#if filteredByScope.length === 0 && filteredBuiltins.length === 0}
-			<EmptyState compact description="No shortcuts match your filter." />
+			<EmptyState compact description={m.keybinds_empty()} />
 		{:else}
 			<div class="space-y-6">
 				{#each filteredByScope as group (group.scope)}
@@ -184,15 +185,15 @@
 										<div class="flex flex-wrap items-center gap-2">
 											<span class="text-[13px] font-medium text-ink-strong">{def.label}</span>
 											{#if custom}
-												<Badge tone="info">Custom</Badge>
+												<Badge tone="info">{m.common_custom()}</Badge>
 											{/if}
 											{#if conflictIds && conflictIds.length > 0}
 												<Badge
 													tone="warning"
 													icon="warning"
-													tooltip={`Also bound to: ${conflictIds.map((cid) => KEYBIND_BY_ID[cid]?.label ?? cid).join(', ')}`}
+													tooltip={m.keybinds_conflict_tip({ names: conflictIds.map((cid) => KEYBIND_BY_ID[cid]?.label ?? cid).join(', ') })}
 												>
-													Conflict
+													{m.keybinds_conflict()}
 												</Badge>
 											{/if}
 										</div>
@@ -206,8 +207,8 @@
 												size="xs"
 												iconOnly
 												class="row-action"
-												aria-label={`Reset ${def.label} to default`}
-												tooltip={`Reset to ${formatChord(def.defaultChord, mac)}`}
+												aria-label={m.keybinds_reset_tip({ chord: formatChord(def.defaultChord, mac) })}
+												tooltip={m.keybinds_reset_tip({ chord: formatChord(def.defaultChord, mac) })}
 												onclick={() => void store.resetKeybind(def.id)}
 											>
 												<PhIcon name="arrow-counter-clockwise" size={13} />
@@ -220,8 +221,8 @@
 												size="xs"
 												iconOnly
 												class="row-action"
-												aria-label={`Unbind ${def.label}`}
-												tooltip="Unbind shortcut"
+												aria-label={m.keybinds_unbind_tip()}
+												tooltip={m.keybinds_unbind_tip()}
 												onclick={() => void store.setKeybind(def.id, '')}
 											>
 												<PhIcon name="x" size={13} />
@@ -231,7 +232,7 @@
 										<button
 											type="button"
 											data-kb-rec={def.id}
-											aria-label={`Change shortcut for ${def.label}`}
+											aria-label={def.label}
 											class="inline-flex h-8 min-w-[96px] items-center justify-center gap-1.5 rounded-[8px] border px-2.5 font-mono text-[12px] transition-[background-color,border-color,color] duration-150 ease-ui {isRec
 												? 'border-acc-border bg-acc-soft text-acc'
 												: chord
@@ -240,11 +241,11 @@
 											onclick={() => startRecording(def.id)}
 										>
 											{#if isRec}
-												<span class="animate-pulse font-sans text-[12px] font-medium">Press keys…</span>
+												<span class="animate-pulse font-sans text-[12px] font-medium">{m.keybinds_press_keys()}</span>
 											{:else if formatted}
 												<span>{formatted}</span>
 											{:else}
-												<span class="font-sans text-[12px] italic">Unbound</span>
+												<span class="font-sans text-[12px] italic">{m.keybinds_unbound()}</span>
 											{/if}
 										</button>
 									</div>
@@ -257,8 +258,8 @@
 				{#if filteredBuiltins.length > 0}
 					<section>
 						<div class="mb-2 flex items-center justify-between text-[12px] font-medium text-ink-muted">
-							<span>Built-in conventions</span>
-							<span class="text-[11px] text-ink-subtle">Standard</span>
+							<span>{m.keybinds_builtins_title()}</span>
+							<span class="text-[11px] text-ink-subtle">{m.keybinds_builtins_standard()}</span>
 						</div>
 
 						<div class="divide-y divide-line-subtle overflow-hidden rounded-[10px] border border-line bg-recessed">

@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { SshConnection } from '$lib/types/workspace';
 import { performHttpRequest } from './http-transport';
 import { sshTunnelProvider } from './ssh';
@@ -24,15 +25,15 @@ export function assertSafeRemoteHttpUrl(targetUrlString: string): URL {
 	try {
 		parsedUrl = new URL(targetUrlString);
 	} catch {
-		throw new Error('Please enter a valid http:// or https:// URL.');
+		throw new Error(i18n.srv_http_invalid_url_hint());
 	}
 
 	if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-		throw new Error('URL must use http:// or https://.');
+		throw new Error(i18n.srv_http_protocol_only());
 	}
 
 	if (isMetadataOrLinkLocalHost(parsedUrl.hostname)) {
-		throw new Error(`Refusing request to link-local or metadata host "${parsedUrl.hostname}".`);
+		throw new Error(i18n.srv_http_refuse_metadata({ host: parsedUrl.hostname }));
 	}
 
 	return parsedUrl;
@@ -76,7 +77,7 @@ export async function fetchTextViaOptionalTunnel(
 			const locationHeader = res.headers.location;
 			if (REDIRECT_STATUSES.has(res.status) && locationHeader) {
 				if (hop === MAX_REDIRECTS) {
-					throw new Error('Too many HTTP redirects while fetching resource.');
+					throw new Error(i18n.srv_http_too_many_redirects());
 				}
 				const nextUrl = assertSafeRemoteHttpUrl(
 					new URL(locationHeader, currentUrl.toString()).toString()
@@ -89,7 +90,7 @@ export async function fetchTextViaOptionalTunnel(
 			}
 
 			if (res.status < 200 || res.status >= 300) {
-				throw new Error(`Fetch failed with HTTP ${res.status}`);
+				throw new Error(i18n.srv_http_fetch_failed({ status: res.status }));
 			}
 			return res.rawText;
 		} finally {
@@ -99,5 +100,5 @@ export async function fetchTextViaOptionalTunnel(
 		}
 	}
 
-	throw new Error('Too many HTTP redirects while fetching resource.');
+	throw new Error(i18n.srv_http_too_many_redirects());
 }

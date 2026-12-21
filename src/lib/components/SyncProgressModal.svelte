@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { NOTICE_IN, subtleShift } from './ui/transitions';
@@ -46,20 +47,20 @@
 	closeOnBackdrop={!store.syncPushing}
 	closeOnEscape={!store.syncPushing}
 	showClose={false}
-	ariaLabel="Sync progress"
+	ariaLabel={m.sync_progress_aria()}
 >
 	{#snippet header()}
 		<div class="flex items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
 			<div class="flex items-center gap-2 text-sm font-semibold text-ink">
 				{#if store.syncPushing}
 					<PhIcon name="arrows-clockwise" size={17} class="animate-spin text-acc" />
-					<span>Syncing Files…</span>
+					<span>{m.sync_progress_syncing_title()}</span>
 				{:else if hasErrors}
 					<PhIcon name="warning-circle" size={17} class="text-danger" />
-					<span>Sync Finished with Errors</span>
+					<span>{m.sync_progress_errors_title()}</span>
 				{:else}
 					<PhIcon name="check-circle" size={17} class="text-method-get" />
-					<span>Sync Complete</span>
+					<span>{m.sync_progress_complete_title()}</span>
 				{/if}
 			</div>
 
@@ -67,8 +68,8 @@
 				variant="ghost"
 				size="sm"
 				iconOnly
-				aria-label="Close sync modal"
-				tooltip={store.syncPushing ? 'Hide progress window' : 'Close'}
+				aria-label={m.sync_progress_close_aria()}
+				tooltip={store.syncPushing ? m.sync_progress_hide_tip() : m.common_close()}
 				onclick={onClose}
 			>
 				<PhIcon name="x" size={15} />
@@ -80,14 +81,21 @@
 	<div class="flex items-center justify-between gap-3 bg-field px-5 py-2 text-xs text-ink-muted shadow-inset-line">
 		<span class="font-medium tabular-nums">
 			{#if store.syncTotalFiles > 0}
-				{completedFilesCount} / {store.syncTotalFiles} file{store.syncTotalFiles === 1 ? '' : 's'}
+				{store.syncTotalFiles === 1
+					? m.sync_progress_files_one({ done: String(completedFilesCount) })
+					: m.sync_progress_files_other({
+							done: String(completedFilesCount),
+							total: String(store.syncTotalFiles)
+						})}
 			{:else if store.syncPushing}
-				Scanning master directory…
+				{m.sync_progress_scanning()}
 			{:else}
-				0 files
+				{m.sync_progress_zero_files()}
 			{/if}
 			{#if store.syncTotalTargets > 0}
-				· {store.syncTotalTargets} target{store.syncTotalTargets === 1 ? '' : 's'}
+				{store.syncTotalTargets === 1
+					? m.sync_progress_targets_one()
+					: m.sync_progress_targets_other({ count: String(store.syncTotalTargets) })}
 			{/if}
 		</span>
 
@@ -108,12 +116,12 @@
 			{#if store.syncPushing}
 				<div class="flex flex-col items-center justify-center gap-2 py-10 text-center text-xs text-ink-muted">
 					<PhIcon name="arrows-clockwise" size={20} class="animate-spin text-acc" />
-					<span>Connecting over SSH and transferring files…</span>
+					<span>{m.sync_progress_connecting()}</span>
 				</div>
 			{:else if !store.syncProgressError}
 				<EmptyState
 					compact
-					description="No files needed transfer (directories ensured on enabled targets)."
+					description={m.sync_progress_no_transfer()}
 				/>
 			{/if}
 		{:else}
@@ -128,7 +136,7 @@
 						data-tip={fileHasError
 							? file.failedTargets.map((f) => `${f.label}: ${f.error}`).join(' | ')
 							: file.syncedTargets.length > 0
-								? `Synced to: ${file.syncedTargets.join(', ')}`
+								? m.sync_progress_synced_to({ targets: file.syncedTargets.join(', ') })
 								: ''}
 					>
 						{#if fileHasError}
@@ -163,7 +171,7 @@
 
 		{#if store.syncPushResult && !store.syncPushing}
 			<div class="mt-4 space-y-1 pt-3 shadow-inset-top">
-				<div class="pb-1 text-xs font-semibold text-ink-muted">Targets</div>
+				<div class="pb-1 text-xs font-semibold text-ink-muted">{m.sync_progress_targets_heading()}</div>
 				{#each store.syncPushResult.results.filter((r) => r.status !== 'master') as r (r.targetId)}
 					<div class="flex items-center justify-between gap-2 text-xs">
 						<span class="truncate font-medium text-ink">{r.label}</span>
@@ -184,7 +192,7 @@
 
 	{#snippet footer()}
 		<Button variant={store.syncPushing ? 'default' : 'primary'} onclick={onClose}>
-			{store.syncPushing ? 'Hide' : 'Done'}
+			{store.syncPushing ? m.sync_progress_hide() : m.sync_progress_done()}
 		</Button>
 	{/snippet}
 </Modal>

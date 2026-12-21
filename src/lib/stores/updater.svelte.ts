@@ -1,4 +1,5 @@
 import { APP_VERSION } from '$lib/app-version';
+import * as m from '$lib/paraglide/messages';
 import type { UpdaterState } from '$lib/types/updater';
 
 const DISMISSED_TAG_STORAGE_KEY = 'astrolabe:updater:dismissed-tag';
@@ -119,7 +120,7 @@ export class UpdaterStore {
 				this.state = {
 					...this.state,
 					phase: 'error',
-					error: body.error || 'Failed to check for updates'
+					error: body.error || m.store_upd_err_check()
 				};
 			}
 			if (this.state.phase === 'downloading') {
@@ -130,7 +131,7 @@ export class UpdaterStore {
 				this.state = {
 					...this.state,
 					phase: 'error',
-					error: err instanceof Error ? err.message : 'Failed to check for updates'
+					error: err instanceof Error ? err.message : m.store_upd_err_check()
 				};
 			}
 		}
@@ -156,7 +157,7 @@ export class UpdaterStore {
 				this.state = {
 					...this.state,
 					phase: 'error',
-					error: body.error || 'Failed to start download'
+					error: body.error || m.store_upd_err_start_download()
 				};
 			}
 			if (this.state.phase === 'downloading') {
@@ -166,7 +167,7 @@ export class UpdaterStore {
 			this.state = {
 				...this.state,
 				phase: 'error',
-				error: err instanceof Error ? err.message : 'Failed to download update'
+				error: err instanceof Error ? err.message : m.store_upd_err_download()
 			};
 		} finally {
 			this.busyAction = false;
@@ -193,14 +194,14 @@ export class UpdaterStore {
 				this.state = {
 					...this.state,
 					phase: 'error',
-					error: body.error || 'Failed to start update installer'
+					error: body.error || m.store_upd_err_installer()
 				};
 			}
 		} catch (err) {
 			this.state = {
 				...this.state,
 				phase: 'error',
-				error: err instanceof Error ? err.message : 'Failed to start update installer'
+				error: err instanceof Error ? err.message : m.store_upd_err_installer()
 			};
 		} finally {
 			this.busyAction = false;

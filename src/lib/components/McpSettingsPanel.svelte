@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { APP_VERSION } from '$lib/app-version';
+	import { m } from '$lib/paraglide/messages';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		McpApiKey,
@@ -43,28 +44,28 @@
 	const SERVICES: ServiceMeta[] = [
 		{
 			id: 'database',
-			label: 'Databases',
-			scopeLabel: 'workspaces',
-			emptyLabel: 'No database workspaces yet.'
+			label: m.mcp_svc_databases(),
+			scopeLabel: m.mcp_scope_workspaces(),
+			emptyLabel: m.mcp_svc_databases_empty()
 		},
 		{
 			id: 'ssh',
-			label: 'SSH shell',
-			scopeLabel: 'servers',
-			emptyLabel: 'No SSH connections configured.',
-			note: 'LLM is instructed to open a shell only when explicitly requested.'
+			label: m.mcp_svc_ssh(),
+			scopeLabel: m.mcp_scope_servers(),
+			emptyLabel: m.mcp_svc_ssh_empty(),
+			note: m.mcp_svc_ssh_note()
 		},
 		{
 			id: 'sync',
-			label: 'Sync',
-			scopeLabel: 'workspaces',
-			emptyLabel: 'No sync workspaces yet.'
+			label: m.mcp_svc_sync(),
+			scopeLabel: m.mcp_scope_workspaces(),
+			emptyLabel: m.mcp_svc_sync_empty()
 		},
 		{
 			id: 'api',
-			label: 'APIs',
-			scopeLabel: 'APIs',
-			emptyLabel: 'No APIs configured yet.'
+			label: m.mcp_svc_apis(),
+			scopeLabel: m.mcp_scope_apis(),
+			emptyLabel: m.mcp_svc_apis_empty()
 		}
 	];
 
@@ -74,9 +75,9 @@
 	];
 
 	const exportDeliveryItems: SegmentedItem[] = [
-		{ id: 'temp-path', label: 'Temp file path' },
-		{ id: 'output-dir', label: 'Output folder' },
-		{ id: 'inline-base64', label: 'Inline base64' }
+		{ id: 'temp-path', label: m.mcp_export_temp_path() },
+		{ id: 'output-dir', label: m.mcp_export_output_dir() },
+		{ id: 'inline-base64', label: m.mcp_export_inline_base64() }
 	];
 
 	function defaultServices(): McpServiceExposure[] {
@@ -370,25 +371,25 @@
 							: 'text-ink-subtle'}"
 			/>
 		{/snippet}
-		<span class="block truncate">Server</span>
+		<span class="block truncate">{m.mcp_server()}</span>
 		<small class="block truncate font-mono text-xs font-normal tabular-nums text-ink-muted">
 			{runtimeStatus?.error
-				? 'Port error'
+				? m.mcp_port_error()
 				: runtimeStatus?.running
 					? `127.0.0.1:${runtimeStatus.port}`
 					: config.enabled
 						? `localhost:${config.port || '4310'}`
-						: 'Disabled'}
+						: m.common_disabled()}
 		</small>
 	</SidebarItem>
 
 	<div class="mt-3 flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-2 text-xs font-semibold text-ink-muted shadow-inset-top">
-		<span>Entrypoints</span>
+		<span>{m.mcp_entrypoints()}</span>
 		<Button
 			variant="ghost"
 			iconOnly
-			aria-label="New entrypoint"
-			tooltip="New entrypoint"
+			aria-label={m.mcp_new_entrypoint()}
+			tooltip={m.mcp_new_entrypoint()}
 			onclick={addEntrypoint}
 		>
 			<PhIcon name="plus" />
@@ -396,9 +397,9 @@
 	</div>
 
 	{#if loading}
-		<div class="px-2.5 py-3 text-xs text-ink-muted">Loading…</div>
+		<div class="px-2.5 py-3 text-xs text-ink-muted">{m.common_loading()}</div>
 	{:else if config.entrypoints.length === 0}
-		<EmptyState compact description="No entrypoints." />
+		<EmptyState compact description={m.mcp_no_entrypoints()} />
 	{:else}
 		<div class="space-y-0.5">
 			{#each config.entrypoints as ep (ep.id)}
@@ -418,7 +419,7 @@
 									: 'text-ink-subtle'}"
 						/>
 					{/snippet}
-					<span class="block truncate">{ep.name || 'Untitled'}</span>
+					<span class="block truncate">{ep.name || m.common_untitled()}</span>
 					<small class="block truncate font-mono text-xs font-normal text-ink-muted">
 						{ep.path || '/mcp'}{ep.readOnly ? ' · RO' : ''}
 					</small>
@@ -435,15 +436,15 @@
 			<!-- Master Toggle -->
 			<div class="flex items-center justify-between gap-4 pb-4 shadow-inset-line">
 				<div>
-					<div class="text-sm font-semibold text-ink">Share over MCP</div>
+					<div class="text-sm font-semibold text-ink">{m.mcp_share_title()}</div>
 					<div class="mt-0.5 text-xs text-ink-muted">
-						Listen on <code class="font-mono text-ink">127.0.0.1</code> for local AI clients.
+						{m.mcp_share_desc_prefix()} <code class="font-mono text-ink">127.0.0.1</code> {m.mcp_share_desc_suffix()}
 					</div>
 				</div>
 				<ToggleChip
 					size="sm"
 					active={config.enabled}
-					label={config.enabled ? 'Enabled' : 'Disabled'}
+					label={config.enabled ? m.common_enabled() : m.common_disabled()}
 					onclick={() => {
 						config.enabled = !config.enabled;
 						schedulePersist();
@@ -457,13 +458,13 @@
 					out:subtleShift={NOTICE_OUT}
 					class="rounded-r1 bg-method-del/10 px-3 py-2 text-xs text-method-del"
 				>
-					Failed to start MCP server: {runtimeStatus.error}
+					{m.mcp_start_error({ error: runtimeStatus.error })}
 				</div>
 			{/if}
 
 			<!-- Network & Global Transport -->
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-[160px_1fr]">
-				<Field label="Local port">
+				<Field label={m.mcp_local_port()}>
 					<Input
 						mono
 						placeholder="4310"
@@ -475,12 +476,12 @@
 					/>
 				</Field>
 
-				<Field label="Transport">
+				<Field label={m.mcp_transport()}>
 					<div>
 						<SegmentedControl
 							items={transportItems}
 							value={config.transport}
-							ariaLabel="MCP transport"
+							ariaLabel={m.mcp_transport()}
 							onChange={(id) => {
 								config.transport = id as McpTransport;
 								schedulePersist();
@@ -492,9 +493,9 @@
 
 			<!-- Handshake -->
 			<div class="space-y-3 pt-4 shadow-inset-top">
-				<div class="text-xs font-semibold text-ink-muted">Handshake</div>
+				<div class="text-xs font-semibold text-ink-muted">{m.mcp_handshake()}</div>
 
-				<Field label="Server name" hint="v{APP_VERSION}">
+				<Field label={m.mcp_server_name()} hint="v{APP_VERSION}">
 					<Input
 						mono
 						placeholder="astrolabe-bench"
@@ -506,11 +507,11 @@
 					/>
 				</Field>
 
-				<Field label="Description">
+				<Field label={m.mcp_description()}>
 					<Textarea
 						rows={2}
 						class="!font-sans !text-xs"
-						placeholder="Short description sent during initialize…"
+						placeholder={m.mcp_description_placeholder()}
 						value={config.handshake.description}
 						oninput={(e: Event) => {
 							config.handshake.description = (e.currentTarget as HTMLTextAreaElement).value;
@@ -522,9 +523,9 @@
 
 			<!-- Runtime Guardrails: SSH Sessions & Export Delivery -->
 			<div class="space-y-3 pt-4 shadow-inset-top">
-				<div class="text-xs font-semibold text-ink-muted">SSH sessions</div>
+				<div class="text-xs font-semibold text-ink-muted">{m.mcp_ssh_sessions()}</div>
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<Field label="Idle timeout (minutes)">
+					<Field label={m.mcp_idle_timeout()}>
 						<Input
 							type="number"
 							min={1}
@@ -541,7 +542,7 @@
 						/>
 					</Field>
 
-					<Field label="Max concurrent sessions">
+					<Field label={m.mcp_max_sessions()}>
 						<Input
 							type="number"
 							min={1}
@@ -561,13 +562,13 @@
 			</div>
 
 			<div class="space-y-3 pt-4 shadow-inset-top">
-				<div class="text-xs font-semibold text-ink-muted">Export delivery</div>
-				<Field label="Default delivery when the LLM omits outputDir">
+				<div class="text-xs font-semibold text-ink-muted">{m.mcp_export_delivery()}</div>
+				<Field label={m.mcp_export_delivery_hint()}>
 					<div>
 						<SegmentedControl
 							items={exportDeliveryItems}
 							value={config.exportSettings.delivery}
-							ariaLabel="Export delivery format"
+							ariaLabel={m.mcp_export_delivery()}
 							onChange={(id) => {
 								config.exportSettings.delivery = id as McpExportDelivery;
 								schedulePersist();
@@ -577,7 +578,7 @@
 				</Field>
 				{#if config.exportSettings.delivery === 'output-dir'}
 					<div in:subtleShift={PANEL_IN} out:subtleShift={PANEL_OUT}>
-						<Field label="Output folder">
+						<Field label={m.mcp_export_output_dir()}>
 							<Input
 								mono
 								placeholder="/path/to/exports"
@@ -601,8 +602,8 @@
 					variant="title"
 					size="lg"
 					class="-ml-2 flex-1"
-					aria-label="Entrypoint name"
-					placeholder="Entrypoint name"
+					aria-label={m.mcp_entrypoint_name()}
+					placeholder={m.mcp_entrypoint_name()}
 					value={ep.name}
 					oninput={(e: Event) => {
 						ep.name = (e.currentTarget as HTMLInputElement).value;
@@ -613,10 +614,8 @@
 				<ToggleChip
 					size="sm"
 					active={ep.readOnly}
-					label="Read-only"
-					tooltip={ep.readOnly
-						? 'Read-only: blocks write queries, imports, sync pushes, and mutations'
-						: 'Allow read and write tools on this entrypoint'}
+					label={m.mcp_read_only()}
+					tooltip={ep.readOnly ? m.mcp_read_only_tip_on() : m.mcp_read_only_tip_off()}
 					onclick={() => {
 						ep.readOnly = !ep.readOnly;
 						schedulePersist();
@@ -626,7 +625,7 @@
 				<ToggleChip
 					size="sm"
 					active={ep.enabled}
-					label={ep.enabled ? 'Enabled' : 'Disabled'}
+					label={ep.enabled ? m.common_enabled() : m.common_disabled()}
 					onclick={() => {
 						ep.enabled = !ep.enabled;
 						schedulePersist();
@@ -637,8 +636,8 @@
 					variant="ghost"
 					iconOnly
 					danger
-					aria-label="Delete entrypoint"
-					tooltip="Delete entrypoint"
+					aria-label={m.mcp_delete_entrypoint()}
+					tooltip={m.mcp_delete_entrypoint()}
 					onclick={() => deleteEntrypoint(ep.id)}
 				>
 					<PhIcon name="trash" />
@@ -646,7 +645,7 @@
 			</div>
 
 			<!-- Path -->
-			<Field label="Endpoint path">
+			<Field label={m.mcp_endpoint_path()}>
 				<div class="flex items-center gap-1.5">
 					<div class="flex h-8 min-w-0 flex-1 items-center rounded-r1 bg-field pl-2.5 pr-1 shadow-inset-field transition-[box-shadow,background-color] hover:bg-field-hover focus-within:shadow-inset-focus">
 						<span class="shrink-0 select-none font-mono text-xs tabular-nums text-ink-muted">
@@ -654,7 +653,7 @@
 						</span>
 						<input
 							type="text"
-							aria-label="Entrypoint path"
+							aria-label={m.mcp_endpoint_path()}
 							placeholder="/mcp/dev"
 							autocomplete="off"
 							autocorrect="off"
@@ -671,8 +670,8 @@
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label="Copy endpoint URL"
-						tooltip={copiedUrl ? 'Copied' : 'Copy URL'}
+						aria-label={m.mcp_copy_url()}
+						tooltip={copiedUrl ? m.common_copied() : m.mcp_copy_url()}
 						onclick={() => void copyText(formatEntrypointUrl(ep), 'url')}
 					>
 						<PhIcon
@@ -686,7 +685,7 @@
 					<Button
 						variant="ghost"
 						size="sm"
-						tooltip={copiedSnippet ? 'Copied MCP JSON snippet' : 'Copy mcpServers JSON config for Claude / Cursor'}
+						tooltip={copiedSnippet ? m.mcp_copied_snippet_tip() : m.mcp_copy_snippet_tip()}
 						onclick={() => void copyText(buildClientSnippet(ep), 'snippet')}
 					>
 						<PhIcon
@@ -696,14 +695,14 @@
 							size={14}
 							class={copiedSnippet ? 'text-method-get' : ''}
 						/>
-						<span>{copiedSnippet ? 'Copied' : 'MCP JSON'}</span>
+						<span>{copiedSnippet ? m.common_copied() : 'MCP JSON'}</span>
 					</Button>
 				</div>
 			</Field>
 
 			<!-- Exposed Services (clean flat list, no nested cards) -->
 			<div class="space-y-2 pt-4 shadow-inset-top">
-				<div class="text-xs font-semibold text-ink-muted">Exposed services</div>
+				<div class="text-xs font-semibold text-ink-muted">{m.mcp_exposed_services()}</div>
 
 				<div class="divide-y divide-line">
 					{#each SERVICES as svc (svc.id)}
@@ -731,14 +730,14 @@
 												class="border-0 bg-transparent p-0 text-xs text-ink-muted hover:text-ink"
 												onclick={() => setAllScopeItems(ep, svc.id, true)}
 											>
-												All
+												{m.common_all()}
 											</button>
 											<button
 												type="button"
 												class="border-0 bg-transparent p-0 text-xs text-ink-muted hover:text-ink"
 												onclick={() => setAllScopeItems(ep, svc.id, false)}
 											>
-												None
+												{m.common_none()}
 											</button>
 										{/if}
 									</div>
@@ -778,9 +777,9 @@
 			<!-- API Keys -->
 			<div class="space-y-3 pt-4 shadow-inset-top">
 				<div>
-					<div class="text-xs font-semibold text-ink-muted">API keys</div>
+					<div class="text-xs font-semibold text-ink-muted">{m.mcp_api_keys()}</div>
 					<p class="mb-0 mt-0.5 text-pretty text-xs text-ink-muted">
-						Authenticate access to this entrypoint. Create another entrypoint for a different scope.
+						{m.mcp_api_keys_desc()}
 					</p>
 				</div>
 
@@ -793,13 +792,13 @@
 				>
 					<Input
 						class="flex-1"
-						placeholder="Key label (e.g. Claude Desktop)"
-						aria-label="New API key label"
+						placeholder={m.mcp_key_label_placeholder()}
+						aria-label={m.mcp_key_label_placeholder()}
 						bind:value={newKeyLabel}
 					/>
 					<Button type="submit" disabled={issuingKey}>
 						<PhIcon name="key" size={14} />
-						<span>{issuingKey ? 'Creating…' : 'Create key'}</span>
+						<span>{issuingKey ? m.mcp_key_creating() : m.mcp_key_create()}</span>
 					</Button>
 				</form>
 
@@ -816,8 +815,8 @@
 							variant="ghost"
 							size="xs"
 							iconOnly
-							aria-label="Copy secret"
-							tooltip={copiedSecret ? 'Copied' : 'Copy secret'}
+							aria-label={m.mcp_key_copy_secret()}
+							tooltip={copiedSecret ? m.common_copied() : m.mcp_key_copy_secret()}
 							onclick={() => newlyIssuedSecret && void copyText(newlyIssuedSecret.secret, 'secret')}
 						>
 							<PhIcon
@@ -832,7 +831,7 @@
 							variant="ghost"
 							size="xs"
 							iconOnly
-							aria-label="Dismiss secret"
+							aria-label={m.mcp_key_dismiss_secret()}
 							onclick={() => (newlyIssuedSecret = null)}
 						>
 							<PhIcon name="x" size={12} />
@@ -851,7 +850,7 @@
 									</span>
 									<span class="shrink-0 font-mono text-method text-ink-muted">{key.prefix}</span>
 									{#if isRevoked}
-										<span class="shrink-0 font-mono text-method text-danger">Revoked</span>
+										<span class="shrink-0 font-mono text-method text-danger">{m.mcp_key_revoked()}</span>
 									{/if}
 								</div>
 
@@ -862,14 +861,14 @@
 										danger
 										onclick={() => void revokeApiKey(ep, key)}
 									>
-										Revoke
+										{m.mcp_key_revoke()}
 									</Button>
 								{:else}
 									<Button
 										variant="ghost"
 										size="xs"
 										iconOnly
-										aria-label="Remove revoked key"
+										aria-label={m.mcp_key_remove_revoked()}
 										onclick={() => void removeApiKey(ep, key.id)}
 									>
 										<PhIcon name="x" size={12} />

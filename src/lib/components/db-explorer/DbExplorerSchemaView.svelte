@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
@@ -167,13 +168,13 @@
 
 		let firstIssue = '';
 		if (emptyTableName) {
-			firstIssue = 'Table name is required';
+			firstIssue = m.dbe_schema_err_table_name();
 		} else if (draft.columns.length === 0) {
-			firstIssue = 'Add at least one column';
+			firstIssue = m.dbe_schema_err_min_col();
 		} else if (emptyColumnIds.size > 0) {
-			firstIssue = 'Every column must have a name';
+			firstIssue = m.dbe_schema_err_empty_col();
 		} else if (duplicateColumnIds.size > 0) {
-			firstIssue = `Duplicate column name: "${firstDuplicateName}"`;
+			firstIssue = m.dbe_schema_err_dup_col({ name: firstDuplicateName });
 		}
 
 		return {
@@ -235,10 +236,10 @@
 	);
 
 	let subTabs = $derived<TabItem[]>([
-		{ id: 'columns', label: 'Columns', count: draft.columns.length },
-		{ id: 'indexes', label: 'Indexes', count: draft.indexes.length },
-		{ id: 'constraints', label: 'Constraints', count: visibleConstraints.length },
-		{ id: 'properties', label: 'Properties' }
+		{ id: 'columns', label: m.dbe_schema_col_label_default(), count: draft.columns.length },
+		{ id: 'indexes', label: m.dbe_schema_tab_indexes(), count: draft.indexes.length },
+		{ id: 'constraints', label: m.dbe_schema_tab_constraints(), count: visibleConstraints.length },
+		{ id: 'properties', label: m.dbe_schema_tab_properties() }
 	]);
 
 	function getIndexSpecs(idxObj: DbExplorerIndex): DbExplorerIndexColumn[] {
@@ -496,10 +497,10 @@
 	function handleSave() {
 		if (hasDestructive) {
 			explorer.confirmModal = {
-				title: `Apply destructive schema changes to "${draft.name}"?`,
-				message: 'This DDL includes column, key, index, or constraint drops or type modifications.',
+				title: m.dbe_schema_destructive_title({ name: draft.name }),
+				message: m.dbe_schema_destructive_msg(),
 				codeSnippet: preview.sql,
-				confirmLabel: 'Execute DDL',
+				confirmLabel: m.dbe_schema_execute_ddl(),
 				danger: true,
 				onConfirm: async () => {
 					explorer.confirmModal = null;
@@ -514,7 +515,7 @@
 	function resetDraft() {
 		if (modal.original) {
 			modal.draft = structuredClone($state.snapshot(modal.original));
-			explorer.showToast('Reset schema edits', 'info');
+			explorer.showToast(m.dbe_schema_reset_toast(), 'info');
 		}
 	}
 </script>
@@ -532,16 +533,16 @@
 				class="w-36 shrink-0 font-semibold sm:w-48 {validation.emptyTableName
 					? '!border-danger/70 focus:!border-danger'
 					: ''}"
-				aria-label="Table name"
+				aria-label={m.dbe_schema_table_name_label()}
 				aria-invalid={validation.emptyTableName}
-				title={validation.emptyTableName ? 'Table name is required' : undefined}
+				title={validation.emptyTableName ? m.dbe_schema_err_table_name() : undefined}
 				placeholder="table_name"
 				bind:value={draft.name}
 			/>
 			{#if modal.isNew}
-				<span class="shrink-0 font-mono text-method font-semibold text-acc">NEW TABLE</span>
+				<span class="shrink-0 font-mono text-method font-semibold text-acc">{m.dbe_schema_new_table_badge()}</span>
 			{:else if hasChanges}
-				<span class="shrink-0 font-mono text-method font-semibold text-method-put">MODIFIED</span>
+				<span class="shrink-0 font-mono text-method font-semibold text-method-put">{m.dbe_schema_modified_badge()}</span>
 			{/if}
 		</div>
 
@@ -551,8 +552,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="Open table data"
-					tooltip="Open data grid"
+					aria-label={m.dbe_schema_open_data_aria()}
+					tooltip={m.dbe_sb_open_data_grid()}
 					onclick={() => {
 						const { connectionId, database, objectName } = modal;
 						const openGrid = () => void explorer.openTableTab(connectionId, database, objectName);
@@ -572,8 +573,8 @@
 				size="sm"
 				iconOnly
 				disabled={!hasChanges || modal.isNew}
-				aria-label="Revert schema edits"
-				tooltip="Revert changes"
+				aria-label={m.dbe_schema_revert_aria()}
+				tooltip={m.dbe_schema_revert_tip()}
 				onclick={resetDraft}
 			>
 				<PhIcon name="arrow-u-up-left" size={15} />
@@ -586,15 +587,15 @@
 				onclick={handleSave}
 			>
 				<PhIcon name="floppy-disk" size={14} />
-				<span>{modal.isNew ? 'Create table' : 'Apply changes'}</span>
+				<span>{modal.isNew ? m.dbe_schema_create_table() : m.dbe_schema_apply_changes()}</span>
 			</Button>
 			<span class="mx-1 h-4 w-px bg-line"></span>
 			<Button
 				variant="ghost"
 				size="sm"
 				iconOnly
-				aria-label="Close schema editor"
-				tooltip="Close"
+				aria-label={m.dbe_schema_close_aria()}
+				tooltip={m.common_close()}
 				onclick={() => (onRequestClose ? onRequestClose() : explorer.closeSchemaModal())}
 			>
 				<PhIcon name="x" size={16} />
@@ -620,16 +621,20 @@
 			>
 				<div class="flex flex-none items-center justify-between gap-2 border-b border-line bg-elevated/60 px-4 py-2">
 					<div class="flex items-center gap-2.5 text-xs text-ink-muted">
-						<span class="tabular-nums">{draft.columns.length} {draft.columns.length === 1 ? 'column' : 'columns'}</span>
+						<span class="tabular-nums">
+							{draft.columns.length === 1
+								? m.dbe_schema_col_count_one()
+								: m.dbe_schema_col_count_other({ count: String(draft.columns.length) })}
+						</span>
 						{#if validation.firstIssue}
 							<span class="text-danger">{validation.firstIssue}</span>
 						{/if}
 					</div>
 					<div class="flex items-center gap-2">
-						<span class="hidden text-[11px] text-ink-subtle sm:inline">⌘/Ctrl+Enter to add</span>
+						<span class="hidden text-[11px] text-ink-subtle sm:inline">{m.dbe_schema_cmd_enter_add()}</span>
 						<Button size="xs" variant="default" onclick={() => void addColumn(true)}>
 							<PhIcon name="plus" size={13} />
-							<span>Add column</span>
+							<span>{m.dbe_schema_add_col()}</span>
 						</Button>
 					</div>
 				</div>
@@ -639,15 +644,15 @@
 						<table class="w-full min-w-[860px] border-collapse text-left text-xs">
 							<thead class="text-ink-muted shadow-inset-line">
 								<tr class="h-8">
-									<th class="w-12 px-1.5 font-medium">Order</th>
-									<th class="px-1.5 font-medium">Column name</th>
-									<th class="w-36 px-1.5 font-medium">Type</th>
-									<th class="w-24 px-1.5 font-medium">Length</th>
-									<th class="w-14 px-1.5 text-center font-medium">Null</th>
-									<th class="w-12 px-1.5 text-center font-medium">PK</th>
-									<th class="w-14 px-1.5 text-center font-medium">Auto</th>
-									<th class="w-36 px-1.5 font-medium">Default</th>
-									<th class="px-1.5 font-medium">Comment</th>
+									<th class="w-12 px-1.5 font-medium">{m.dbe_schema_th_order()}</th>
+									<th class="px-1.5 font-medium">{m.dbe_schema_th_col_name()}</th>
+									<th class="w-36 px-1.5 font-medium">{m.dbe_schema_th_type()}</th>
+									<th class="w-24 px-1.5 font-medium">{m.dbe_schema_th_length()}</th>
+									<th class="w-14 px-1.5 text-center font-medium">{m.dbe_schema_th_null()}</th>
+									<th class="w-12 px-1.5 text-center font-medium">{m.dbe_schema_th_pk()}</th>
+									<th class="w-14 px-1.5 text-center font-medium">{m.dbe_schema_th_auto()}</th>
+									<th class="w-36 px-1.5 font-medium">{m.dbe_schema_th_default()}</th>
+									<th class="px-1.5 font-medium">{m.dbe_schema_th_comment()}</th>
 									<th class="w-10 px-1.5"></th>
 								</tr>
 							</thead>
@@ -659,9 +664,9 @@
 									{@const isEmptyName = validation.emptyColumnIds.has(col.id)}
 									{@const isDuplicateName = validation.duplicateColumnIds.has(col.id)}
 									{@const colNameIssue = isEmptyName
-										? 'Column name is required'
+										? m.dbe_schema_col_name_req()
 										: isDuplicateName
-											? 'Duplicate column name'
+											? m.dbe_schema_col_name_dup()
 											: undefined}
 									<tr class="h-10 transition-colors duration-100 ease-ui hover:bg-hover/40">
 										<td class="px-1">
@@ -672,9 +677,9 @@
 													iconOnly
 													disabled={!reorderAllowed || idx === 0}
 													tooltip={!reorderAllowed
-														? 'PostgreSQL does not support reordering existing columns'
-														: 'Move column up'}
-													aria-label="Move column up"
+														? m.dbe_schema_pg_no_reorder()
+														: m.dbe_schema_move_up()}
+													aria-label={m.dbe_schema_move_up()}
 													onclick={() => moveColumn(idx, -1)}
 												>
 													<PhIcon name="arrow-up" size={12} />
@@ -685,9 +690,9 @@
 													iconOnly
 													disabled={!reorderAllowed || idx === draft.columns.length - 1}
 													tooltip={!reorderAllowed
-														? 'PostgreSQL does not support reordering existing columns'
-														: 'Move column down'}
-													aria-label="Move column down"
+														? m.dbe_schema_pg_no_reorder()
+														: m.dbe_schema_move_down()}
+													aria-label={m.dbe_schema_move_down()}
 													onclick={() => moveColumn(idx, 1)}
 												>
 													<PhIcon name="arrow-down" size={12} />
@@ -723,7 +728,7 @@
 												disabled={!lengthAllowed}
 												title={lengthAllowed
 													? undefined
-													: `${col.type} does not accept a length parameter`}
+													: m.dbe_schema_no_length_tip({ type: col.type })}
 												class={!lengthAllowed ? 'opacity-45' : ''}
 												value={lengthAllowed ? (col.length ?? '') : ''}
 												placeholder={lengthPlaceholder(col.type)}
@@ -736,7 +741,7 @@
 												<Checkbox
 													checked={col.nullable}
 													disabled={col.primaryKey}
-													ariaLabel="Nullable"
+													ariaLabel={m.dbe_schema_nullable_aria()}
 													onChange={(v) => (col.nullable = v)}
 												/>
 											</div>
@@ -745,7 +750,7 @@
 											<div class="inline-flex justify-center">
 												<Checkbox
 													checked={col.primaryKey}
-													ariaLabel="Primary key"
+													ariaLabel={m.dbe_schema_pk_aria()}
 													onChange={(v) => {
 														col.primaryKey = v;
 														if (v) col.nullable = false;
@@ -758,13 +763,13 @@
 											<div
 												class="inline-flex justify-center"
 												title={autoAllowed
-													? 'Auto-increment / Identity'
-													: `${col.type} does not support auto-increment`}
+													? m.dbe_schema_auto_tip()
+													: m.dbe_schema_no_auto_tip({ type: col.type })}
 											>
 												<Checkbox
 													checked={autoAllowed ? col.autoIncrement : false}
 													disabled={!autoAllowed}
-													ariaLabel="Auto increment"
+													ariaLabel={m.dbe_schema_auto_aria()}
 													onChange={(v) => (col.autoIncrement = v)}
 												/>
 											</div>
@@ -785,7 +790,7 @@
 											<Input
 												size="sm"
 												value={col.comment ?? ''}
-												placeholder="Optional note"
+												placeholder={m.dbe_schema_optional_note()}
 												oninput={(e: Event) =>
 													(col.comment = (e.currentTarget as HTMLInputElement).value)}
 											/>
@@ -796,8 +801,8 @@
 												size="xs"
 												iconOnly
 												danger
-												aria-label="Remove column"
-												tooltip="Drop column"
+												aria-label={m.dbe_schema_remove_col_tip()}
+												tooltip={m.dbe_schema_drop_col_tip()}
 												onclick={() => removeColumn(idx)}
 											>
 												<PhIcon name="trash" size={13} />
@@ -812,7 +817,7 @@
 					<div class="mt-3">
 						<Button size="sm" variant="ghost" onclick={() => void addColumn(true)}>
 							<PhIcon name="plus" size={14} />
-							<span>Add column</span>
+							<span>{m.dbe_schema_add_col()}</span>
 						</Button>
 					</div>
 				</div>
@@ -820,7 +825,7 @@
 		{:else if activeSubTab === 'indexes'}
 			<div class="min-h-0 flex-1 overflow-auto px-5 py-3">
 				{#if draft.indexes.length === 0}
-					<div class="py-6 text-xs text-ink-muted">No indexes defined on this table.</div>
+					<div class="py-6 text-xs text-ink-muted">{m.dbe_schema_no_indexes()}</div>
 				{:else}
 					<div class="divide-y divide-line">
 						{#each draft.indexes as idxObj (idxObj.id)}
@@ -830,10 +835,10 @@
 										variant="ghost"
 										size="sm"
 										iconOnly
-										aria-label={idxObj.isPrimary ? 'Remove primary key' : 'Set as primary key'}
+										aria-label={idxObj.isPrimary ? m.dbe_schema_remove_pk_aria() : m.dbe_schema_set_pk_aria()}
 										tooltip={idxObj.isPrimary
-											? 'Primary key (click to demote to regular index)'
-											: 'Promote index to primary key'}
+											? m.dbe_schema_demote_pk_tip()
+											: m.dbe_schema_promote_pk_tip()}
 										onclick={() => toggleIndexPrimary(idxObj)}
 									>
 										<PhIcon
@@ -849,14 +854,14 @@
 										size="sm"
 										mono
 										class="min-w-44 flex-1"
-										aria-label="Index name"
+										aria-label={m.dbe_schema_idx_name_aria()}
 										bind:value={idxObj.name}
 									/>
 									<Select
 										size="sm"
 										mono
 										class="w-28"
-										aria-label="Index type"
+										aria-label={m.dbe_schema_idx_type_aria()}
 										options={indexTypeOptions}
 										value={idxObj.type}
 										onChange={(v) => (idxObj.type = v as DbExplorerIndexType)}
@@ -867,15 +872,15 @@
 											disabled={Boolean(idxObj.isPrimary)}
 											onChange={(v) => (idxObj.unique = v)}
 										/>
-										<span>Unique</span>
+										<span>{m.dbe_schema_unique()}</span>
 									</label>
 									<Button
 										variant="ghost"
 										size="xs"
 										iconOnly
 										danger
-										aria-label="Remove index"
-										tooltip="Drop index"
+										aria-label={m.dbe_schema_remove_idx_aria()}
+										tooltip={m.dbe_schema_drop_idx_tip()}
 										onclick={() => removeIndex(idxObj.id)}
 									>
 										<PhIcon name="trash" size={14} />
@@ -898,7 +903,7 @@
 				<div class="mt-3 pt-1">
 					<Button size="sm" variant="ghost" onclick={addIndex}>
 						<PhIcon name="plus" size={14} />
-						<span>Add index</span>
+						<span>{m.dbe_schema_add_index()}</span>
 					</Button>
 				</div>
 			</div>
@@ -906,7 +911,7 @@
 			<div class="min-h-0 flex-1 overflow-auto px-5 py-3">
 				{#if visibleConstraints.length === 0}
 					<div class="py-6 text-xs text-ink-muted">
-						No foreign key, unique, or check constraints defined. Primary keys are managed in Indexes.
+						{m.dbe_schema_no_constraints()}
 					</div>
 				{:else}
 					<div class="divide-y divide-line">
@@ -917,14 +922,14 @@
 										size="sm"
 										mono
 										class="min-w-44 flex-1"
-										aria-label="Constraint name"
+										aria-label={m.dbe_schema_con_name_aria()}
 										bind:value={con.name}
 									/>
 									<Select
 										size="sm"
 										mono
 										class="w-36"
-										aria-label="Constraint kind"
+										aria-label={m.dbe_schema_con_kind_aria()}
 										options={constraintKindOptions}
 										value={con.kind}
 										onChange={(v) => handleConstraintKindChange(con, v as DbExplorerConstraintKind)}
@@ -934,8 +939,8 @@
 										size="xs"
 										iconOnly
 										danger
-										aria-label="Remove constraint"
-										tooltip="Drop constraint"
+										aria-label={m.dbe_schema_remove_con_aria()}
+										tooltip={m.dbe_schema_drop_con_tip()}
 										onclick={() => removeConstraint(con.id)}
 									>
 										<PhIcon name="trash" size={14} />
@@ -943,11 +948,11 @@
 								</div>
 
 								{#if con.kind === 'CHECK'}
-									<Field label="Check expression">
+									<Field label={m.dbe_schema_check_expr_label()}>
 										<Input
 											size="sm"
 											mono
-											placeholder="e.g. total_amount >= 0"
+											placeholder={m.dbe_schema_check_expr_placeholder()}
 											value={con.checkExpression ?? ''}
 											oninput={(e: Event) =>
 												(con.checkExpression = (e.currentTarget as HTMLInputElement).value)}
@@ -1006,23 +1011,23 @@
 				<div class="mt-3 pt-1">
 					<Button size="sm" variant="ghost" onclick={addConstraint}>
 						<PhIcon name="plus" size={14} />
-						<span>Add constraint</span>
+						<span>{m.dbe_schema_add_constraint()}</span>
 					</Button>
 				</div>
 			</div>
 		{:else if activeSubTab === 'properties'}
 			<div class="min-h-0 flex-1 overflow-auto p-5">
 				<div class="grid max-w-2xl grid-cols-1 gap-3.5 sm:grid-cols-2">
-					<Field label="Table name">
+					<Field label={m.dbe_schema_table_name_label()}>
 						<Input
 							mono
 							aria-invalid={validation.emptyTableName}
-							title={validation.emptyTableName ? 'Table name is required' : undefined}
+							title={validation.emptyTableName ? m.dbe_schema_err_table_name() : undefined}
 							class={validation.emptyTableName ? '!border-danger/70 focus:!border-danger' : ''}
 							bind:value={draft.name}
 						/>
 					</Field>
-					<Field label={engine === 'mysql' ? 'Schema / Database' : 'Schema'}>
+					<Field label={engine === 'mysql' ? m.dbe_schema_schema_db_label() : m.dbe_schema_schema_label()}>
 						<Input
 							mono
 							value={draft.schema ?? ''}
@@ -1030,7 +1035,7 @@
 						/>
 					</Field>
 					{#if engine === 'mysql'}
-						<Field label="Storage engine">
+						<Field label={m.dbe_schema_storage_engine()}>
 							<Input
 								mono
 								value={draft.properties.engine ?? 'InnoDB'}
@@ -1038,7 +1043,7 @@
 									(draft.properties.engine = (e.currentTarget as HTMLInputElement).value)}
 							/>
 						</Field>
-						<Field label="Charset">
+						<Field label={m.dbe_schema_charset()}>
 							<Input
 								mono
 								value={draft.properties.charset ?? 'utf8mb4'}
@@ -1046,7 +1051,7 @@
 									(draft.properties.charset = (e.currentTarget as HTMLInputElement).value)}
 							/>
 						</Field>
-						<Field label="Collation">
+						<Field label={m.dbe_modal_collation_label()}>
 							<Input
 								mono
 								value={draft.properties.collation ?? 'utf8mb4_0900_ai_ci'}
@@ -1055,7 +1060,7 @@
 							/>
 						</Field>
 					{:else}
-						<Field label="Tablespace">
+						<Field label={m.dbe_schema_tablespace()}>
 							<Input
 								mono
 								value={draft.properties.tablespace ?? 'pg_default'}
@@ -1064,10 +1069,10 @@
 							/>
 						</Field>
 					{/if}
-					<Field label="Table comment" class="sm:col-span-2">
+					<Field label={m.dbe_schema_table_comment()} class="sm:col-span-2">
 						<Input
 							value={draft.properties.comment ?? ''}
-							placeholder="Describe this table's purpose…"
+							placeholder={m.dbe_schema_table_comment_placeholder()}
 							oninput={(e: Event) =>
 								(draft.properties.comment = (e.currentTarget as HTMLInputElement).value)}
 						/>
@@ -1078,9 +1083,9 @@
 					<div class="mt-6 max-w-2xl border-t border-line pt-5">
 						<div class="flex flex-wrap items-center justify-between gap-3">
 							<div class="min-w-0">
-								<div class="text-xs font-medium text-danger">Danger zone</div>
+								<div class="text-xs font-medium text-danger">{m.dbe_schema_danger_zone()}</div>
 								<p class="mt-0.5 text-xs text-ink-muted">
-									Permanently drop <span class="font-mono text-ink">{modal.objectName}</span> and all of its data.
+									{m.dbe_schema_drop_warning_prefix()}<span class="font-mono text-ink">{modal.objectName}</span>{m.dbe_schema_drop_warning_suffix()}
 								</p>
 							</div>
 							<Button
@@ -1090,7 +1095,7 @@
 									explorer.requestDropTable(modal.connectionId, modal.database, modal.objectName)}
 							>
 								<PhIcon name="trash" size={14} />
-								<span>Drop table</span>
+								<span>{m.dbe_sb_drop_table()}</span>
 							</Button>
 						</div>
 					</div>
@@ -1116,7 +1121,7 @@
 						? 'bg-acc/40'
 						: 'hover:bg-acc/25'}"
 					onpointerdown={startPreviewResize}
-					title="Drag to resize SQL preview"
+					title={m.dbe_schema_drag_resize_tip()}
 				></div>
 			{/if}
 			<div class="flex flex-none items-center justify-between bg-field/40 px-4 py-1.5 text-xs text-ink-muted shadow-inset-line">
@@ -1131,12 +1136,14 @@
 						size={12}
 						class="shrink-0 text-ink-subtle"
 					/>
-					<span class="font-medium text-ink">SQL Preview</span>
+					<span class="font-medium text-ink">{m.dbe_schema_sql_preview()}</span>
 					<span class="font-mono text-[11px] tabular-nums text-ink-subtle">
-						{previewLineCount} {previewLineCount === 1 ? 'line' : 'lines'}
+						{previewLineCount === 1
+							? m.dbe_schema_line_count_one()
+							: m.dbe_schema_line_count_other({ count: String(previewLineCount) })}
 					</span>
 					{#if hasDestructive}
-						<span class="font-mono text-method text-danger">Includes destructive changes</span>
+						<span class="font-mono text-method text-danger">{m.dbe_schema_includes_destructive()}</span>
 					{/if}
 				</button>
 				<div class="flex items-center gap-1">
@@ -1144,11 +1151,11 @@
 						variant="ghost"
 						size="xs"
 						iconOnly
-						aria-label="Copy SQL"
-						tooltip="Copy SQL"
+						aria-label={m.dbe_explain_copy_sql()}
+						tooltip={m.dbe_explain_copy_sql()}
 						onclick={async () => {
 							await navigator.clipboard?.writeText(preview.sql);
-							explorer.showToast('Copied SQL', 'info');
+							explorer.showToast(m.dbe_view_copied_sql_toast(), 'info');
 						}}
 					>
 						<PhIcon name="copy" size={13} />
@@ -1157,8 +1164,8 @@
 						variant="ghost"
 						size="xs"
 						iconOnly
-						aria-label={previewCollapsed ? 'Expand SQL preview' : 'Collapse SQL preview'}
-						tooltip={previewCollapsed ? 'Expand SQL preview' : 'Collapse SQL preview'}
+						aria-label={previewCollapsed ? m.dbe_schema_expand_preview() : m.dbe_schema_collapse_preview()}
+						tooltip={previewCollapsed ? m.dbe_schema_expand_preview() : m.dbe_schema_collapse_preview()}
 						onclick={togglePreviewCollapsed}
 					>
 						<PhIcon name={previewCollapsed ? 'caret-up' : 'caret-down'} size={13} />

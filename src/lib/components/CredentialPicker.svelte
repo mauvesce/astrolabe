@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
+	import * as m from '$lib/paraglide/messages';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, Field, Input, Modal, Select, StatusNotice, type SelectOption } from './ui';
 
@@ -33,10 +34,11 @@
 		adhocQueryTag = '',
 		allowInherit = false,
 		compact = false,
-		ariaLabel = 'Select credential',
+		ariaLabel,
 		onChange
 	}: Props = $props();
 
+	let effAriaLabel = $derived(ariaLabel ?? m.cred_picker_default_aria());
 	let open = $state<boolean>(false);
 
 	let draftCredId = $state<string>('');
@@ -78,17 +80,17 @@
 
 	let summaryText = $derived.by(() => {
 		if (allowInherit && !credentialId) {
-			return 'Scenario credential';
+			return m.cred_picker_scenario_credential();
 		}
 		if (credentialId === 'q') {
-			const qName = selectedAdhoc?.name || 'Run a query';
+			const qName = selectedAdhoc?.name || m.cred_picker_run_a_query();
 			return adhocQueryTag ? `${qName} (${adhocQueryTag})` : qName;
 		}
 		if (selectedSaved) {
 			const effectiveTag = credentialTag || selectedSaved.queryConfig.tag;
 			return effectiveTag ? `${selectedSaved.name} (${effectiveTag})` : selectedSaved.name;
 		}
-		return 'Select credential';
+		return m.cred_picker_select_credential();
 	});
 
 	let hasCustomOverride = $derived(
@@ -149,7 +151,7 @@
 			await store.refreshCredential(draftSaved.id, draftCredTag || undefined);
 			draftCredTag = draftCredTag || draftSaved.queryConfig.tag || draftSaved.queryConfig.availableTags?.[0] || '';
 		} catch (err) {
-			pickerError = err instanceof Error ? err.message : 'Failed to load credential query';
+			pickerError = err instanceof Error ? err.message : m.cred_picker_load_query_failed();
 		} finally {
 			busy = false;
 		}
@@ -170,7 +172,7 @@
 			draftQueryTag = res.selectedTag || '';
 			draftAdhocPreview = res.values;
 		} catch (err) {
-			pickerError = err instanceof Error ? err.message : 'Failed to run query';
+			pickerError = err instanceof Error ? err.message : m.cred_picker_run_query_failed();
 			draftAdhocPreview = null;
 		} finally {
 			busy = false;
@@ -183,8 +185,8 @@
 		variant="ghost"
 		iconOnly
 		class={hasCustomOverride ? 'text-acc' : 'text-ink-muted'}
-		aria-label={`${ariaLabel}: ${summaryText}`}
-		tooltip={`Credential: ${summaryText}`}
+		aria-label={`${effAriaLabel}: ${summaryText}`}
+		tooltip={m.cred_picker_tooltip({ summary: summaryText })}
 		onclick={openPicker}
 	>
 		<PhIcon name="key" size={16} />
@@ -192,7 +194,7 @@
 {:else}
 	<Button
 		class="w-full justify-between font-normal"
-		aria-label={ariaLabel}
+		aria-label={effAriaLabel}
 		onclick={openPicker}
 	>
 		<span class="flex min-w-0 items-center gap-2">
@@ -207,14 +209,14 @@
 	</Button>
 {/if}
 
-<Modal {open} onClose={closePicker} size="sm" ariaLabel="Choose credential">
+<Modal {open} onClose={closePicker} size="sm" ariaLabel={m.cred_picker_choose_credential()}>
 	{#snippet header()}
 		<div class="flex items-center justify-between px-4 py-3 shadow-inset-line">
 			<div class="flex items-center gap-2 text-sm font-semibold">
 				<PhIcon name="key" size={16} class="text-ink-muted" />
-				<span>Credential</span>
+				<span>{m.cred_picker_title()}</span>
 			</div>
-			<Button variant="ghost" iconOnly aria-label="Close" tooltip="Close" onclick={closePicker}>
+			<Button variant="ghost" iconOnly aria-label={m.cred_picker_close()} tooltip={m.cred_picker_close()} onclick={closePicker}>
 				<PhIcon name="x" />
 			</Button>
 		</div>
@@ -225,7 +227,7 @@
 			<StatusNotice tone="error" class="mb-3">{pickerError}</StatusNotice>
 		{/if}
 
-		<div class="mb-2 text-xs font-semibold text-ink-muted">Source</div>
+		<div class="mb-2 text-xs font-semibold text-ink-muted">{m.cred_picker_source()}</div>
 		<div class="flex flex-col gap-1">
 			{#if allowInherit}
 				<button
@@ -239,8 +241,8 @@
 						pickerError = '';
 					}}
 				>
-					<span>Scenario credential</span>
-					<span class="text-xs text-ink-muted">Inherit</span>
+					<span>{m.cred_picker_scenario_credential()}</span>
+					<span class="text-xs text-ink-muted">{m.cred_picker_inherit()}</span>
 				</button>
 			{/if}
 
@@ -260,11 +262,11 @@
 					<span class="min-w-0 truncate">{c.name}</span>
 					<span class="ml-2 flex-none font-mono text-xs tabular-nums text-ink-muted">
 						{#if c.source === 'manual'}
-							manual
+							{m.cred_picker_manual()}
 						{:else if cTags.length > 0}
-							{cTags.length} tag{cTags.length === 1 ? '' : 's'}
+							{cTags.length === 1 ? m.cred_picker_tags_one({ count: String(cTags.length) }) : m.cred_picker_tags_other({ count: String(cTags.length) })}
 						{:else}
-							query
+							{m.cred_picker_query()}
 						{/if}
 					</span>
 				</button>
@@ -280,8 +282,8 @@
 					pickerError = '';
 				}}
 			>
-				<span>Run a query…</span>
-				<span class="font-mono text-xs text-ink-muted">without saving</span>
+				<span>{m.cred_picker_run_query_ellipsis()}</span>
+				<span class="font-mono text-xs text-ink-muted">{m.cred_picker_without_saving()}</span>
 			</button>
 		</div>
 
@@ -289,19 +291,19 @@
 			{@const availableTags = draftSaved.queryConfig.availableTags ?? []}
 			<div class="mt-4 rounded-r2 bg-field p-3">
 				<div class="mb-2 flex items-center justify-between gap-2">
-					<span class="text-xs font-semibold text-ink-muted">Query tag</span>
+					<span class="text-xs font-semibold text-ink-muted">{m.cred_picker_query_tag()}</span>
 					<Button size="sm" disabled={busy} onclick={loadSavedTags}>
 						<PhIcon name="arrows-clockwise" size={14} />
-						<span>{busy ? 'Loading…' : 'Load tags'}</span>
+						<span>{busy ? m.cred_picker_loading() : m.cred_picker_load_tags()}</span>
 					</Button>
 				</div>
 
 				{#if availableTags.length > 0}
-					<Field label="Select tag">
+					<Field label={m.cred_picker_select_tag()}>
 						<Select
 							searchable={availableTags.length > 6}
-							searchPlaceholder="Search tags…"
-							aria-label="Select tag"
+							searchPlaceholder={m.cred_picker_search_tags()}
+							aria-label={m.cred_picker_select_tag()}
 							options={savedTagOptions}
 							value={draftCredTag || availableTags[0]}
 							onChange={(val) => {
@@ -311,7 +313,7 @@
 					</Field>
 				{:else}
 					<div class="text-xs text-ink-muted">
-						Single credential set loaded (or click Load tags to query available tags).
+						{m.cred_picker_single_set()}
 					</div>
 				{/if}
 			</div>
@@ -319,11 +321,11 @@
 
 		{#if draftCredId === 'q'}
 			<div class="mt-4 rounded-r2 bg-field p-3">
-				<Field label="Query" class="mb-3">
+				<Field label={m.cred_picker_query_label()} class="mb-3">
 					<Select
 						searchable
-						searchPlaceholder="Search queries…"
-						aria-label="Query"
+						searchPlaceholder={m.cred_picker_search_queries()}
+						aria-label={m.cred_picker_query_label()}
 						options={queryOptions}
 						value={draftQueryId}
 						onChange={(val) => {
@@ -358,19 +360,19 @@
 				{/if}
 
 				<div class="mt-2 flex items-center justify-between gap-2">
-					<span class="text-xs text-ink-muted">Preview rows or load tags</span>
+					<span class="text-xs text-ink-muted">{m.cred_picker_preview_hint()}</span>
 					<Button size="sm" disabled={busy || !draftQueryId} onclick={previewAdhoc}>
 						<PhIcon name="play" size={13} />
-						<span>{busy ? 'Running…' : 'Run query'}</span>
+						<span>{busy ? m.cred_picker_running() : m.cred_picker_run_query()}</span>
 					</Button>
 				</div>
 
 				{#if draftAdhocTags.length > 0}
-					<Field label="Tag" class="mt-3">
+					<Field label={m.cred_picker_tag()} class="mt-3">
 						<Select
 							searchable={draftAdhocTags.length > 6}
-							searchPlaceholder="Search tags…"
-							aria-label="Tag"
+							searchPlaceholder={m.cred_picker_search_tags()}
+							aria-label={m.cred_picker_tag()}
 							options={adhocTagOptions}
 							value={draftQueryTag || draftAdhocTags[0]}
 							onChange={(val) => {
@@ -396,7 +398,7 @@
 	</div>
 
 	{#snippet footer()}
-		<Button onclick={closePicker}>Cancel</Button>
-		<Button variant="primary" onclick={applySelection}>Apply</Button>
+		<Button onclick={closePicker}>{m.cred_picker_cancel()}</Button>
+		<Button variant="primary" onclick={applySelection}>{m.cred_picker_apply()}</Button>
 	{/snippet}
 </Modal>

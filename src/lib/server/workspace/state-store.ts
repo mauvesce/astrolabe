@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	PersistedDbExplorerTabsState,
 	PersistedDbExplorerTabsStorage
@@ -27,7 +28,7 @@ function getStateDir(dataDir?: string): string | null {
 	const stateDir = path.resolve(root, '.state');
 	const normalizedRoot = root.endsWith(path.sep) ? root : root + path.sep;
 	if (!stateDir.startsWith(normalizedRoot)) {
-		throw new Error('State storage path escapes workspace directory.');
+		throw new Error(i18n.srv_state_path_escape());
 	}
 	return stateDir;
 }
@@ -38,7 +39,7 @@ function resolveStateFile(dataDir: string | undefined, filename: string): string
 	const target = path.resolve(stateDir, filename);
 	const normalizedDir = stateDir.endsWith(path.sep) ? stateDir : stateDir + path.sep;
 	if (!target.startsWith(normalizedDir)) {
-		throw new Error('State file path escapes .state directory.');
+		throw new Error(i18n.srv_state_file_escape());
 	}
 	return target;
 }

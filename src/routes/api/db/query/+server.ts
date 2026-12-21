@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { loadWorkspace } from '$lib/server/workspace/fs-store';
 import { explainQuery } from '$lib/server/db/explain-analyzer';
@@ -15,7 +16,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 		if (!body || typeof body !== 'object') {
-			return json({ ok: false, error: 'Invalid JSON request body.' }, { status: 400 });
+			return json({ ok: false, error: i18n.api_err_invalid_json() }, { status: 400 });
 		}
 
 		const action = typeof body.action === 'string' && body.action.trim() ? body.action.trim() : 'execute';
@@ -25,7 +26,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			const connectionId = String(body.connectionId || '').trim();
 			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required to begin a transaction.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_begin_conn_req() }, { status: 400 });
 			}
 			const result = await beginTxSession(workspace, connectionId, database || undefined);
 			return json({ ok: true, ...result });
@@ -34,7 +35,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'commit') {
 			const txSessionId = String(body.txSessionId || '').trim();
 			if (!txSessionId) {
-				return json({ ok: false, error: 'txSessionId is required to commit a transaction.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_commit_tx_req() }, { status: 400 });
 			}
 			const result = await commitTxSession(txSessionId);
 			return json({ ok: true, ...result });
@@ -43,7 +44,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'rollback') {
 			const txSessionId = String(body.txSessionId || '').trim();
 			if (!txSessionId) {
-				return json({ ok: false, error: 'txSessionId is required to roll back a transaction.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_rollback_tx_req() }, { status: 400 });
 			}
 			const result = await rollbackTxSession(txSessionId);
 			return json({ ok: true, ...result });
@@ -52,7 +53,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (action === 'cancel') {
 			const queryId = String(body.queryId || '').trim();
 			if (!queryId) {
-				return json({ ok: false, error: 'queryId is required to cancel a query.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_cancel_id_req() }, { status: 400 });
 			}
 			const result = await cancelActiveQuery(workspace, queryId);
 			return json({ ok: true, ...result });
@@ -63,10 +64,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
 			const sql = typeof body.sql === 'string' ? body.sql : '';
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_id_req() }, { status: 400 });
 			}
 			if (!sql.trim()) {
-				return json({ ok: false, error: 'SQL query cannot be empty.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_sql_empty() }, { status: 400 });
 			}
 
 			const rawTimeout = Number(body.timeoutMs);
@@ -96,10 +97,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
 			const rawSql = typeof body.sql === 'string' ? body.sql.trim() : '';
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_id_req() }, { status: 400 });
 			}
 			if (!rawSql) {
-				return json({ ok: false, error: 'SQL query cannot be empty.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_sql_empty() }, { status: 400 });
 			}
 
 			const cleanSql = rawSql.replace(/;\s*$/, '').trim();
@@ -148,10 +149,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			const database = typeof body.database === 'string' ? body.database.trim() : undefined;
 			const sql = typeof body.sql === 'string' ? body.sql : '';
 			if (!connectionId) {
-				return json({ ok: false, error: 'connectionId is required.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_db_conn_id_req() }, { status: 400 });
 			}
 			if (!sql.trim()) {
-				return json({ ok: false, error: 'SQL query cannot be empty.' }, { status: 400 });
+				return json({ ok: false, error: i18n.api_err_query_sql_empty() }, { status: 400 });
 			}
 
 			const rawTimeout = Number(body.timeoutMs);
@@ -187,7 +188,10 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ ok: true, ...res });
 		}
 
-		return json({ ok: false, error: `Unknown query action: ${action}` }, { status: 400 });
+		return json(
+			{ ok: false, error: i18n.api_err_query_unknown_action({ action }) },
+			{ status: 400 }
+		);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'Database query execution failed.';
 		return json({ ok: false, error: message }, { status: 400 });

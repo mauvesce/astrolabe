@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { issueMcpApiKey, revokeOrDeleteMcpApiKey } from '$lib/server/mcp/store';
 import { mcpRuntime } from '$lib/server/mcp/runtime';
@@ -15,7 +16,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		};
 		const entrypointId = body.entrypointId?.trim() || '';
 		if (!entrypointId) {
-			return json({ ok: false, error: 'Missing entrypointId' }, { status: 400 });
+			return json({ ok: false, error: i18n.api_err_mcp_missing_ep_id() }, { status: 400 });
 		}
 		const { key, secret } = await issueMcpApiKey(entrypointId, body.label ?? '');
 		const status = await mcpRuntime.reconcile();
@@ -30,7 +31,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json(
 			{
 				ok: false,
-				error: err instanceof Error ? err.message : 'Failed to issue API key'
+				error: err instanceof Error ? err.message : i18n.api_err_mcp_issue_key()
 			},
 			{ status: 400 }
 		);
@@ -48,7 +49,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		const keyId = body.keyId?.trim() || '';
 		const mode = body.mode === 'delete' ? 'delete' : 'revoke';
 		if (!entrypointId || !keyId) {
-			return json({ ok: false, error: 'Missing entrypointId or keyId' }, { status: 400 });
+			return json({ ok: false, error: i18n.api_err_mcp_missing_ep_or_key() }, { status: 400 });
 		}
 		await revokeOrDeleteMcpApiKey(entrypointId, keyId, mode);
 		const status = await mcpRuntime.reconcile();
@@ -64,7 +65,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		return json(
 			{
 				ok: false,
-				error: err instanceof Error ? err.message : 'Failed to revoke API key'
+				error: err instanceof Error ? err.message : i18n.api_err_mcp_revoke_key()
 			},
 			{ status: 400 }
 		);

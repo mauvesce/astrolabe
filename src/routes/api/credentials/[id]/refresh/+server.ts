@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	invalidateCredentialCache,
@@ -12,7 +13,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 		return json(result);
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Failed to refresh credential' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_refresh_cred() },
 			{ status: 400 }
 		);
 	}
@@ -24,7 +25,7 @@ export const DELETE: RequestHandler = async ({ params }) => {
 		return json({ ok: true });
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Failed to invalidate credential' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_invalidate_cred() },
 			{ status: 400 }
 		);
 	}

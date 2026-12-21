@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import { XMLParser } from 'fast-xml-parser';
 import * as soap from 'soap';
 import type { IExOptions, IHeaders, IOptions } from 'soap/lib/types';
@@ -403,7 +404,7 @@ export async function importSoapWsdl(input: ImportWsdlInput): Promise<ImportWsdl
 		: undefined;
 
 	if (input.sshConnectionId && !sshConn) {
-		throw new Error(`SSH connection "${input.sshConnectionId}" not found.`);
+		throw new Error(i18n.srv_ssh_conn_not_found({ id: input.sshConnectionId }));
 	}
 
 	const fetchHeaders: Record<string, string> = {
@@ -419,7 +420,7 @@ export async function importSoapWsdl(input: ImportWsdlInput): Promise<ImportWsdl
 
 	if (!wsdlXml) {
 		if (!wsdlUrl) {
-			throw new Error('Provide either a WSDL URL or raw WSDL XML.');
+			throw new Error(i18n.srv_wsdl_input_req());
 		}
 		wsdlXml = await fetchTextViaOptionalTunnel(
 			wsdlUrl,
@@ -430,7 +431,7 @@ export async function importSoapWsdl(input: ImportWsdlInput): Promise<ImportWsdl
 	}
 
 	if (!wsdlXml.includes('<')) {
-		throw new Error('Fetched content does not appear to be valid WSDL XML.');
+		throw new Error(i18n.srv_wsdl_invalid_xml());
 	}
 
 	let parsed: {
@@ -467,7 +468,7 @@ export async function importSoapWsdl(input: ImportWsdlInput): Promise<ImportWsdl
 	}
 
 	if (parsed.operations.length === 0) {
-		throw new Error('No SOAP operations were found in this WSDL.');
+		throw new Error(i18n.srv_wsdl_no_ops());
 	}
 
 	let fallbackBase = 'https://{endpoint_host}/service';

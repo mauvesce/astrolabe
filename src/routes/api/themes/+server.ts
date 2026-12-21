@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	deleteCustomTheme,
@@ -31,7 +32,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		});
 	} catch (err) {
 		return json(
-			{ ok: false, error: err instanceof Error ? err.message : 'Failed to save theme.' },
+			{ ok: false, error: err instanceof Error ? err.message : i18n.api_err_theme_save_failed() },
 			{ status: 400 }
 		);
 	}
@@ -53,7 +54,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		});
 	} catch (err) {
 		return json(
-			{ ok: false, error: err instanceof Error ? err.message : 'Failed to delete theme.' },
+			{ ok: false, error: err instanceof Error ? err.message : i18n.api_err_theme_del_failed() },
 			{ status: 400 }
 		);
 	}

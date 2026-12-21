@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { executeCommandScript } from '$lib/server/engines/command-runner';
 import type { CommandStreamEvent } from '$lib/types/workspace';
@@ -43,7 +44,7 @@ export const POST: RequestHandler = async ({ request }) => {
 					} catch (err) {
 						send({
 							type: 'error',
-							error: err instanceof Error ? err.message : 'Command execution failed'
+							error: err instanceof Error ? err.message : i18n.api_err_exec_cmd_failed()
 						});
 					} finally {
 						request.signal.removeEventListener('abort', onRequestAbort);
@@ -78,7 +79,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json(result);
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Command execution failed' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_exec_cmd_failed() },
 			{ status: 400 }
 		);
 	}

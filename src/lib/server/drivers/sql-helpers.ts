@@ -1,3 +1,5 @@
+import * as i18n from '$lib/paraglide/messages';
+
 export type SqlDialect = 'pg' | 'mysql';
 
 export interface CompiledSql {
@@ -12,12 +14,12 @@ export interface CompiledSql {
 export function quoteIdentifier(identifier: string, dialect: SqlDialect): string {
 	const trimmed = identifier.trim();
 	if (!trimmed) {
-		throw new Error('SQL identifier cannot be empty.');
+		throw new Error(i18n.srv_sql_ident_empty());
 	}
 	const parts = trimmed.split('.');
 	for (const part of parts) {
 		if (!/^[A-Za-z0-9_$-]+$/.test(part)) {
-			throw new Error(`Invalid SQL identifier "${identifier}".`);
+			throw new Error(i18n.srv_sql_ident_invalid({ identifier }));
 		}
 	}
 	const q = dialect === 'pg' ? '"' : '`';
@@ -82,14 +84,14 @@ export function validateSafeWhereClause(rawWhere: string): string | null {
 	}
 
 	if (outsideLiterals.includes(';') || outsideLiterals.includes('--') || outsideLiterals.includes('/*')) {
-		throw new Error('WHERE filter must be a single boolean expression without ";" or SQL comments.');
+		throw new Error(i18n.srv_sql_where_single());
 	}
 	if (
 		/\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|exec|execute|union\s+select|into\s+outfile|into\s+dumpfile)\b/i.test(
 			outsideLiterals
 		)
 	) {
-		throw new Error('WHERE filter contains disallowed SQL statements.');
+		throw new Error(i18n.srv_sql_where_disallowed());
 	}
 
 	return cleaned;

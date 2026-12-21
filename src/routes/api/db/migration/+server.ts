@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import {
 	applySchemaMigration,
@@ -86,7 +87,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			case 'apply-schema': {
 				const selectedDiffIds = Array.isArray(body.selectedDiffIds) ? body.selectedDiffIds : [];
 				if (selectedDiffIds.length === 0) {
-					return json({ error: 'Select at least one schema change to apply.' }, { status: 400 });
+					return json({ error: i18n.api_err_mig_select_schema_change() }, { status: 400 });
 				}
 				const result = await applySchemaMigration(workspace, {
 					sourceConnectionId: body.sourceConnectionId,
@@ -114,7 +115,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			case 'run-data': {
 				const cols = Array.isArray(body.selectedColumns) ? body.selectedColumns : [];
 				if (cols.length === 0) {
-					return json({ error: 'Select at least one column to transfer.' }, { status: 400 });
+					return json({ error: i18n.api_err_mig_select_col() }, { status: 400 });
 				}
 				const result = await runDataMigration(workspace, {
 					sourceConnectionId: body.sourceConnectionId,
@@ -135,11 +136,11 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 
 			default:
-				return json({ error: 'Unknown migration action.' }, { status: 400 });
+				return json({ error: i18n.api_err_mig_unknown_action() }, { status: 400 });
 		}
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Migration request failed.' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_mig_req_failed() },
 			{ status: 500 }
 		);
 	}

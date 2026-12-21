@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { DbExplorerCopyScript } from '$lib/types/db-explorer';
 
 export type BuiltinCopyFormatId = 'csv' | 'json' | 'list' | 'csv_no_columns';
@@ -10,8 +11,18 @@ export interface BuiltinCopyFormatOption {
 export const BUILTIN_COPY_FORMATS: BuiltinCopyFormatOption[] = [
 	{ id: 'csv', label: 'CSV' },
 	{ id: 'json', label: 'JSON' },
-	{ id: 'list', label: 'List' },
-	{ id: 'csv_no_columns', label: 'CSV (no columns)' }
+	{
+		id: 'list',
+		get label() {
+			return i18n.copy_fmt_list();
+		}
+	},
+	{
+		id: 'csv_no_columns',
+		get label() {
+			return i18n.copy_fmt_csv_no_cols();
+		}
+	}
 ];
 
 export interface CopyFormatInput {
@@ -130,13 +141,13 @@ export async function formatGridSelection(
 		return { text: formatCsv(input.columns, input.rows, true), label: 'CSV' };
 	}
 	if (formatId === 'csv_no_columns') {
-		return { text: formatCsv(input.columns, input.rows, false), label: 'CSV (no columns)' };
+		return { text: formatCsv(input.columns, input.rows, false), label: i18n.copy_fmt_csv_no_cols() };
 	}
 	if (formatId === 'json') {
 		return { text: formatJson(input.columns, input.rows), label: 'JSON' };
 	}
 	if (formatId === 'list') {
-		return { text: formatList(input.columns, input.rows), label: 'List' };
+		return { text: formatList(input.columns, input.rows), label: i18n.copy_fmt_list() };
 	}
 
 	const customFilename = parseCustomCopyFormatFilename(formatId);

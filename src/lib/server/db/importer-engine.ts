@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import readline from 'node:readline';
 import { Readable, type Transform } from 'node:stream';
 import util from 'node:util';
@@ -188,9 +189,9 @@ async function decompressSingleBuffer(
 		if (typeof zstdFn === 'function') {
 			return await util.promisify(zstdFn as (b: Buffer, cb: (e: Error | null, out: Buffer) => void) => void)(buf);
 		}
-		throw new Error('Zstandard (.zst) decompression is not supported by this Node runtime. Use .gz or .br.');
+		throw new Error(i18n.srv_imp_zst_unsupported());
 	}
-	throw new Error(`Compression codec "${compression}" requires extracting before importing.`);
+	throw new Error(i18n.srv_imp_codec_extract_req({ codec: compression }));
 }
 
 function createDecompressStream(
@@ -209,9 +210,9 @@ function createDecompressStream(
 		if (typeof createZstd === 'function') {
 			return source.pipe((createZstd as () => Transform)());
 		}
-		throw new Error('Zstandard (.zst) streaming is not supported by this Node runtime.');
+		throw new Error(i18n.srv_imp_zst_stream_unsupported());
 	}
-	throw new Error(`Streaming codec "${compression}" is not supported.`);
+	throw new Error(i18n.srv_imp_stream_codec_unsupported({ codec: compression }));
 }
 
 interface ArchiveEntry {
@@ -260,7 +261,7 @@ async function resolveInputBuffer(input: ImporterFileInput): Promise<Buffer | nu
 	}
 	if (input.filePath) {
 		const cleaned = input.filePath.trim();
-		if (cleaned.includes('\0')) throw new Error('Invalid local file path.');
+		if (cleaned.includes('\0')) throw new Error(i18n.srv_imp_invalid_local_path());
 		return await fs.readFile(cleaned);
 	}
 	if (input.sampleText !== undefined && input.sampleText !== '') {
@@ -274,7 +275,7 @@ function createRawInputStream(input: ImporterFileInput): Readable | null {
 	if (input.buffer) return Readable.from(input.buffer);
 	if (input.filePath) {
 		const cleaned = input.filePath.trim();
-		if (cleaned.includes('\0')) throw new Error('Invalid local file path.');
+		if (cleaned.includes('\0')) throw new Error(i18n.srv_imp_invalid_local_path());
 		return createReadStream(cleaned);
 	}
 	if (input.sampleText !== undefined && input.sampleText !== '') {
@@ -288,7 +289,7 @@ async function extractArchiveEntries(
 	compression: ImporterCompression
 ): Promise<ArchiveEntry[]> {
 	const raw = await resolveInputBuffer(input);
-	if (!raw) throw new Error('Uploaded archive data is required.');
+	if (!raw) throw new Error(i18n.srv_imp_archive_data_req());
 	if (compression === 'zip') {
 		const zip = await JSZip.loadAsync(raw);
 		const out: ArchiveEntry[] = [];
@@ -666,7 +667,9 @@ async function* iterateDatasetBatches(
 		const target =
 			entries.find((e) => e.name.toLowerCase() === datasetName.toLowerCase()) ?? entries[0];
 		if (!target) {
-			throw new Error(`Dataset "${datasetName}" not found inside archive "${input.filename}".`);
+			throw new Error(
+	i18n.srv_imp_dataset_not_found({ dataset: datasetName, filename: input.filename })
+);
 		}
 		yield* iterateDatasetBatches(
 			{
@@ -689,7 +692,7 @@ async function* iterateDatasetBatches(
 	// Streamed plain or compressed formats (csv, tsv, jsonl)
 	if (format === 'csv' || format === 'tsv' || format === 'jsonl') {
 		const rawStream = createRawInputStream(input);
-		if (!rawStream) throw new Error('No uploaded file stream or sample data was provided.');
+		if (!rawStream) throw new Error(i18n.srv_imp_no_stream_or_sample());
 		const decompressedStream = createDecompressStream(rawStream, compression);
 		if (format === 'jsonl') {
 			yield* streamJsonlBatches(decompressedStream, batchSize, maxRows);
@@ -706,7 +709,7 @@ async function* iterateDatasetBatches(
 
 	// Parsed document formats (json, xlsx, xls, xml, sql)
 	const rawBuf = await resolveInputBuffer(input);
-	if (!rawBuf) throw new Error('Uploaded file content is required for this format.');
+	if (!rawBuf) throw new Error(i18n.srv_imp_content_req());
 	const buf = await decompressSingleBuffer(rawBuf, compression);
 
 	let rows: Record<string, unknown>[] = [];
@@ -819,7 +822,7 @@ export function transformAndValidateRow(
 				targetColumn: m.targetColumn,
 				severity: 'error',
 				kind: 'missing_required',
-				message: `Missing required NOT NULL value for "${m.targetColumn}".`,
+				message: i18n.srv_imp_val_not_null({ col: m.targetColumn }),
 				rawValue: String(rawVal ?? '')
 			});
 			continue;
@@ -835,7 +838,11 @@ export function transformAndValidateRow(
 				targetColumn: m.targetColumn,
 				severity: 'error',
 				kind: 'type_mismatch',
-				message: `Expected integer (${targetMeta.dataType}) for "${m.targetColumn}", got "${strVal}".`,
+				message: i18n.srv_imp_val_int({
+	dataType: targetMeta.dataType,
+	col: m.targetColumn,
+	val: strVal
+}),
 				rawValue: String(rawVal ?? '')
 			});
 		} else if (
@@ -848,7 +855,11 @@ export function transformAndValidateRow(
 				targetColumn: m.targetColumn,
 				severity: 'error',
 				kind: 'type_mismatch',
-				message: `Expected numeric (${targetMeta.dataType}) for "${m.targetColumn}", got "${strVal}".`,
+				message: i18n.srv_imp_val_num({
+	dataType: targetMeta.dataType,
+	col: m.targetColumn,
+	val: strVal
+}),
 				rawValue: String(rawVal ?? '')
 			});
 		} else if (
@@ -862,7 +873,7 @@ export function transformAndValidateRow(
 				targetColumn: m.targetColumn,
 				severity: 'error',
 				kind: 'type_mismatch',
-				message: `Invalid date/timestamp "${strVal}" for "${m.targetColumn}".`,
+				message: i18n.srv_imp_val_date({ val: strVal, col: m.targetColumn }),
 				rawValue: String(rawVal ?? '')
 			});
 		} else if (
@@ -876,7 +887,7 @@ export function transformAndValidateRow(
 				targetColumn: m.targetColumn,
 				severity: 'error',
 				kind: 'type_mismatch',
-				message: `Invalid boolean value "${strVal}" for "${m.targetColumn}".`,
+				message: i18n.srv_imp_val_bool({ val: strVal, col: m.targetColumn }),
 				rawValue: String(rawVal ?? '')
 			});
 		}
@@ -893,7 +904,7 @@ export function transformAndValidateRow(
 					targetColumn: keyCols.join(', '),
 					severity: 'warning',
 					kind: 'invalid_record',
-					message: `Duplicate key (${keyParts.join(', ')}) in input — duplicate policy will apply.`,
+					message: i18n.srv_imp_val_dup_key({ keys: keyParts.join(', ') }),
 					rawValue: keyParts.join(', ')
 				});
 			} else {
@@ -1078,7 +1089,7 @@ export async function inspectImportSource(
 		}
 	} else if (format === 'xlsx' || format === 'xls') {
 		const rawBuf = await resolveInputBuffer(input);
-		if (!rawBuf) throw new Error('Excel file upload is required to inspect sheets.');
+		if (!rawBuf) throw new Error(i18n.srv_imp_excel_req());
 		const buf = await decompressSingleBuffer(rawBuf, compression);
 		const sheets = await parseWorkbookDatasets(buf);
 		sheets.forEach((sheet, idx) => {
@@ -1094,7 +1105,7 @@ export async function inspectImportSource(
 		});
 	} else if (format === 'json') {
 		const rawBuf = await resolveInputBuffer(input);
-		if (!rawBuf) throw new Error('JSON file content is required.');
+		if (!rawBuf) throw new Error(i18n.srv_imp_json_req());
 		const buf = await decompressSingleBuffer(rawBuf, compression);
 		const text = buf.toString('utf-8');
 		const rows = parseJsonDocument(text);
@@ -1110,7 +1121,7 @@ export async function inspectImportSource(
 		});
 	} else if (format === 'xml') {
 		const rawBuf = await resolveInputBuffer(input);
-		if (!rawBuf) throw new Error('XML file content is required.');
+		if (!rawBuf) throw new Error(i18n.srv_imp_xml_req());
 		const buf = await decompressSingleBuffer(rawBuf, compression);
 		const text = buf.toString('utf-8');
 		const collections = parseXmlDatasets(text);
@@ -1128,7 +1139,7 @@ export async function inspectImportSource(
 		});
 	} else if (format === 'sql') {
 		const rawBuf = await resolveInputBuffer(input);
-		if (!rawBuf) throw new Error('SQL file content is required.');
+		if (!rawBuf) throw new Error(i18n.srv_imp_sql_req());
 		const buf = await decompressSingleBuffer(rawBuf, compression);
 		const text = buf.toString('utf-8');
 		const sqlSets = parseSqlDumpDatasets(text, 25);
@@ -1144,7 +1155,7 @@ export async function inspectImportSource(
 			});
 		});
 	} else if (format === 'parquet') {
-		throw new Error('Direct Parquet inspection is not supported natively yet. Export as .jsonl.gz or .csv.gz.');
+		throw new Error(i18n.srv_imp_parquet_unsupported());
 	} else {
 		// CSV, TSV, JSONL (plain or single-compressed like .jsonl.gz / .csv.gz)
 		// When sampleText is already decompressed by client for CSV/TSV/JSONL, use directly; otherwise decompress stream
@@ -1154,7 +1165,7 @@ export async function inspectImportSource(
 			rawSampleSnippet = input.sampleText.slice(0, 1200);
 		} else {
 			const raw = createRawInputStream(input);
-			if (!raw) throw new Error('File stream or sample data is required.');
+			if (!raw) throw new Error(i18n.srv_imp_stream_req());
 			stream = createDecompressStream(raw, compression);
 		}
 		const sampleRows = await collectSampleRowsFromStream(stream, format, 25);
@@ -1171,7 +1182,7 @@ export async function inspectImportSource(
 	}
 
 	if (datasets.length === 0) {
-		throw new Error(`No readable records or headers found in "${input.filename}".`);
+		throw new Error(i18n.srv_imp_no_records({ filename: input.filename }));
 	}
 
 	let targets: ImporterTargetsResult = {
@@ -1324,7 +1335,7 @@ export async function executeDataImport(
 			r.mappings.some((m) => !m.ignore && m.targetColumn)
 	);
 	if (validRuns.length === 0) {
-		throw new Error('Include at least one dataset with a target table and mapped column before importing.');
+		throw new Error(i18n.srv_imp_include_dataset_req());
 	}
 
 	let totalRows = 0;
@@ -1341,12 +1352,12 @@ export async function executeDataImport(
 	for (const run of validRuns) {
 		const connId = run.connectionId?.trim() || options.defaultConnectionId?.trim();
 		if (!connId) {
-			throw new Error(`No destination connection selected for "${run.datasetName}".`);
+			throw new Error(i18n.srv_imp_no_dest_conn({ dataset: run.datasetName }));
 		}
 		const dbConns = workspace.connections.filter((c): c is DbConnection => c.type === 'db');
 		const conn = dbConns.find((c) => c.id === connId);
 		if (!conn) {
-			throw new Error(`Database connection "${connId}" not found.`);
+			throw new Error(i18n.srv_db_conn_not_found({ id: connId }));
 		}
 		const targetDb = run.database?.trim() || options.defaultDatabase?.trim() || conn.database;
 		const activeMappings = run.mappings.filter((m) => !m.ignore && m.targetColumn);

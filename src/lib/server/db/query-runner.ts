@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import * as i18n from '$lib/paraglide/messages';
 import type { Connection as MysqlConnection, FieldPacket, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type pg from 'pg';
 import type { DbExplorerColumn, DbExplorerRowRecord } from '$lib/types/db-explorer';
@@ -304,13 +305,13 @@ export function getActiveTxSession(
 ): DbSession {
 	const entry = txSessions.get(txSessionId);
 	if (!entry) {
-		throw new Error('Transaction session expired or was already closed. Start a new transaction.');
+		throw new Error(i18n.srv_qr_tx_expired());
 	}
 	if (entry.connectionId !== connectionId) {
-		throw new Error('Transaction session belongs to a different database connection.');
+		throw new Error(i18n.srv_qr_tx_diff_conn());
 	}
 	if (database && entry.database && entry.database !== database) {
-		throw new Error('Transaction session belongs to a different database.');
+		throw new Error(i18n.srv_qr_tx_diff_db());
 	}
 	touchTxSession(entry);
 	return entry.session;
@@ -340,7 +341,7 @@ export async function beginTxSession(
 			const conn = session.handle.client as MysqlConnection;
 			await conn.beginTransaction();
 		} else {
-			throw new Error(`Unsupported SQL engine "${session.driver.engine}" for transactions.`);
+			throw new Error(i18n.srv_qr_tx_unsupported_engine({ engine: session.driver.engine }));
 		}
 	} catch (err) {
 		await session.close({ discard: true });
@@ -366,7 +367,7 @@ export async function beginTxSession(
 export async function commitTxSession(txSessionId: string): Promise<{ durationMs: number }> {
 	const startedAt = Date.now();
 	if (!txSessions.has(txSessionId)) {
-		throw new Error('No active transaction session found to commit.');
+		throw new Error(i18n.srv_qr_tx_none_commit());
 	}
 	await closeTxSession(txSessionId, 'commit');
 	return { durationMs: Date.now() - startedAt };
@@ -511,7 +512,7 @@ export async function runRawStatement(
 		}
 	}
 
-	throw new Error(`Unsupported SQL engine "${session.driver.engine}".`);
+	throw new Error(i18n.srv_qr_unsupported_engine({ engine: session.driver.engine }));
 }
 
 export async function cancelActiveQuery(
@@ -576,23 +577,23 @@ export async function executeGeneralQuery(
 	const startedAt = Date.now();
 	const rawSql = req.sql.trim();
 	if (!rawSql) {
-		throw new Error('SQL query cannot be empty.');
+		throw new Error(i18n.api_err_query_sql_empty());
 	}
 
 	const connDef = workspace.connections.find(
 		(c) => c.type === 'db' && c.id === req.connectionId
 	);
 	if (!connDef || connDef.type !== 'db') {
-		throw new Error(`Database connection "${req.connectionId}" not found.`);
+		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
 	if (connDef.engine === 'mssql') {
-		throw new Error('SQL Server (mssql) driver is not yet available. Use PostgreSQL or MySQL.');
+		throw new Error(i18n.srv_dbe_mssql_unavailable());
 	}
 
 	const dialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
 	const statements = splitSqlStatements(rawSql, dialect);
 	if (statements.length === 0) {
-		throw new Error('No executable SQL statements found.');
+		throw new Error(i18n.srv_qr_no_executable_sql());
 	}
 
 	let activeTxId = req.txSessionId || null;
@@ -612,7 +613,7 @@ export async function executeGeneralQuery(
 				affectedRows: 0,
 				durationMs: Date.now() - startedAt,
 				statementsExecuted: 1,
-				message: 'Transaction started (BEGIN).',
+				message: i18n.srv_qr_tx_started(),
 				txSessionId: activeTxId,
 				inTransaction: true,
 				ddlExecuted: false
@@ -630,7 +631,7 @@ export async function executeGeneralQuery(
 				affectedRows: 0,
 				durationMs: Date.now() - startedAt,
 				statementsExecuted: 1,
-				message: 'Transaction committed.',
+				message: i18n.srv_qr_tx_committed(),
 				txSessionId: null,
 				inTransaction: false,
 				ddlExecuted: false
@@ -648,7 +649,7 @@ export async function executeGeneralQuery(
 				affectedRows: 0,
 				durationMs: Date.now() - startedAt,
 				statementsExecuted: 1,
-				message: 'Transaction rolled back.',
+				message: i18n.srv_qr_tx_rolled_back(),
 				txSessionId: null,
 				inTransaction: false,
 				ddlExecuted: false

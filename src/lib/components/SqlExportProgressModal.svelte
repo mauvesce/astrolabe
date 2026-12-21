@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { NOTICE_IN, subtleShift } from './ui/transitions';
@@ -47,20 +48,20 @@
 	{onClose}
 	size="sm"
 	closeOnBackdrop={!store.exportRunning}
-	ariaLabel="Database export progress"
+	ariaLabel={m.sql_export_progress_aria()}
 >
 	{#snippet header()}
 		<div class="flex items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
 			<div class="flex items-center gap-2 text-sm font-semibold text-ink">
 				{#if store.exportRunning}
 					<PhIcon name="arrows-clockwise" size={17} class="animate-spin text-acc" />
-					<span>Running Export…</span>
+					<span>{m.sql_export_running()}</span>
 				{:else if store.exportProgressError}
 					<PhIcon name="warning-circle" size={17} class="text-danger" />
-					<span>Export Failed</span>
+					<span>{m.sql_export_failed()}</span>
 				{:else}
 					<PhIcon name="check-circle" weight="fill" size={17} class="text-method-get" />
-					<span>Export Ready</span>
+					<span>{m.sql_export_ready()}</span>
 				{/if}
 			</div>
 
@@ -68,8 +69,8 @@
 				variant="ghost"
 				size="sm"
 				iconOnly
-				aria-label="Close export progress"
-				tooltip={store.exportRunning ? 'Hide progress window' : 'Close'}
+				aria-label={m.sql_export_close_aria()}
+				tooltip={store.exportRunning ? m.sql_export_hide_tip() : m.common_close()}
 				onclick={onClose}
 			>
 				<PhIcon name="x" size={15} />
@@ -80,7 +81,7 @@
 	<!-- Progress Bar & Status -->
 	<div class="space-y-2 bg-field px-5 py-3 shadow-inset-line">
 		<div class="flex items-center justify-between gap-2 text-xs">
-			<span class="truncate font-medium text-ink">{store.exportProgressLabel || 'Preparing…'}</span>
+			<span class="truncate font-medium text-ink">{store.exportProgressLabel || m.sql_export_preparing()}</span>
 			<span class="shrink-0 font-mono text-ink-muted tabular-nums">
 				{store.exportProgressPercent}%
 			</span>
@@ -89,7 +90,7 @@
 			class="bench-progress"
 			value={store.exportProgressPercent}
 			max="100"
-			aria-label="Export completion percentage"
+			aria-label={m.sql_export_percent_aria()}
 		></progress>
 	</div>
 
@@ -103,7 +104,7 @@
 
 		{#if store.exportProgressQueries.length > 0}
 			<div class="mb-4 space-y-1.5">
-				<div class="text-xs font-semibold text-ink-muted">Queries Executed</div>
+				<div class="text-xs font-semibold text-ink-muted">{m.sql_export_queries_executed()}</div>
 				{#each store.exportProgressQueries as item (item.queryId)}
 					<div
 						in:subtleShift={NOTICE_IN}
@@ -116,7 +117,7 @@
 							<span class="truncate font-mono text-ink-muted">{item.sheetName}</span>
 						</div>
 						<span class="shrink-0 font-mono text-ink-muted tabular-nums">
-							{item.rowsFetched} rows
+							{m.sql_export_rows_count({ count: String(item.rowsFetched) })}
 						</span>
 					</div>
 				{/each}
@@ -127,8 +128,8 @@
 			<div in:subtleShift={NOTICE_IN} class="space-y-3">
 				<div class="flex items-center justify-between text-xs text-ink-muted">
 					<span>
-						Output: <span class="font-mono font-medium text-ink">{result.filename}</span>
-						· <span class="tabular-nums">{result.totalRows} total rows</span>
+						{m.sql_export_output_prefix()} <span class="font-mono font-medium text-ink">{result.filename}</span>
+						· <span class="tabular-nums">{m.sql_export_total_rows({ count: String(result.totalRows) })}</span>
 					</span>
 					<span class="font-mono tabular-nums">{result.durationMs} ms</span>
 				</div>
@@ -136,13 +137,13 @@
 				{#if result.sheets.length > 0}
 					<div class="space-y-1 pt-2 shadow-inset-top">
 						<div class="pb-1 text-xs font-semibold text-ink-muted">
-							{result.format === 'xlsx' ? 'Workbook Sheets' : 'Output Summary'}
+							{result.format === 'xlsx' ? m.sql_export_workbook_sheets() : m.sql_export_output_summary()}
 						</div>
 						{#each result.sheets as sheet (sheet.sheetName)}
 							<div class="flex items-center justify-between gap-2 rounded-r2 bg-field px-3 py-2 text-xs">
 								<span class="truncate font-mono text-ink">{sheet.sheetName}</span>
 								<span class="shrink-0 font-mono text-ink-muted tabular-nums">
-									{sheet.rowCount} rows · {sheet.columnCount} cols
+									{m.sql_export_rows_cols({ rows: String(sheet.rowCount), cols: String(sheet.columnCount) })}
 								</span>
 							</div>
 						{/each}
@@ -153,7 +154,11 @@
 					<pre class="max-h-40 overflow-auto rounded-r2 bg-field p-3 font-mono text-xs text-ink">{result.jsonContent}</pre>
 				{:else if result.format === 'zip'}
 					<div class="text-xs text-ink-muted tabular-nums">
-						{result.zipFileCount ?? 0} file{result.zipFileCount === 1 ? '' : 's'} archived{result.zipSkippedCount ? ` · ${result.zipSkippedCount} skipped` : ''}
+						{(result.zipFileCount ?? 0) === 1
+							? m.sql_export_zip_archived_one()
+							: m.sql_export_zip_archived_other({ count: String(result.zipFileCount ?? 0) })}{result.zipSkippedCount
+							? ` ${m.sql_export_zip_skipped({ count: String(result.zipSkippedCount) })}`
+							: ''}
 					</div>
 				{/if}
 			</div>
@@ -165,21 +170,21 @@
 			{#if result.format === 'json' && result.jsonContent}
 				<Button onclick={copyJsonAgain}>
 					<PhIcon name="copy" activeName="check" active={store.exportCopiedJsonNotice} size={14} />
-					<span>{store.exportCopiedJsonNotice ? 'Copied' : 'Copy JSON'}</span>
+					<span>{store.exportCopiedJsonNotice ? m.common_copied() : m.sql_export_copy_json()}</span>
 				</Button>
 				<Button onclick={downloadJsonAgain}>
 					<PhIcon name="download-simple" size={14} />
-					<span>Download</span>
+					<span>{m.sql_export_download()}</span>
 				</Button>
 			{:else if result.format === 'csv' && result.csvContent}
 				<Button onclick={downloadCsvAgain}>
 					<PhIcon name="download-simple" size={14} />
-					<span>Download</span>
+					<span>{m.sql_export_download()}</span>
 				</Button>
 			{:else if (result.format === 'xlsx' || result.format === 'zip') && result.downloadUrl}
 				<Button onclick={downloadXlsxAgain}>
 					<PhIcon name="download-simple" size={14} />
-					<span>Download</span>
+					<span>{m.sql_export_download()}</span>
 				</Button>
 			{/if}
 		{/if}
@@ -187,7 +192,7 @@
 			variant={store.exportRunning ? 'default' : 'primary'}
 			onclick={onClose}
 		>
-			{store.exportRunning ? 'Hide' : 'Done'}
+			{store.exportRunning ? m.sql_export_hide() : m.sql_export_done()}
 		</Button>
 	{/snippet}
 </Modal>

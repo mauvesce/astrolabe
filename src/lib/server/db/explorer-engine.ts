@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { Connection as MysqlConnection } from 'mysql2/promise';
 import type pg from 'pg';
 import type { SqlColumnMeta, SqlForeignKeyMeta, SqlTableMeta } from '$lib/codemirror/sql/types';
@@ -107,14 +108,14 @@ function validateSafeClauseExpression(raw: string, label: string): string | null
 	const cleaned = raw.trim();
 	if (!cleaned) return null;
 	if (cleaned.includes(';') || cleaned.includes('--') || cleaned.includes('/*')) {
-		throw new Error(`${label} clause cannot contain ";" or SQL comments.`);
+		throw new Error(i18n.srv_dbe_clause_no_semicolon({ label }));
 	}
 	if (
 		/\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|exec|execute|union\s+select|into\s+outfile|into\s+dumpfile)\b/i.test(
 			cleaned
 		)
 	) {
-		throw new Error(`${label} clause contains disallowed SQL keywords.`);
+		throw new Error(i18n.srv_dbe_clause_disallowed({ label }));
 	}
 	return cleaned;
 }
@@ -316,7 +317,7 @@ export async function listExplorerDatabaseObjects(
 	const dataDir = workspace.settings.dataDir;
 	const targetDb = database.trim();
 	if (!targetDb) {
-		throw new Error('Database name is required.');
+		throw new Error(i18n.srv_dbe_db_name_req());
 	}
 
 	if (refresh) {
@@ -617,7 +618,7 @@ export async function fetchExplorerTableDetail(
 	const targetDb = database.trim();
 	const trimmedTable = tableName.trim();
 	if (!targetDb || !trimmedTable) {
-		throw new Error('Database and table name are required.');
+		throw new Error(i18n.srv_dbe_db_table_req());
 	}
 
 	if (!refresh) {
@@ -664,7 +665,9 @@ export async function fetchExplorerTableDetail(
 				);
 
 				if (colRes.rows.length === 0) {
-					throw new Error(`Table "${trimmedTable}" not found in MySQL database "${targetSchema}".`);
+					throw new Error(
+			i18n.srv_dbe_mysql_table_not_found({ table: trimmedTable, schema: targetSchema })
+		);
 				}
 
 				const statRes = await session.driver.query<Record<string, unknown>>(
@@ -931,7 +934,7 @@ export async function fetchExplorerTableDetail(
 			);
 
 			if (colRes.rows.length === 0) {
-				throw new Error(`Table "${targetSchema}.${pgTable}" not found in PostgreSQL.`);
+				throw new Error(i18n.srv_dbe_pg_table_not_found({ schema: targetSchema, table: pgTable }));
 			}
 
 			// Indexes including PK and sort order (indoption bit 0 = DESC)
@@ -1169,7 +1172,7 @@ export async function introspectExplorerSqlCatalog(
 	const dataDir = workspace.settings.dataDir;
 	const targetDb = database.trim();
 	if (!targetDb) {
-		throw new Error('Database name is required for schema introspection.');
+		throw new Error(i18n.srv_dbe_db_name_introspect_req());
 	}
 
 	if (!refresh) {
@@ -1396,10 +1399,10 @@ export async function queryExplorerData(
 		(c): c is DbConnection => c.type === 'db' && c.id === req.connectionId
 	);
 	if (!connDef) {
-		throw new Error(`Database connection "${req.connectionId}" not found.`);
+		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
 	if (connDef.engine === 'mssql') {
-		throw new Error('SQL Server (mssql) driver is not yet available. Use PostgreSQL or MySQL.');
+		throw new Error(i18n.srv_dbe_mssql_unavailable());
 	}
 
 	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
@@ -1429,10 +1432,10 @@ export async function queryExplorerData(
 	let fromTarget: string;
 	if (req.kind === 'custom_from') {
 		const cfSql = (req.customFromSql || '').trim().replace(/;\s*$/, '');
-		if (!cfSql) throw new Error('Custom From SQL definition is empty.');
+		if (!cfSql) throw new Error(i18n.srv_dbe_cf_empty());
 		const stmts = splitSqlStatements(cfSql, dialect);
 		if (stmts.length !== 1 || !/^(SELECT|WITH)\b/i.test(stmts[0])) {
-			throw new Error('Custom From definition must be a single read-only SELECT or WITH query.');
+			throw new Error(i18n.srv_dbe_cf_readonly());
 		}
 		fromTarget = `(${stmts[0]}) AS ${quoteIdentifier('_cf', dialect)}`;
 	} else {
@@ -1523,10 +1526,10 @@ export async function countExplorerData(
 		(c): c is DbConnection => c.type === 'db' && c.id === req.connectionId
 	);
 	if (!connDef) {
-		throw new Error(`Database connection "${req.connectionId}" not found.`);
+		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
 	if (connDef.engine === 'mssql') {
-		throw new Error('SQL Server (mssql) driver is not yet available. Use PostgreSQL or MySQL.');
+		throw new Error(i18n.srv_dbe_mssql_unavailable());
 	}
 
 	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
@@ -1541,10 +1544,10 @@ export async function countExplorerData(
 	let fromTarget: string;
 	if (req.kind === 'custom_from') {
 		const cfSql = (req.customFromSql || '').trim().replace(/;\s*$/, '');
-		if (!cfSql) throw new Error('Custom From SQL definition is empty.');
+		if (!cfSql) throw new Error(i18n.srv_dbe_cf_empty());
 		const stmts = splitSqlStatements(cfSql, dialect);
 		if (stmts.length !== 1 || !/^(SELECT|WITH)\b/i.test(stmts[0])) {
-			throw new Error('Custom From definition must be a single read-only SELECT or WITH query.');
+			throw new Error(i18n.srv_dbe_cf_readonly());
 		}
 		fromTarget = `(${stmts[0]}) AS ${quoteIdentifier('_cf', dialect)}`;
 	} else {
@@ -1628,10 +1631,10 @@ export async function mutateExplorerRows(
 		(c): c is DbConnection => c.type === 'db' && c.id === req.connectionId
 	);
 	if (!connDef) {
-		throw new Error(`Database connection "${req.connectionId}" not found.`);
+		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
 	if (connDef.engine === 'mssql') {
-		throw new Error('SQL Server (mssql) driver is not yet available. Use PostgreSQL or MySQL.');
+		throw new Error(i18n.srv_dbe_mssql_unavailable());
 	}
 
 	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
@@ -1644,7 +1647,7 @@ export async function mutateExplorerRows(
 	const validCols = new Map(schema.columns.map((c) => [c.name, c]));
 	const pkCols = schema.columns.filter((c) => c.primaryKey).map((c) => c.name);
 	if ((updates.length > 0 || deletes.length > 0) && pkCols.length === 0) {
-		throw new Error(`Table "${req.tableName}" has no primary key; row updates/deletes require a primary key.`);
+		throw new Error(i18n.srv_dbe_no_pk({ table: req.tableName }));
 	}
 
 	const qTable = quoteIdentifier(req.tableName, dialect);
@@ -1673,7 +1676,7 @@ export async function mutateExplorerRows(
 		const wherePreview: string[] = [];
 		for (const pk of pkCols) {
 			if (!Object.prototype.hasOwnProperty.call(upd.pkValues, pk)) {
-				throw new Error(`Missing primary key value for "${pk}".`);
+				throw new Error(i18n.srv_dbe_missing_pk_val({ pk }));
 			}
 			const pkVal = upd.pkValues[pk];
 			values.push(pkVal);
@@ -1734,7 +1737,7 @@ export async function mutateExplorerRows(
 		const wherePreview: string[] = [];
 		for (const pk of pkCols) {
 			if (!Object.prototype.hasOwnProperty.call(delPk, pk)) {
-				throw new Error(`Missing primary key value for "${pk}" during delete.`);
+				throw new Error(i18n.srv_dbe_missing_pk_del({ pk }));
 			}
 			const pkVal = delPk[pk];
 			values.push(pkVal);

@@ -1,4 +1,5 @@
 import { sliceAllStatements, tokenizeSql } from '$lib/codemirror/sql';
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	DbExplainResult,
 	DbExplorerBootstrapPayload,
@@ -300,7 +301,7 @@ export class DbExplorerStore {
 		});
 		const data = (await res.json().catch(() => ({}))) as T;
 		if (!res.ok || !data.ok) {
-			throw new Error(data.error || `Explorer request failed (${res.status})`);
+			throw new Error(data.error || i18n.store_dbe_err_explorer_req({ status: res.status }));
 		}
 		return data;
 	}
@@ -315,7 +316,7 @@ export class DbExplorerStore {
 		});
 		const data = (await res.json().catch(() => ({}))) as T;
 		if (!res.ok || !data.ok) {
-			throw new Error(data.error || `Query request failed (${res.status})`);
+			throw new Error(data.error || i18n.store_dbe_err_query_req({ status: res.status }));
 		}
 		return data;
 	}
@@ -356,7 +357,7 @@ export class DbExplorerStore {
 				this.restoreTabsForWorkspace(this.activeWorkspaceId);
 				this.initialized = true;
 				this.showToast(
-					err instanceof Error ? err.message : 'Failed to initialize Database Explorer',
+					err instanceof Error ? err.message : i18n.store_dbe_err_init(),
 					'error'
 				);
 			} finally {
@@ -442,7 +443,7 @@ export class DbExplorerStore {
 	): Promise<DbExplorerCachedSqlCatalog | null> {
 		const targetDb = database.trim();
 		if (!connectionId || !targetDb) {
-			if (!opts?.silent) this.showToast('Select a connection and database first', 'info');
+			if (!opts?.silent) this.showToast(i18n.store_dbe_select_conn_db(), 'info');
 			return null;
 		}
 		const key = `${connectionId}::${targetDb}`;
@@ -477,7 +478,9 @@ export class DbExplorerStore {
 			if (!opts?.silent) {
 				const tblCount = Object.keys(res.catalog.tables).length;
 				this.showToast(
-					`Cached schema for ${targetDb} (${tblCount} ${tblCount === 1 ? 'table' : 'tables'})`,
+					tblCount === 1
+						? i18n.store_dbe_cached_schema_one({ db: targetDb })
+						: i18n.store_dbe_cached_schema_many({ db: targetDb, count: tblCount }),
 					'success'
 				);
 			}
@@ -485,7 +488,7 @@ export class DbExplorerStore {
 		} catch (err) {
 			if (!opts?.silent) {
 				this.showToast(
-					err instanceof Error ? err.message : `Failed to introspect ${targetDb}`,
+					err instanceof Error ? err.message : i18n.store_dbe_err_introspect_db({ db: targetDb }),
 					'error'
 				);
 			}
@@ -510,7 +513,7 @@ export class DbExplorerStore {
 			const vis = new Set(conn.visibleDatabases);
 			const targets = conn.databases.filter((d) => vis.size === 0 || vis.has(d.name));
 			if (targets.length === 0) {
-				this.showToast(`No visible databases to introspect on ${conn.name}`, 'info');
+				this.showToast(i18n.store_dbe_no_visible_dbs({ name: conn.name }), 'info');
 				return;
 			}
 
@@ -533,15 +536,22 @@ export class DbExplorerStore {
 			await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
 			if (okCount === 0) {
-				this.showToast(`Failed to introspect databases on ${conn.name}`, 'error');
+				this.showToast(i18n.store_dbe_err_introspect_conn({ name: conn.name }), 'error');
 			} else if (okCount < targets.length) {
 				this.showToast(
-					`Cached ${okCount}/${targets.length} databases on ${conn.name} (${totalTables} tables)`,
+					i18n.store_dbe_cached_dbs_partial({
+						ok: okCount,
+						total: targets.length,
+						name: conn.name,
+						tables: totalTables
+					}),
 					'info'
 				);
 			} else {
 				this.showToast(
-					`Cached ${okCount} ${okCount === 1 ? 'database' : 'databases'} on ${conn.name} (${totalTables} tables)`,
+					okCount === 1
+						? i18n.store_dbe_cached_dbs_one({ name: conn.name, tables: totalTables })
+						: i18n.store_dbe_cached_dbs_many({ count: okCount, name: conn.name, tables: totalTables }),
 					'success'
 				);
 			}
@@ -734,11 +744,14 @@ export class DbExplorerStore {
 			conn.databasesLoaded = true;
 			if (refresh) {
 				this.cachedCatalog = this.cachedCatalog.filter((e) => e.connectionId !== connectionId);
-				this.showToast(`Refreshed ${conn.name} (${conn.databases.length} databases)`, 'success');
+				this.showToast(
+					i18n.store_dbe_refreshed_conn({ name: conn.name, count: conn.databases.length }),
+					'success'
+				);
 			}
 			return conn.databases;
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : `Failed to connect to ${conn.name}`;
+			const msg = err instanceof Error ? err.message : i18n.store_dbe_err_connect({ name: conn.name });
 			this.showToast(msg, 'error');
 			return conn.databases;
 		} finally {
@@ -805,7 +818,8 @@ export class DbExplorerStore {
 			this.upsertCachedCatalogEntry(connectionId, database, db.tables, db.views);
 			return db;
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : `Failed to load objects for ${database}`;
+			const msg =
+				err instanceof Error ? err.message : i18n.store_dbe_err_load_objects({ db: database });
 			this.showToast(msg, 'error');
 			return db;
 		} finally {
@@ -857,7 +871,8 @@ export class DbExplorerStore {
 			conn.connected = true;
 			return db.tables.find((t) => t.name === tableName);
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : `Failed to load schema for ${tableName}`;
+			const msg =
+				err instanceof Error ? err.message : i18n.store_dbe_err_load_schema({ table: tableName });
 			this.showToast(msg, 'error');
 			if (existing) existing.loadingSchema = false;
 			return existing;
@@ -869,7 +884,7 @@ export class DbExplorerStore {
 			(c) => c.databasesLoaded || this.expandedNodes[`conn:${c.id}`]
 		);
 		if (targets.length === 0) {
-			this.showToast('Expand a connection first to load its schemas', 'info');
+			this.showToast(i18n.store_dbe_expand_conn_first(), 'info');
 			return;
 		}
 		for (const conn of targets) {
@@ -883,7 +898,7 @@ export class DbExplorerStore {
 				}
 			}
 		}
-		this.showToast('Refreshed sidebar databases & tables', 'success');
+		this.showToast(i18n.store_dbe_refreshed_sidebar(), 'success');
 	}
 
 	disconnectConnection(connectionId: string) {
@@ -893,7 +908,7 @@ export class DbExplorerStore {
 		conn.databasesLoaded = false;
 		conn.databases = [];
 		this.expandedNodes[`conn:${connectionId}`] = false;
-		this.showToast(`Disconnected ${conn.name}`, 'info');
+		this.showToast(i18n.store_dbe_disconnected_conn({ name: conn.name }), 'info');
 	}
 
 	toggleNode(key: string) {
@@ -981,7 +996,7 @@ export class DbExplorerStore {
 			});
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to save visible database selection',
+				err instanceof Error ? err.message : i18n.store_dbe_err_save_visible_dbs(),
 				'error'
 			);
 		}
@@ -1469,7 +1484,7 @@ export class DbExplorerStore {
 			existingTable = await this.loadTableDetail(connectionId, database, tableName);
 		}
 		if (tableName && !existingTable) {
-			this.showToast(`Could not load schema for "${tableName}"`, 'error');
+			this.showToast(i18n.store_dbe_err_load_schema_quoted({ table: tableName }), 'error');
 			return;
 		}
 
@@ -1557,10 +1572,10 @@ export class DbExplorerStore {
 		if (!m) return;
 		if (!force && !m.isNew && this.hasUnsavedSchemaChanges()) {
 			this.confirmModal = {
-				title: 'Discard schema changes?',
-				message: `"${m.draft.name}" has unapplied schema edits.`,
-				detail: 'Closing the schema editor will discard these local changes.',
-				confirmLabel: 'Discard & Close',
+				title: i18n.store_dbe_confirm_discard_schema_title(),
+				message: i18n.store_dbe_confirm_discard_schema_msg({ name: m.draft.name }),
+				detail: i18n.store_dbe_confirm_discard_schema_detail(),
+				confirmLabel: i18n.store_dbe_confirm_discard_close(),
 				danger: true,
 				onConfirm: () => {
 					this.schemaModal = null;
@@ -1597,12 +1612,12 @@ export class DbExplorerStore {
 
 		if (this.hasUnsavedChanges(tab)) {
 			this.confirmModal = {
-				title: 'Discard uncommitted changes?',
-				message: `"${tab.title}" has uncommitted edits or an active transaction.`,
+				title: i18n.store_dbe_confirm_discard_tab_title(),
+				message: i18n.store_dbe_confirm_discard_tab_msg({ title: tab.title }),
 				detail: tab.txSessionId
-					? 'Closing this tab will roll back the active database transaction and discard local edits.'
-					: 'Closing this tab will discard local pending changes.',
-				confirmLabel: 'Discard & Close',
+					? i18n.store_dbe_confirm_discard_tab_detail_tx()
+					: i18n.store_dbe_confirm_discard_tab_detail_local(),
+				confirmLabel: i18n.store_dbe_confirm_discard_close(),
 				danger: true,
 				onConfirm: () => {
 					doClose();
@@ -1646,11 +1661,11 @@ export class DbExplorerStore {
 			durationMs: 0,
 			rowCount: 0,
 			status: 'aborted',
-			error: 'Cancelled by user',
+			error: i18n.store_dbe_cancelled_by_user(),
 			inTransaction: tab.inTransaction,
 			source: tab.kind === 'console' ? 'console' : 'table'
 		});
-		this.showToast('Query cancellation requested', 'info');
+		this.showToast(i18n.store_dbe_cancel_requested(), 'info');
 	}
 
 	async countTabRows(tabId: string): Promise<void> {
@@ -1663,7 +1678,7 @@ export class DbExplorerStore {
 			let customFromSql: string | undefined;
 			if (tab.kind === 'custom_from') {
 				const cf = this.customFroms.find((c) => c.id === tab.customFromId);
-				if (!cf) throw new Error(`Custom From "${tab.objectName}" not found.`);
+				if (!cf) throw new Error(i18n.store_dbe_err_cf_not_found({ name: tab.objectName }));
 				customFromSql = cf.sql;
 			}
 			const res = await this.postExplorer<{
@@ -1694,7 +1709,7 @@ export class DbExplorerStore {
 			}
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to count rows',
+				err instanceof Error ? err.message : i18n.store_dbe_err_count_rows(),
 				'error'
 			);
 		} finally {
@@ -1723,7 +1738,7 @@ export class DbExplorerStore {
 			let customFromSql: string | undefined;
 			if (tab.kind === 'custom_from') {
 				const cf = this.customFroms.find((c) => c.id === tab.customFromId);
-				if (!cf) throw new Error(`Custom From "${tab.objectName}" not found.`);
+				if (!cf) throw new Error(i18n.store_dbe_err_cf_not_found({ name: tab.objectName }));
 				customFromSql = cf.sql;
 			}
 
@@ -1880,8 +1895,8 @@ export class DbExplorerStore {
 		tab.selectedRowKeys = [key];
 		this.showToast(
 			tab.autoCommit
-				? 'New row staged — edit fields then click Save to insert'
-				: 'New row staged in transaction',
+				? i18n.store_dbe_new_row_autocommit()
+				: i18n.store_dbe_new_row_tx(),
 			'info'
 		);
 	}
@@ -1896,7 +1911,7 @@ export class DbExplorerStore {
 			keys.push(tab.selectedCell.rowKey);
 		}
 		if (keys.length === 0) {
-			this.showToast('Select one or more rows first', 'info');
+			this.showToast(i18n.store_dbe_select_rows_first(), 'info');
 			return;
 		}
 
@@ -2019,10 +2034,20 @@ export class DbExplorerStore {
 			const totalCount = updates.length + inserts.length + deletes.length;
 			const body = !tab.autoCommit ? `BEGIN;\n${stmts.join('\n')}\nCOMMIT;` : stmts.join('\n');
 			this.confirmModal = {
-				title: `Save changes (${deletes.length} delete${deletes.length === 1 ? '' : 's'})?`,
-				message: `This will execute ${totalCount} staged change${totalCount === 1 ? '' : 's'} on ${tab.objectName}, including ${deletes.length} row deletion${deletes.length === 1 ? '' : 's'}.`,
+				title:
+					deletes.length === 1
+						? i18n.store_dbe_confirm_save_deletes_title_one()
+						: i18n.store_dbe_confirm_save_deletes_title_many({ count: deletes.length }),
+				message:
+					totalCount === 1 && deletes.length === 1
+						? i18n.store_dbe_confirm_save_deletes_msg_one({ table: tab.objectName })
+						: i18n.store_dbe_confirm_save_deletes_msg({
+								total: totalCount,
+								table: tab.objectName,
+								deletes: deletes.length
+							}),
 				codeSnippet: body,
-				confirmLabel: 'Save & Delete',
+				confirmLabel: i18n.store_dbe_confirm_save_delete_btn(),
 				danger: true,
 				onConfirm: () => {
 					this.confirmModal = null;
@@ -2087,14 +2112,21 @@ export class DbExplorerStore {
 			await this.runTabQuery(tabId);
 			this.showToast(
 				tab.inTransaction
-					? `Applied ${res.statements.length} statement${res.statements.length === 1 ? '' : 's'} inside active transaction`
-					: `Saved ${res.statements.length} change${res.statements.length === 1 ? '' : 's'} (${res.affectedRows} affected)`,
+					? res.statements.length === 1
+						? i18n.store_dbe_applied_tx_one()
+						: i18n.store_dbe_applied_tx_many({ count: res.statements.length })
+					: res.statements.length === 1
+						? i18n.store_dbe_saved_changes_one({ affected: res.affectedRows })
+						: i18n.store_dbe_saved_changes_many({
+								count: res.statements.length,
+								affected: res.affectedRows
+							}),
 				'success'
 			);
 			return true;
 		} catch (err) {
 			tab.loading = false;
-			const msg = err instanceof Error ? err.message : 'Failed to save row changes';
+			const msg = err instanceof Error ? err.message : i18n.store_dbe_err_save_rows();
 			this.pushHistory({
 				connectionId: tab.connectionId,
 				connectionName: conn?.name || tab.connectionId,
@@ -2124,7 +2156,12 @@ export class DbExplorerStore {
 		if (tab.inTransaction) {
 			void this.rollbackTransaction(tabId);
 		} else {
-			this.showToast(`Reverted ${pending} pending change${pending === 1 ? '' : 's'}`, 'info');
+			this.showToast(
+				pending === 1
+					? i18n.store_dbe_reverted_one()
+					: i18n.store_dbe_reverted_many({ count: pending }),
+				'info'
+			);
 		}
 	}
 
@@ -2134,14 +2171,12 @@ export class DbExplorerStore {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab) return;
 		if (!tab.autoCommit && (tab.inTransaction || this.getPendingCount(tab) > 0)) {
-			this.showToast('Commit or rollback active transaction before enabling Auto-commit', 'error');
+			this.showToast(i18n.store_dbe_err_autocommit_tx(), 'error');
 			return;
 		}
 		tab.autoCommit = !tab.autoCommit;
 		this.showToast(
-			tab.autoCommit
-				? 'Transaction mode: Auto-commit ON'
-				: 'Transaction mode: Manual (explicit commit/rollback)',
+			tab.autoCommit ? i18n.store_dbe_tx_mode_auto() : i18n.store_dbe_tx_mode_manual(),
 			'info'
 		);
 	}
@@ -2149,7 +2184,7 @@ export class DbExplorerStore {
 	async beginTransaction(tabId: string) {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || !tab.connectionId) {
-			this.showToast('Select a database connection first', 'error');
+			this.showToast(i18n.store_dbe_select_conn_first(), 'error');
 			return;
 		}
 		const conn = this.getConnection(tab.connectionId);
@@ -2178,10 +2213,10 @@ export class DbExplorerStore {
 				inTransaction: true,
 				source: 'transaction'
 			});
-			this.showToast('Transaction started (BEGIN)', 'info');
+			this.showToast(i18n.store_dbe_tx_started(), 'info');
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to start transaction',
+				err instanceof Error ? err.message : i18n.store_dbe_err_start_tx(),
 				'error'
 			);
 		}
@@ -2221,13 +2256,13 @@ export class DbExplorerStore {
 				inTransaction: false,
 				source: 'transaction'
 			});
-			this.showToast('Transaction committed', 'success');
+			this.showToast(i18n.store_dbe_tx_committed(), 'success');
 			if (tab.kind === 'table') {
 				await this.runTabQuery(tabId);
 			}
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to commit transaction',
+				err instanceof Error ? err.message : i18n.store_dbe_err_commit_tx(),
 				'error'
 			);
 		}
@@ -2264,7 +2299,7 @@ export class DbExplorerStore {
 				inTransaction: false,
 				source: 'transaction'
 			});
-			this.showToast('Transaction rolled back', 'info');
+			this.showToast(i18n.store_dbe_tx_rolled_back(), 'info');
 			if (tab.kind === 'table') {
 				await this.runTabQuery(tabId);
 			}
@@ -2273,7 +2308,7 @@ export class DbExplorerStore {
 			tab.inTransaction = false;
 			tab.txStatementsCount = 0;
 			this.showToast(
-				err instanceof Error ? err.message : 'Rollback completed with warning',
+				err instanceof Error ? err.message : i18n.store_dbe_err_rollback_tx(),
 				'error'
 			);
 		}
@@ -2342,7 +2377,7 @@ export class DbExplorerStore {
 			}
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to count query rows',
+				err instanceof Error ? err.message : i18n.store_dbe_err_count_query_rows(),
 				'error'
 			);
 		} finally {
@@ -2354,7 +2389,7 @@ export class DbExplorerStore {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || tab.kind !== 'console') return;
 		if (!tab.connectionId) {
-			this.showToast('Select a database connection before explaining SQL', 'error');
+			this.showToast(i18n.store_dbe_select_conn_explain(), 'error');
 			return;
 		}
 
@@ -2393,7 +2428,7 @@ export class DbExplorerStore {
 			});
 			tab.explainResult = res.explain;
 		} catch (err) {
-			tab.explainError = err instanceof Error ? err.message : 'Failed to explain SQL query.';
+			tab.explainError = err instanceof Error ? err.message : i18n.store_dbe_err_explain_sql();
 		} finally {
 			tab.explainLoading = false;
 		}
@@ -2407,7 +2442,7 @@ export class DbExplorerStore {
 		const tab = this.tabs.find((t) => t.id === tabId);
 		if (!tab || tab.kind !== 'console') return;
 		if (!tab.connectionId) {
-			this.showToast('Select a database connection before running SQL', 'error');
+			this.showToast(i18n.store_dbe_select_conn_run_sql(), 'error');
 			return;
 		}
 
@@ -2786,11 +2821,11 @@ export class DbExplorerStore {
 				this.copyScripts = [...this.copyScripts, item].sort((a, b) => a.name.localeCompare(b.name));
 			}
 			this.setCopyFormat(toCustomCopyFormatId(item.filename));
-			this.showToast(`Uploaded copy script "${item.name}"`, 'success');
+			this.showToast(i18n.store_dbe_uploaded_script({ name: item.name }), 'success');
 			return item;
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to upload copy script',
+				err instanceof Error ? err.message : i18n.store_dbe_err_upload_script(),
 				'error'
 			);
 			return null;
@@ -2818,10 +2853,13 @@ export class DbExplorerStore {
 			if (this.selectedCopyFormat === toCustomCopyFormatId(filename)) {
 				this.setCopyFormat('csv');
 			}
-			this.showToast(`Removed copy script "${removed?.name ?? filename}"`, 'info');
+			this.showToast(
+				i18n.store_dbe_removed_script({ name: removed?.name ?? filename }),
+				'info'
+			);
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to remove copy script',
+				err instanceof Error ? err.message : i18n.store_dbe_err_remove_script(),
 				'error'
 			);
 		}
@@ -2833,7 +2871,7 @@ export class DbExplorerStore {
 		const conn = this.getConnection(tab.connectionId);
 		this.ddlModal = {
 			open: true,
-			title: `SQL Preview · ${tab.title}`,
+			title: i18n.store_dbe_sql_preview_title({ title: tab.title }),
 			subtitle: `${conn?.name || tab.connectionId} / ${tab.database}`,
 			sql: this.buildTablePreviewSql(tabId),
 			connectionId: tab.connectionId,
@@ -2853,12 +2891,12 @@ export class DbExplorerStore {
 		modal.error = null;
 		const name = draft.name.trim();
 		if (!name) {
-			modal.error = 'Table name is required';
+			modal.error = i18n.store_dbe_err_table_name_req();
 			this.showToast(modal.error, 'error');
 			return;
 		}
 		if (draft.columns.length === 0) {
-			modal.error = 'Table must have at least one column';
+			modal.error = i18n.store_dbe_err_table_col_req();
 			this.showToast(modal.error, 'error');
 			return;
 		}
@@ -2887,7 +2925,7 @@ export class DbExplorerStore {
 			sql.trim().startsWith('-- No pending schema changes') ||
 			sql.trim().startsWith('-- No schema changes')
 		) {
-			this.showToast('No DDL changes to apply', 'info');
+			this.showToast(i18n.store_dbe_no_ddl_changes(), 'info');
 			return;
 		}
 
@@ -2955,9 +2993,9 @@ export class DbExplorerStore {
 				source: 'ddl'
 			});
 			this.schemaModal = null;
-			this.showToast(`Schema applied for ${name}`, 'success');
+			this.showToast(i18n.store_dbe_schema_applied({ name }), 'success');
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : 'Failed to apply schema DDL';
+			const msg = err instanceof Error ? err.message : i18n.store_dbe_err_apply_ddl();
 			modal.error = msg;
 			this.pushHistory({
 				connectionId: modal.connectionId,
@@ -3060,7 +3098,7 @@ export class DbExplorerStore {
 					await this.saveVisibleDatabases(conn.id, [...conn.visibleDatabases, cleanName]);
 				}
 				this.expandedNodes[`conn:${conn.id}`] = true;
-				this.showToast(`Created database ${cleanName}`, 'success');
+				this.showToast(i18n.store_dbe_created_db({ name: cleanName }), 'success');
 			} else if (m.originalName) {
 				if (conn.visibleDatabases.includes(m.originalName)) {
 					const nextVis = conn.visibleDatabases.map((v) =>
@@ -3068,7 +3106,7 @@ export class DbExplorerStore {
 					);
 					await this.saveVisibleDatabases(conn.id, nextVis);
 				}
-				this.showToast(`Updated database ${cleanName}`, 'success');
+				this.showToast(i18n.store_dbe_updated_db({ name: cleanName }), 'success');
 			}
 
 			this.pushHistory({
@@ -3104,10 +3142,10 @@ export class DbExplorerStore {
 		if (!conn) return;
 		const sql = `DROP DATABASE ${quoteObjName(dbName, conn.engine)};`;
 		this.confirmModal = {
-			title: `Drop database "${dbName}"?`,
-			message: `All tables, views, and routines inside "${dbName}" will be permanently deleted on the server.`,
+			title: i18n.store_dbe_confirm_drop_db_title({ name: dbName }),
+			message: i18n.store_dbe_confirm_drop_db_msg({ name: dbName }),
 			codeSnippet: sql,
-			confirmLabel: 'Drop Database',
+			confirmLabel: i18n.store_dbe_confirm_drop_db_btn(),
 			danger: true,
 			onConfirm: async () => {
 				const startedAt = Date.now();
@@ -3148,9 +3186,9 @@ export class DbExplorerStore {
 						source: 'ddl'
 					});
 					this.confirmModal = null;
-					this.showToast(`Dropped database ${dbName}`, 'info');
+					this.showToast(i18n.store_dbe_dropped_db({ name: dbName }), 'info');
 				} catch (err) {
-					const msg = err instanceof Error ? err.message : 'Failed to drop database';
+					const msg = err instanceof Error ? err.message : i18n.store_dbe_err_drop_db();
 					this.pushHistory({
 						connectionId: conn.id,
 						connectionName: conn.name,
@@ -3175,10 +3213,10 @@ export class DbExplorerStore {
 		const qTbl = quoteObjName(tableName, conn.engine);
 		const sql = conn.engine === 'mysql' ? `DROP TABLE ${qTbl};` : `DROP TABLE ${qTbl} CASCADE;`;
 		this.confirmModal = {
-			title: `Drop table "${tableName}"?`,
-			message: `This will permanently drop "${database}.${tableName}" on the database server and close open tabs referencing it.`,
+			title: i18n.store_dbe_confirm_drop_table_title({ name: tableName }),
+			message: i18n.store_dbe_confirm_drop_table_msg({ db: database, table: tableName }),
 			codeSnippet: sql,
-			confirmLabel: 'Drop Table',
+			confirmLabel: i18n.store_dbe_confirm_drop_table_btn(),
 			danger: true,
 			onConfirm: async () => {
 				const startedAt = Date.now();
@@ -3220,9 +3258,9 @@ export class DbExplorerStore {
 						source: 'ddl'
 					});
 					this.confirmModal = null;
-					this.showToast(`Dropped table ${tableName}`, 'info');
+					this.showToast(i18n.store_dbe_dropped_table({ name: tableName }), 'info');
 				} catch (err) {
-					const msg = err instanceof Error ? err.message : 'Failed to drop table';
+					const msg = err instanceof Error ? err.message : i18n.store_dbe_err_drop_table();
 					this.pushHistory({
 						connectionId: conn.id,
 						connectionName: conn.name,
@@ -3246,10 +3284,10 @@ export class DbExplorerStore {
 		if (!conn) return;
 		const sql = `TRUNCATE TABLE ${quoteObjName(tableName, conn.engine)};`;
 		this.confirmModal = {
-			title: `Truncate table "${tableName}"?`,
-			message: `Removes all rows from "${database}.${tableName}" on the server while keeping table structure intact.`,
+			title: i18n.store_dbe_confirm_truncate_title({ name: tableName }),
+			message: i18n.store_dbe_confirm_truncate_msg({ db: database, table: tableName }),
 			codeSnippet: sql,
-			confirmLabel: 'Truncate',
+			confirmLabel: i18n.store_dbe_confirm_truncate_btn(),
 			danger: true,
 			onConfirm: async () => {
 				const startedAt = Date.now();
@@ -3281,9 +3319,9 @@ export class DbExplorerStore {
 							t.objectName === tableName
 					);
 					if (openTab) await this.runTabQuery(openTab.id, true);
-					this.showToast(`Truncated ${tableName}`, 'info');
+					this.showToast(i18n.store_dbe_truncated_table({ name: tableName }), 'info');
 				} catch (err) {
-					const msg = err instanceof Error ? err.message : 'Failed to truncate table';
+					const msg = err instanceof Error ? err.message : i18n.store_dbe_err_truncate_table();
 					this.pushHistory({
 						connectionId: conn.id,
 						connectionName: conn.name,
@@ -3307,10 +3345,10 @@ export class DbExplorerStore {
 		if (!conn) return;
 		const sql = `DROP VIEW ${quoteObjName(viewName, conn.engine)};`;
 		this.confirmModal = {
-			title: `Drop view "${viewName}"?`,
-			message: `Permanently drops view "${database}.${viewName}" from the database server.`,
+			title: i18n.store_dbe_confirm_drop_view_title({ name: viewName }),
+			message: i18n.store_dbe_confirm_drop_view_msg({ db: database, view: viewName }),
 			codeSnippet: sql,
-			confirmLabel: 'Drop View',
+			confirmLabel: i18n.store_dbe_confirm_drop_view_btn(),
 			danger: true,
 			onConfirm: async () => {
 				const startedAt = Date.now();
@@ -3345,9 +3383,9 @@ export class DbExplorerStore {
 						source: 'ddl'
 					});
 					this.confirmModal = null;
-					this.showToast(`Dropped view ${viewName}`, 'info');
+					this.showToast(i18n.store_dbe_dropped_view({ name: viewName }), 'info');
 				} catch (err) {
-					const msg = err instanceof Error ? err.message : 'Failed to drop view';
+					const msg = err instanceof Error ? err.message : i18n.store_dbe_err_drop_view();
 					this.pushHistory({
 						connectionId: conn.id,
 						connectionName: conn.name,
@@ -3424,7 +3462,7 @@ export class DbExplorerStore {
 		const m = this.customFromModal;
 		if (!m || !m.name.trim() || !m.sql.trim()) return;
 		if (!m.connectionId || !m.database) {
-			this.showToast('Select both a connection and database for this Custom From', 'error');
+			this.showToast(i18n.store_dbe_cf_select_conn_db(), 'error');
 			return;
 		}
 
@@ -3448,7 +3486,7 @@ export class DbExplorerStore {
 				this.customFroms = [saved, ...this.customFroms];
 				this.expandedNodes['section:custom_froms'] = true;
 				this.customFromModal = null;
-				this.showToast(`Saved custom from "${saved.name}"`, 'success');
+				this.showToast(i18n.store_dbe_saved_cf({ name: saved.name }), 'success');
 				void this.openCustomFromTab(saved.id);
 			} else {
 				const idx = this.customFroms.findIndex((c) => c.id === saved.id);
@@ -3464,11 +3502,11 @@ export class DbExplorerStore {
 					void this.runTabQuery(openTab.id, true);
 				}
 				this.customFromModal = null;
-				this.showToast(`Updated custom from "${saved.name}"`, 'success');
+				this.showToast(i18n.store_dbe_updated_cf({ name: saved.name }), 'success');
 			}
 		} catch (err) {
 			this.showToast(
-				err instanceof Error ? err.message : 'Failed to save custom from',
+				err instanceof Error ? err.message : i18n.store_dbe_err_save_cf(),
 				'error'
 			);
 		}
@@ -3478,9 +3516,9 @@ export class DbExplorerStore {
 		const cf = this.customFroms.find((c) => c.id === id);
 		if (!cf) return;
 		this.confirmModal = {
-			title: `Delete custom from "${cf.name}"?`,
-			message: `Deletes local virtual query file ${cf.filePath}. Your database is never modified.`,
-			confirmLabel: 'Delete',
+			title: i18n.store_dbe_confirm_delete_cf_title({ name: cf.name }),
+			message: i18n.store_dbe_confirm_delete_cf_msg({ path: cf.filePath }),
+			confirmLabel: i18n.store_dbe_confirm_delete_btn(),
 			danger: true,
 			onConfirm: async () => {
 				try {
@@ -3491,11 +3529,11 @@ export class DbExplorerStore {
 						this.activeTabId = this.tabs[0]?.id ?? '';
 					}
 					this.confirmModal = null;
-					this.showToast(`Deleted "${cf.name}"`, 'info');
+					this.showToast(i18n.store_dbe_deleted_item({ name: cf.name }), 'info');
 				} catch (err) {
 					this.confirmModal = null;
 					this.showToast(
-						err instanceof Error ? err.message : 'Failed to delete custom from',
+						err instanceof Error ? err.message : i18n.store_dbe_err_delete_cf(),
 						'error'
 					);
 				}
@@ -3561,9 +3599,12 @@ export class DbExplorerStore {
 			tab.consoleSavedQueryId = saved.id;
 			tab.title = saved.name;
 			this.saveQueryModal = null;
-			this.showToast(`Saved query "${saved.name}"`, 'success');
+			this.showToast(i18n.store_dbe_saved_query({ name: saved.name }), 'success');
 		} catch (err) {
-			this.showToast(err instanceof Error ? err.message : 'Failed to save query', 'error');
+			this.showToast(
+				err instanceof Error ? err.message : i18n.store_dbe_err_save_query(),
+				'error'
+			);
 		}
 	}
 
@@ -3618,9 +3659,12 @@ export class DbExplorerStore {
 				id
 			});
 			this.savedQueries = [res.item, ...this.savedQueries];
-			this.showToast(`Duplicated "${res.item.name}"`, 'success');
+			this.showToast(i18n.store_dbe_duplicated_item({ name: res.item.name }), 'success');
 		} catch (err) {
-			this.showToast(err instanceof Error ? err.message : 'Failed to duplicate query', 'error');
+			this.showToast(
+				err instanceof Error ? err.message : i18n.store_dbe_err_duplicate_query(),
+				'error'
+			);
 		}
 	}
 
@@ -3628,9 +3672,12 @@ export class DbExplorerStore {
 		try {
 			await this.postExplorer({ action: 'delete_query', id });
 			this.savedQueries = this.savedQueries.filter((q) => q.id !== id);
-			this.showToast('Deleted saved query', 'info');
+			this.showToast(i18n.store_dbe_deleted_query(), 'info');
 		} catch (err) {
-			this.showToast(err instanceof Error ? err.message : 'Failed to delete query', 'error');
+			this.showToast(
+				err instanceof Error ? err.message : i18n.store_dbe_err_delete_query(),
+				'error'
+			);
 		}
 	}
 
@@ -3665,7 +3712,7 @@ export class DbExplorerStore {
 		}
 		this.ddlModal = {
 			open: true,
-			title: `DDL · ${name}`,
+			title: i18n.store_dbe_ddl_title({ name }),
 			subtitle: `${conn?.name || connectionId} / ${database}`,
 			sql: sql || '-- No DDL available.',
 			connectionId,

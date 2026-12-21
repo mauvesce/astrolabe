@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
@@ -157,7 +158,7 @@
 	maxRatio={0.45}
 	responsive="lg"
 	handleVariant="gutter"
-	handleLabel="Resize database sidebar"
+	handleLabel={m.dbe_sb_resize_label()}
 	onSizeCommit={(next) => store.setSidebarWidth('dbExplorer', next)}
 	class="flex max-h-60 min-h-0 flex-col lg:max-h-none"
 >
@@ -165,12 +166,12 @@
 		class="min-h-0 flex-1"
 		{collapsed}
 		{onToggleCollapse}
-		expandLabel="Expand database explorer"
-		collapseLabel="Collapse sidebar"
-		title="Databases"
+		expandLabel={m.dbe_sb_expand_label()}
+		collapseLabel={m.db_mig_collapse_sidebar()}
+		title={m.dbe_sb_title()}
 		bind:search
-		searchPlaceholder="Filter connections, tables…"
-		searchAriaLabel="Filter database objects"
+		searchPlaceholder={m.dbe_sb_search_placeholder()}
+		searchAriaLabel={m.dbe_sb_search_aria()}
 	>
 		{#snippet top()}
 			<WorkspaceSidebarHeader {store} />
@@ -180,8 +181,8 @@
 			variant="ghost"
 			iconOnly
 			size="sm"
-			aria-label="Quick jump to table"
-			tooltip={`Quick jump (${store.formatKeybind('global.quickJump') || '⌘K'})`}
+			aria-label={m.dbe_sb_quick_jump_aria()}
+			tooltip={m.dbe_view_quick_jump({ key: store.formatKeybind('global.quickJump') || '⌘K' })}
 			onclick={() => (store.paletteMode = 'tables')}
 		>
 			<PhIcon name="magnifying-glass" size={14} />
@@ -190,8 +191,8 @@
 			variant="ghost"
 			iconOnly
 			size="sm"
-			aria-label="New SQL console"
-			tooltip="New SQL console"
+			aria-label={m.dbe_view_new_console()}
+			tooltip={m.dbe_view_new_console()}
 			onclick={() => explorer.openConsoleTab()}
 		>
 			<PhIcon name="terminal" size={14} />
@@ -200,8 +201,8 @@
 			variant="ghost"
 			iconOnly
 			size="sm"
-			aria-label="Refresh sidebar"
-			tooltip="Refresh sidebar"
+			aria-label={m.dbe_sb_refresh_sidebar()}
+			tooltip={m.dbe_sb_refresh_sidebar()}
 			onclick={() => void explorer.refreshCatalog()}
 		>
 			<PhIcon name="arrows-clockwise" size={14} />
@@ -212,15 +213,15 @@
 		<!-- Connections tree (scoped to active explorer workspace) -->
 		{#if explorer.connections.length === 0}
 			<div class="space-y-1.5 rounded-r1 bg-field/60 px-2.5 py-3 text-center text-ink-muted">
-				<p>No database connections configured yet.</p>
-				<p class="text-method">Add a PostgreSQL or MySQL connection in Connections.</p>
+				<p>{m.dbe_sb_no_conns()}</p>
+				<p class="text-method">{m.dbe_sb_no_conns_hint()}</p>
 			</div>
 		{:else if explorer.workspaceConnections.length === 0}
 			<div class="space-y-2 rounded-r1 bg-field/60 px-2.5 py-3 text-center text-ink-muted">
-				<p>No connections in "{explorer.activeWorkspaceName}".</p>
+				<p>{m.dbe_sb_no_conns_in_ws({ name: explorer.activeWorkspaceName })}</p>
 				<Button size="xs" variant="ghost" onclick={() => onConfigureWorkspace?.()}>
 					<PhIcon name="sliders" size={12} />
-					<span>Select connections</span>
+					<span>{m.dbe_sb_select_conns()}</span>
 				</Button>
 			</div>
 		{/if}
@@ -258,8 +259,8 @@
 						iconOnly
 						disabled={isIntrospectingConn}
 						class="{isIntrospectingConn ? '' : 'row-action'} shrink-0"
-						aria-label={`Index ${conn.name} for autocomplete`}
-						tooltip={isIntrospectingConn ? 'Indexing…' : 'Index for autocomplete'}
+						aria-label={m.dbe_sb_index_conn_aria({ name: conn.name })}
+						tooltip={isIntrospectingConn ? m.dbe_sb_indexing() : m.dbe_sb_index_tip()}
 						onclick={(e) => {
 							e.stopPropagation();
 							void explorer.introspectVisibleDatabases(conn.id, true);
@@ -277,8 +278,8 @@
 						size="xs"
 						iconOnly
 						class="row-action shrink-0"
-						aria-label="Connection options"
-						tooltip="Connection options"
+						aria-label={m.dbe_sb_conn_options()}
+						tooltip={m.dbe_sb_conn_options()}
 						onclick={(e) => openContextMenu(e, `menu-conn:${conn.id}`)}
 					>
 						<PhIcon name="dots-three" size={14} />
@@ -286,7 +287,7 @@
 				</div>
 
 				{#if menuOpenKey === `menu-conn:${conn.id}`}
-					<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel="Connection options">
+					<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel={m.dbe_sb_conn_options()}>
 						<button
 							type="button"
 							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
@@ -296,7 +297,7 @@
 							}}
 						>
 							<PhIcon name="terminal" size={14} class="text-ink-muted" />
-							<span>New SQL console</span>
+							<span>{m.dbe_view_new_console()}</span>
 						</button>
 						<button
 							type="button"
@@ -307,7 +308,7 @@
 							}}
 						>
 							<PhIcon name="plus" size={14} class="text-ink-muted" />
-							<span>New database…</span>
+							<span>{m.dbe_sb_new_database()}</span>
 						</button>
 						<button
 							type="button"
@@ -318,7 +319,7 @@
 							}}
 						>
 							<PhIcon name="funnel-simple" size={14} class="text-ink-muted" />
-							<span>Visible databases…</span>
+							<span>{m.dbe_sb_visible_databases()}</span>
 						</button>
 						<button
 							type="button"
@@ -330,7 +331,7 @@
 							}}
 						>
 							<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
-							<span>Refresh database list</span>
+							<span>{m.dbe_sb_refresh_db_list()}</span>
 						</button>
 						<button
 							type="button"
@@ -341,7 +342,7 @@
 							}}
 						>
 							<PhIcon name="lightning" size={14} class="text-ink-muted" />
-							<span>Index for SQL autocomplete</span>
+							<span>{m.dbe_sb_index_sql_autocomplete()}</span>
 						</button>
 						<button
 							type="button"
@@ -357,7 +358,7 @@
 							}}
 						>
 							<PhIcon name={conn.connected ? 'plug' : 'plugs-connected'} size={14} class="text-ink-muted" />
-							<span>{conn.connected ? 'Disconnect' : 'Connect'}</span>
+							<span>{conn.connected ? m.dbe_sb_disconnect() : m.dbe_sb_connect()}</span>
 						</button>
 					</PopoverMenu>
 				{/if}
@@ -365,10 +366,10 @@
 				{#if connOpen}
 					<div class="ml-3 pl-1 shadow-inset-right-none">
 						{#if conn.loadingDatabases}
-							<div class="px-2 py-1 text-ink-muted">Loading databases…</div>
+							<div class="px-2 py-1 text-ink-muted">{m.dbe_sb_loading_dbs()}</div>
 						{:else if dbs.length === 0}
 							<div class="px-2 py-1 text-ink-muted">
-								{conn.databasesLoaded ? 'No visible databases' : 'Click to load databases'}
+								{conn.databasesLoaded ? m.dbe_sb_no_visible_dbs() : m.dbe_sb_click_load_dbs()}
 							</div>
 						{:else}
 							{#each dbs as db (db.name)}
@@ -414,8 +415,8 @@
 											size="xs"
 											iconOnly
 											class="row-action shrink-0"
-											aria-label="Database options"
-											tooltip="Database options"
+											aria-label={m.dbe_sb_db_options()}
+											tooltip={m.dbe_sb_db_options()}
 											onclick={(e) => openContextMenu(e, `menu-db:${conn.id}:${db.name}`)}
 										>
 											<PhIcon name="dots-three" size={14} />
@@ -423,7 +424,7 @@
 									</div>
 
 									{#if menuOpenKey === `menu-db:${conn.id}:${db.name}`}
-										<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel="Database options">
+										<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel={m.dbe_sb_db_options()}>
 											<button
 												type="button"
 												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
@@ -433,7 +434,7 @@
 												}}
 											>
 												<PhIcon name="table" size={14} class="text-ink-muted" />
-												<span>New table…</span>
+												<span>{m.dbe_sb_new_table()}</span>
 											</button>
 											<button
 												type="button"
@@ -444,7 +445,7 @@
 												}}
 											>
 												<PhIcon name="terminal" size={14} class="text-ink-muted" />
-												<span>New SQL console</span>
+												<span>{m.dbe_view_new_console()}</span>
 											</button>
 											<button
 												type="button"
@@ -455,7 +456,7 @@
 												}}
 											>
 												<PhIcon name="git-merge" size={14} class="text-ink-muted" />
-												<span>New custom from…</span>
+												<span>{m.dbe_sb_new_cf_ellipsis()}</span>
 											</button>
 											<button
 												type="button"
@@ -466,7 +467,7 @@
 												}}
 											>
 												<PhIcon name="lightning" size={14} class="text-ink-muted" />
-												<span>Index for SQL autocomplete</span>
+												<span>{m.dbe_sb_index_sql_autocomplete()}</span>
 											</button>
 											<button
 												type="button"
@@ -478,7 +479,7 @@
 												}}
 											>
 												<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
-												<span>Refresh objects</span>
+												<span>{m.dbe_sb_refresh_objects()}</span>
 											</button>
 											<button
 												type="button"
@@ -489,7 +490,7 @@
 												}}
 											>
 												<PhIcon name="pencil-simple" size={14} class="text-ink-muted" />
-												<span>Edit database…</span>
+												<span>{m.dbe_sb_edit_database()}</span>
 											</button>
 											<div class="my-1 shadow-inset-line">&nbsp;</div>
 											<button
@@ -501,7 +502,7 @@
 												}}
 											>
 												<PhIcon name="trash" size={14} />
-												<span>Drop database</span>
+												<span>{m.dbe_sb_drop_database()}</span>
 											</button>
 										</PopoverMenu>
 									{/if}
@@ -509,7 +510,7 @@
 									{#if dbOpen}
 										<div class="ml-3 space-y-0.5">
 											{#if db.loadingObjects}
-												<div class="px-2 py-1 text-ink-muted">Loading tables & objects…</div>
+												<div class="px-2 py-1 text-ink-muted">{m.dbe_sb_loading_objects()}</div>
 											{:else if !db.objectsLoaded && q && (matchedCachedTables.length > 0 || matchedCachedViews.length > 0)}
 												{#if matchedCachedTables.length > 0}
 													<div class="space-y-0.5">
@@ -557,7 +558,7 @@
 														class="shrink-0 transition-transform duration-150 ease-ui {isExpanded(tablesKey) ? 'rotate-90' : ''}"
 													/>
 													<PhIcon name="folders" size={12} class="shrink-0" />
-													<span class="flex-1 truncate">Tables</span>
+													<span class="flex-1 truncate">{m.dbe_sb_tables()}</span>
 													<span class="font-mono text-method tabular-nums">{matchedTables.length}</span>
 												</button>
 
@@ -580,7 +581,7 @@
 																	<button
 																		type="button"
 																		class="flex h-5 w-4 shrink-0 items-center justify-center text-ink-muted hover:text-ink"
-																		aria-label="Expand table columns"
+																		aria-label={m.dbe_sb_expand_cols_aria()}
 																		onclick={() => explorer.toggleTableNode(conn.id, db.name, tbl.name)}
 																	>
 																		<PhIcon
@@ -611,8 +612,8 @@
 																		size="xs"
 																		iconOnly
 																		class="row-action shrink-0"
-																		aria-label="Table options"
-																		tooltip="Table options"
+																		aria-label={m.dbe_sb_table_options()}
+																		tooltip={m.dbe_sb_table_options()}
 																		onclick={(e) =>
 																			openContextMenu(e, `menu-tbl:${conn.id}:${db.name}:${tbl.name}`)}
 																	>
@@ -621,7 +622,7 @@
 																</div>
 
 																{#if menuOpenKey === `menu-tbl:${conn.id}:${db.name}:${tbl.name}`}
-																	<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel="Table options">
+																	<PopoverMenu open={true} position={menuPos} widthClass="w-48" ariaLabel={m.dbe_sb_table_options()}>
 																		<button
 																			type="button"
 																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
@@ -631,7 +632,7 @@
 																			}}
 																		>
 																			<PhIcon name="table" size={14} class="text-ink-muted" />
-																			<span>Open data grid</span>
+																			<span>{m.dbe_sb_open_data_grid()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -642,7 +643,7 @@
 																			}}
 																		>
 																			<PhIcon name="pencil-simple-line" size={14} class="text-ink-muted" />
-																			<span>Modify schema…</span>
+																			<span>{m.dbe_sb_modify_schema()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -653,7 +654,7 @@
 																			}}
 																		>
 																			<PhIcon name="code" size={14} class="text-ink-muted" />
-																			<span>View DDL</span>
+																			<span>{m.dbe_view_view_ddl()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -668,7 +669,7 @@
 																			}}
 																		>
 																			<PhIcon name="terminal" size={14} class="text-ink-muted" />
-																			<span>Query in console</span>
+																			<span>{m.dbe_sb_query_in_console()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -679,7 +680,7 @@
 																			}}
 																		>
 																			<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
-																			<span>Refresh schema</span>
+																			<span>{m.dbe_sb_refresh_schema()}</span>
 																		</button>
 																		<div class="my-1 shadow-inset-line">&nbsp;</div>
 																		<button
@@ -691,7 +692,7 @@
 																			}}
 																		>
 																			<PhIcon name="eraser" size={14} />
-																			<span>Truncate table</span>
+																			<span>{m.dbe_sb_truncate_table()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -702,7 +703,7 @@
 																			}}
 																		>
 																			<PhIcon name="trash" size={14} />
-																			<span>Drop table</span>
+																			<span>{m.dbe_sb_drop_table()}</span>
 																		</button>
 																	</PopoverMenu>
 																{/if}
@@ -710,9 +711,9 @@
 																{#if tblOpen}
 																	<div class="ml-4 space-y-0.5 py-0.5 text-method text-ink-muted">
 																		{#if tbl.loadingSchema}
-																			<div class="px-1 py-0.5">Loading columns…</div>
+																			<div class="px-1 py-0.5">{m.dbe_sb_loading_cols()}</div>
 																		{:else if tbl.columns.length === 0}
-																			<div class="px-1 py-0.5">No columns</div>
+																			<div class="px-1 py-0.5">{m.dbe_sb_no_cols()}</div>
 																		{/if}
 																		{#each tbl.columns as c (c.id)}
 																			<div class="flex items-center gap-1.5 px-1 py-0.5">
@@ -739,7 +740,7 @@
 																		{/each}
 																		{#if tbl.indexes.length > 0}
 																			<div class="mt-0.5 px-1 pt-0.5 text-ink-muted">
-																				Indexes ({tbl.indexes.length}):
+																				{m.dbe_sb_indexes_count({ count: String(tbl.indexes.length) })}
 																				<span class="font-mono">
 																					{tbl.indexes.map((i) => i.name).join(', ')}
 																				</span>
@@ -767,7 +768,7 @@
 															class="shrink-0 transition-transform duration-150 ease-ui {isExpanded(viewsKey) ? 'rotate-90' : ''}"
 														/>
 														<PhIcon name="eye" size={12} class="shrink-0" />
-														<span class="flex-1 truncate">Views</span>
+														<span class="flex-1 truncate">{m.dbe_sb_views()}</span>
 														<span class="font-mono text-method tabular-nums">{matchedViews.length}</span>
 													</button>
 
@@ -799,8 +800,8 @@
 																		size="xs"
 																		iconOnly
 																		class="row-action shrink-0"
-																		aria-label="View options"
-																		tooltip="View options"
+																		aria-label={m.dbe_sb_view_options()}
+																		tooltip={m.dbe_sb_view_options()}
 																		onclick={(e) =>
 																			openContextMenu(e, `menu-view:${conn.id}:${db.name}:${vw.name}`)}
 																	>
@@ -809,7 +810,7 @@
 																</div>
 
 																{#if menuOpenKey === `menu-view:${conn.id}:${db.name}:${vw.name}`}
-																	<PopoverMenu open={true} position={menuPos} widthClass="w-44" ariaLabel="View options">
+																	<PopoverMenu open={true} position={menuPos} widthClass="w-44" ariaLabel={m.dbe_sb_view_options()}>
 																		<button
 																			type="button"
 																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
@@ -819,7 +820,7 @@
 																			}}
 																		>
 																			<PhIcon name="table" size={14} class="text-ink-muted" />
-																			<span>Open view data</span>
+																			<span>{m.dbe_sb_open_view_data()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -830,7 +831,7 @@
 																			}}
 																		>
 																			<PhIcon name="code" size={14} class="text-ink-muted" />
-																			<span>View DDL</span>
+																			<span>{m.dbe_view_view_ddl()}</span>
 																		</button>
 																		<button
 																			type="button"
@@ -841,7 +842,7 @@
 																			}}
 																		>
 																			<PhIcon name="trash" size={14} />
-																			<span>Drop view</span>
+																			<span>{m.dbe_sb_drop_view()}</span>
 																		</button>
 																	</PopoverMenu>
 																{/if}
@@ -865,7 +866,7 @@
 															class="shrink-0 transition-transform duration-150 ease-ui {isExpanded(routinesKey) ? 'rotate-90' : ''}"
 														/>
 														<PhIcon name="function" size={12} class="shrink-0" />
-														<span class="flex-1 truncate">Routines & Objects</span>
+														<span class="flex-1 truncate">{m.dbe_sb_routines()}</span>
 														<span class="font-mono text-method tabular-nums">{matchedRoutines.length}</span>
 													</button>
 
@@ -921,7 +922,7 @@
 						size={10}
 						class="transition-transform duration-150 ease-ui {isExpanded('section:custom_froms') ? 'rotate-90' : ''}"
 					/>
-					<span>Custom Froms</span>
+					<span>{m.dbe_sb_custom_froms()}</span>
 					<span class="font-mono text-method font-normal tabular-nums">
 						{filteredCustomFroms.length}
 					</span>
@@ -930,8 +931,8 @@
 					variant="ghost"
 					size="xs"
 					iconOnly
-					aria-label="New custom from"
-					tooltip="New local virtual join / query"
+					aria-label={m.dbe_view_new_custom_from()}
+					tooltip={m.dbe_sb_new_cf_tip()}
 					onclick={() => explorer.openCreateCustomFromModal()}
 				>
 					<PhIcon name="plus" size={13} />
@@ -941,7 +942,7 @@
 			{#if isExpanded('section:custom_froms')}
 				<div class="space-y-0.5">
 					{#if filteredCustomFroms.length === 0}
-						<div class="px-2 py-1.5 text-ink-muted">No custom froms yet.</div>
+						<div class="px-2 py-1.5 text-ink-muted">{m.dbe_sb_no_custom_froms()}</div>
 					{:else}
 						{#each filteredCustomFroms as cf (cf.id)}
 							{@const activeCf =
@@ -974,8 +975,8 @@
 									size="xs"
 									iconOnly
 									class="row-action shrink-0"
-									aria-label="Custom from options"
-									tooltip="Options"
+									aria-label={m.dbe_sb_cf_options()}
+									tooltip={m.dbe_sb_options()}
 									onclick={(e) => openContextMenu(e, `menu-cf:${cf.id}`)}
 								>
 									<PhIcon name="dots-three" size={14} />
@@ -983,7 +984,7 @@
 							</div>
 
 							{#if menuOpenKey === `menu-cf:${cf.id}`}
-								<PopoverMenu open={true} position={menuPos} widthClass="w-44" ariaLabel="Custom from options">
+								<PopoverMenu open={true} position={menuPos} widthClass="w-44" ariaLabel={m.dbe_sb_cf_options()}>
 									<button
 										type="button"
 										class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
@@ -993,7 +994,7 @@
 										}}
 									>
 										<PhIcon name="table" size={14} class="text-ink-muted" />
-										<span>Open as table</span>
+										<span>{m.dbe_sb_open_as_table()}</span>
 									</button>
 									<button
 										type="button"
@@ -1004,7 +1005,7 @@
 										}}
 									>
 										<PhIcon name="pencil-simple" size={14} class="text-ink-muted" />
-										<span>Edit query…</span>
+										<span>{m.dbe_sb_edit_query()}</span>
 									</button>
 									<button
 										type="button"
@@ -1015,7 +1016,7 @@
 										}}
 									>
 										<PhIcon name="code" size={14} class="text-ink-muted" />
-										<span>View SQL</span>
+										<span>{m.dbe_sb_view_sql()}</span>
 									</button>
 									<button
 										type="button"
@@ -1026,7 +1027,7 @@
 										}}
 									>
 										<PhIcon name="trash" size={14} />
-										<span>Delete</span>
+										<span>{m.common_delete()}</span>
 									</button>
 								</PopoverMenu>
 							{/if}
@@ -1049,7 +1050,7 @@
 						size={10}
 						class="transition-transform duration-150 ease-ui {isExpanded('section:saved_queries') ? 'rotate-90' : ''}"
 					/>
-					<span>Saved Queries</span>
+					<span>{m.dbe_sb_saved_queries()}</span>
 					<span class="font-mono text-method font-normal tabular-nums">
 						{filteredSavedQueries.length}
 					</span>
@@ -1058,8 +1059,8 @@
 					variant="ghost"
 					size="xs"
 					iconOnly
-					aria-label="New SQL console"
-					tooltip="New SQL console"
+					aria-label={m.dbe_view_new_console()}
+					tooltip={m.dbe_view_new_console()}
 					onclick={() => explorer.openConsoleTab()}
 				>
 					<PhIcon name="plus" size={13} />
@@ -1085,10 +1086,10 @@
 								iconOnly
 								class="shrink-0 {isQueued ? 'text-acc opacity-100' : 'row-action text-ink-muted'}"
 								aria-label={isQueued
-									? `Remove ${sq.name} from XLSX workbook`
-									: `Add ${sq.name} to XLSX workbook`}
+									? m.dbe_sb_remove_from_xlsx_aria({ name: sq.name })
+									: m.dbe_sb_add_to_xlsx_aria({ name: sq.name })}
 								aria-pressed={isQueued}
-								tooltip={isQueued ? 'Remove from XLSX workbook' : 'Add to XLSX workbook'}
+								tooltip={isQueued ? m.dbe_sb_remove_from_xlsx_tip() : m.dbe_sb_add_to_xlsx_tip()}
 								onclick={() => store.toggleExportBundleItem(sq)}
 							>
 								<PhIcon name="file-xls" activeName="check-square" active={isQueued} size={13} />
@@ -1098,8 +1099,8 @@
 								size="xs"
 								iconOnly
 								class="row-action shrink-0 text-ink-muted"
-								aria-label="Duplicate {sq.name}"
-								tooltip="Duplicate query"
+								aria-label={m.dbe_sb_dup_query_aria({ name: sq.name })}
+								tooltip={m.dbe_sb_dup_query_tip()}
 								onclick={() => void explorer.duplicateSavedQuery(sq.id)}
 							>
 								<PhIcon name="copy" size={12} />
@@ -1110,8 +1111,8 @@
 								iconOnly
 								danger
 								class="row-action shrink-0"
-								aria-label="Delete saved query"
-								tooltip="Delete saved query"
+								aria-label={m.dbe_sb_del_saved_query()}
+								tooltip={m.dbe_sb_del_saved_query()}
 								onclick={() => {
 									if (store.isExportQueued(sq.id)) {
 										store.toggleExportBundleItem(sq);
@@ -1133,7 +1134,7 @@
 			<div class="flex max-h-56 shrink-0 flex-col overflow-hidden shadow-inset-top">
 				<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
 					<span class="font-semibold text-ink-muted tabular-nums">
-						XLSX Workbook ({store.exportBundle.length})
+						{m.dbe_sb_xlsx_workbook_count({ count: String(store.exportBundle.length) })}
 					</span>
 					<div class="flex items-center gap-1">
 						<Button
@@ -1142,7 +1143,7 @@
 							class="!px-1.5 text-ink-muted"
 							onclick={() => store.clearExportBundle()}
 						>
-							Clear
+							{m.db_mig_clear()}
 						</Button>
 						<Button
 							variant="primary"
@@ -1151,7 +1152,7 @@
 							onclick={() => void store.runExplorerBundleExport()}
 						>
 							<PhIcon name="file-xls" size={12} />
-							<span>{store.exportRunning ? 'Exporting…' : 'Export'}</span>
+							<span>{store.exportRunning ? m.dbe_export_exporting() : m.common_export()}</span>
 						</Button>
 					</div>
 				</div>
@@ -1165,7 +1166,7 @@
 									<button
 										type="button"
 										class="relative grid h-5 w-5 shrink-0 place-items-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.95] after:absolute after:-inset-1.5"
-										aria-label="Remove {qItem.name}"
+										aria-label={m.dbe_copy_remove_aria({ name: qItem.name })}
 										onclick={() => store.toggleExportBundleItem(qItem)}
 									>
 										<PhIcon name="x" size={12} />
@@ -1173,8 +1174,8 @@
 								</div>
 								<Input
 									size="sm"
-									aria-label="Sheet name for {qItem.name}"
-									placeholder="Sheet name"
+									aria-label={m.dbe_sb_sheet_name_aria({ name: qItem.name })}
+									placeholder={m.dbe_sb_sheet_name_placeholder()}
 									value={item.sheetName}
 									oninput={(e: Event) =>
 										store.updateExportBundleSheetName(

@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { importOpenApi, type ImportOpenApiInput } from '$lib/server/engines/openapi-importer';
 
@@ -9,7 +10,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json(result);
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Failed to import OpenAPI specification' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_import_openapi() },
 			{ status: 400 }
 		);
 	}

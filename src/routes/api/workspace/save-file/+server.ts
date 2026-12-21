@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import { promisify } from 'node:util';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -112,7 +113,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (body.exportDownloadId) {
 			const entry = getExportDownload(body.exportDownloadId);
 			if (!entry) {
-				return json({ saved: false, error: 'Export file expired or not found.' }, { status: 404 });
+				return json({ saved: false, error: i18n.api_err_export_expired() }, { status: 404 });
 			}
 			filename = body.filename || entry.filename;
 			buffer = entry.buffer;
@@ -121,7 +122,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		} else if (typeof body.content === 'string') {
 			buffer = Buffer.from(body.content, 'utf8');
 		} else {
-			return json({ saved: false, error: 'File content or exportDownloadId is required.' }, { status: 400 });
+			return json({ saved: false, error: i18n.api_err_ws_save_file_content_req() }, { status: 400 });
 		}
 
 		const picked = await pickSavePathNative(filename);
@@ -138,7 +139,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			{
 				saved: false,
 				cancelled: false,
-				error: err instanceof Error ? err.message : 'Failed to save file.'
+				error: err instanceof Error ? err.message : i18n.api_err_ws_save_file_failed()
 			},
 			{ status: 500 }
 		);

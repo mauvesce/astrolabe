@@ -1,9 +1,12 @@
+import * as i18n from '$lib/paraglide/messages';
+import { setLocale as setParaglideLocale } from '$lib/paraglide/runtime';
 import type { UserTheme } from '$lib/types/theme';
 import type {
 	ActiveDbSessionInfo,
 	ActiveSshSessionInfo,
 	ApiDefinition,
 	ApiTab,
+	AppLocale,
 	AppMode,
 	CommandExecutionResult,
 	CommandLogEntry,
@@ -1057,7 +1060,7 @@ export class WorkspaceStore {
 		});
 		if (!res.ok) {
 			const payload = (await res.json().catch(() => ({}))) as { error?: string };
-			throw new Error(payload.error || 'Failed to save connection');
+			throw new Error(payload.error || i18n.store_ws_err_save_conn());
 		}
 	}
 
@@ -1118,7 +1121,7 @@ export class WorkspaceStore {
 			if (!res.ok) {
 				if (options?.throwOnError) {
 					const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-					throw new Error(data.error || data.message || 'Failed to refresh connections.');
+					throw new Error(data.error || data.message || i18n.store_ws_err_refresh_conns());
 				}
 				return;
 			}
@@ -1158,7 +1161,10 @@ export class WorkspaceStore {
 		}
 		return {
 			ok: Boolean(data.ok),
-			message: data.message || data.error || (data.ok ? 'Connected' : 'Connection failed'),
+			message:
+				data.message ||
+				data.error ||
+				(data.ok ? i18n.store_ws_connected() : i18n.store_ws_conn_failed()),
 			latencyMs: data.latencyMs
 		};
 	}
@@ -1185,7 +1191,10 @@ export class WorkspaceStore {
 		else await this.refreshActiveConnections();
 		return {
 			ok: Boolean(data.ok),
-			message: data.message || data.error || (data.ok ? 'Connected' : 'Connection failed'),
+			message:
+				data.message ||
+				data.error ||
+				(data.ok ? i18n.store_ws_connected() : i18n.store_ws_conn_failed()),
 			latencyMs: data.latencyMs
 		};
 	}
@@ -1212,7 +1221,10 @@ export class WorkspaceStore {
 		else await this.refreshActiveConnections();
 		return {
 			ok: Boolean(data.ok),
-			message: data.message || data.error || (data.ok ? 'Reconnected' : 'Reconnection failed'),
+			message:
+				data.message ||
+				data.error ||
+				(data.ok ? i18n.store_ws_reconnected() : i18n.store_ws_reconn_failed()),
 			latencyMs: data.latencyMs
 		};
 	}
@@ -1230,7 +1242,7 @@ export class WorkspaceStore {
 			dbSessions?: ActiveDbSessionInfo[];
 		};
 		if (!res.ok) {
-			throw new Error(data.error || data.message || 'Failed to disconnect database session.');
+			throw new Error(data.error || data.message || i18n.store_ws_err_disconnect_db());
 		}
 		if (data.sessions) this.activeConnections = data.sessions;
 		this.activeDbConnections = data.dbSessions ?? [];
@@ -1249,7 +1261,7 @@ export class WorkspaceStore {
 			dbSessions?: ActiveDbSessionInfo[];
 		};
 		if (!res.ok) {
-			throw new Error(data.error || data.message || 'Failed to disconnect SSH session.');
+			throw new Error(data.error || data.message || i18n.store_ws_err_disconnect_ssh());
 		}
 		this.activeConnections = data.sessions ?? [];
 		if (data.dbSessions) this.activeDbConnections = data.dbSessions;
@@ -1268,7 +1280,7 @@ export class WorkspaceStore {
 			dbSessions?: ActiveDbSessionInfo[];
 		};
 		if (!res.ok) {
-			throw new Error(data.error || data.message || 'Failed to close tunnel.');
+			throw new Error(data.error || data.message || i18n.store_ws_err_close_tunnel());
 		}
 		this.activeConnections = data.sessions ?? [];
 		if (data.dbSessions) this.activeDbConnections = data.dbSessions;
@@ -1287,7 +1299,7 @@ export class WorkspaceStore {
 			dbSessions?: ActiveDbSessionInfo[];
 		};
 		if (!res.ok) {
-			throw new Error(data.error || data.message || 'Failed to disconnect all sessions.');
+			throw new Error(data.error || data.message || i18n.store_ws_err_disconnect_all());
 		}
 		this.activeConnections = data.sessions ?? [];
 		this.activeDbConnections = data.dbSessions ?? [];
@@ -1368,6 +1380,12 @@ export class WorkspaceStore {
 		this.themesDir = themesDir;
 	}
 
+	async setLocale(locale: AppLocale): Promise<void> {
+		this.data.settings.locale = locale;
+		await this.persistSettings();
+		setParaglideLocale(locale, { reload: true });
+	}
+
 	async setCustomTheme(themeId: string | null): Promise<{ ok: boolean; error?: string }> {
 		if (themeId) {
 			const target = this.themes.find((t) => t.id === themeId);
@@ -1390,7 +1408,10 @@ export class WorkspaceStore {
 				error?: string;
 			} | null;
 			if (!res.ok) {
-				return { ok: false, error: body?.error || `Failed to reload themes (HTTP ${res.status}).` };
+				return {
+					ok: false,
+					error: body?.error || i18n.store_ws_err_reload_themes_http({ status: res.status })
+				};
 			}
 			if (body?.themes) {
 				this.themes = body.themes;
@@ -1402,7 +1423,7 @@ export class WorkspaceStore {
 		} catch (err) {
 			return {
 				ok: false,
-				error: err instanceof Error ? err.message : 'Failed to reload themes.'
+				error: err instanceof Error ? err.message : i18n.store_ws_err_reload_themes()
 			};
 		}
 	}
@@ -1423,7 +1444,7 @@ export class WorkspaceStore {
 			error?: string;
 		};
 		if (!res.ok || body.ok === false) {
-			return { ok: false, error: body.error || 'Failed to save theme.' };
+			return { ok: false, error: body.error || i18n.store_ws_err_save_theme() };
 		}
 		if (body.themes) this.themes = body.themes;
 		if (typeof body.themesDir === 'string') this.themesDir = body.themesDir;
@@ -1443,7 +1464,7 @@ export class WorkspaceStore {
 			error?: string;
 		};
 		if (!res.ok || body.ok === false) {
-			return { ok: false, error: body.error || 'Failed to delete theme.' };
+			return { ok: false, error: body.error || i18n.store_ws_err_delete_theme() };
 		}
 		if (body.themes) this.themes = body.themes;
 		if (typeof body.themesDir === 'string') this.themesDir = body.themesDir;
@@ -1470,7 +1491,7 @@ export class WorkspaceStore {
 			workspace?: WorkspaceData;
 		};
 		if (!res.ok || body.ok === false) {
-			return { ok: false, error: body.error || 'Failed to save workspace settings.' };
+			return { ok: false, error: body.error || i18n.store_ws_err_save_settings() };
 		}
 		if (reloadWorkspace && body.workspace) {
 			this.init(body.workspace);
@@ -1481,7 +1502,7 @@ export class WorkspaceStore {
 	async setWorkspaceDirectory(dirPath: string): Promise<{ ok: boolean; error?: string }> {
 		const trimmed = dirPath.trim();
 		if (!trimmed) {
-			return { ok: false, error: 'Please select or enter a workspace directory path.' };
+			return { ok: false, error: i18n.store_ws_err_workspace_dir_req() };
 		}
 		this.data.settings.dataDir = trimmed;
 		return this.persistSettings(undefined, true);
@@ -1628,7 +1649,7 @@ export class WorkspaceStore {
 			error?: string;
 		};
 		if (!res.ok) {
-			throw new Error(data.error || 'Failed to refresh credential');
+			throw new Error(data.error || i18n.store_ws_err_refresh_cred());
 		}
 		const cred = this.data.credentials.find((c) => c.id === credId);
 		if (cred && data.values) {
@@ -1670,7 +1691,7 @@ export class WorkspaceStore {
 			error?: string;
 		};
 		if (!res.ok) {
-			throw new Error(payload.error || 'Failed to execute query');
+			throw new Error(payload.error || i18n.store_ws_err_exec_query());
 		}
 		return {
 			values: payload.values ?? {},
@@ -1736,7 +1757,7 @@ export class WorkspaceStore {
 				logs: [],
 				progress: [],
 				result: null,
-				error: 'Invalid JSON in command arguments.'
+				error: i18n.store_ws_err_cmd_args_json()
 			};
 			this.commandRunning = false;
 			return;
@@ -1797,7 +1818,7 @@ export class WorkspaceStore {
 						logs: [...this.commandLiveLogs],
 						progress: [...this.commandProgressBars],
 						result: null,
-						error: 'Command stream ended unexpectedly.'
+						error: i18n.store_ws_err_cmd_stream_ended()
 					};
 				}
 			} else {
@@ -1816,7 +1837,7 @@ export class WorkspaceStore {
 						logs: [...this.commandLiveLogs],
 						progress: [...this.commandProgressBars],
 						result: null,
-						error: payload.error || `Command request failed (${res.status}).`
+						error: payload.error || i18n.store_ws_err_cmd_req_failed({ status: res.status })
 					};
 				}
 			}
@@ -1921,7 +1942,7 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as SyncCompareResponse & { error?: string };
 			if (!res.ok) {
-				this.syncError = payload.error || 'Failed to inspect remote directory via SSH.';
+				this.syncError = payload.error || i18n.store_ws_err_sync_inspect();
 				return;
 			}
 			if (payload.error) {
@@ -1951,7 +1972,7 @@ export class WorkspaceStore {
 			this.syncCompare = payload;
 			this.syncError = '';
 		} catch (err) {
-			this.syncError = err instanceof Error ? err.message : 'Failed to connect via SSH.';
+			this.syncError = err instanceof Error ? err.message : i18n.store_ws_err_ssh_connect();
 		} finally {
 			this.syncLoading = false;
 			void this.refreshActiveConnections();
@@ -2046,7 +2067,7 @@ export class WorkspaceStore {
 				} else {
 					entry.failedTargets.push({
 						label: ev.targetLabel,
-						error: ev.error || 'Write failed'
+						error: ev.error || i18n.store_ws_err_write_failed()
 					});
 				}
 			} else if (ev.type === 'done') {
@@ -2134,7 +2155,7 @@ export class WorkspaceStore {
 	): Promise<{ ok: boolean; error?: string; response?: SyncPushResponse }> {
 		const sw = this.data.syncWorkspaces.find((w) => w.id === entry.workspaceId) ?? this.activeSyncWorkspace;
 		if (!sw || targetIds.length === 0) {
-			return { ok: false, error: 'Select at least one host to revert.' };
+			return { ok: false, error: i18n.store_ws_err_revert_select_host() };
 		}
 		this.syncReverting = true;
 		try {
@@ -2150,13 +2171,16 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as SyncPushResponse & { error?: string };
 			if (!res.ok) {
-				return { ok: false, error: payload.error || 'Revert failed.' };
+				return { ok: false, error: payload.error || i18n.store_ws_err_revert_failed() };
 			}
 			this.recordSyncHistory(sw, 'revert', payload);
 			await this.refreshSyncCompare();
 			return { ok: payload.ok, response: payload };
 		} catch (err) {
-			return { ok: false, error: err instanceof Error ? err.message : 'Revert failed.' };
+			return {
+				ok: false,
+				error: err instanceof Error ? err.message : i18n.store_ws_err_revert_failed()
+			};
 		} finally {
 			this.syncReverting = false;
 			void this.refreshActiveConnections();
@@ -2592,7 +2616,7 @@ export class WorkspaceStore {
 					hasSheetColumn: false,
 					sheetField: q.sheetField?.trim() || 'sheet',
 					sheets: [],
-					error: payload.error || 'Failed to execute preview query.'
+					error: payload.error || i18n.store_ws_err_preview_query()
 				};
 			}
 		} catch (err) {
@@ -2611,7 +2635,7 @@ export class WorkspaceStore {
 				hasSheetColumn: false,
 				sheetField: q.sheetField?.trim() || 'sheet',
 				sheets: [],
-				error: err instanceof Error ? err.message : 'Failed to execute preview query.'
+				error: err instanceof Error ? err.message : i18n.store_ws_err_preview_query()
 			};
 		} finally {
 			this.exportPreviewLoading = false;
@@ -2645,11 +2669,12 @@ export class WorkspaceStore {
 				error?: string;
 			};
 			if (!res.ok || (!data.saved && !data.cancelled && data.error)) {
-				this.exportProgressError = data.error || `Failed to save file (HTTP ${res.status}).`;
+				this.exportProgressError =
+					data.error || i18n.store_ws_err_save_file_http({ status: res.status });
 			}
 		} catch (err) {
 			this.exportProgressError =
-				err instanceof Error ? err.message : 'Failed to save file.';
+				err instanceof Error ? err.message : i18n.store_ws_err_save_file();
 		}
 	}
 
@@ -2688,7 +2713,7 @@ export class WorkspaceStore {
 				try {
 					const res = await fetch(url);
 					if (!res.ok) {
-						this.exportProgressError = `Failed to fetch download (HTTP ${res.status}).`;
+						this.exportProgressError = i18n.store_ws_err_fetch_download_http({ status: res.status });
 						return;
 					}
 					const buf = new Uint8Array(await res.arrayBuffer());
@@ -2700,7 +2725,7 @@ export class WorkspaceStore {
 					await this.saveFileInTauri({ filename, base64: btoa(binary) });
 				} catch (err) {
 					this.exportProgressError =
-						err instanceof Error ? err.message : 'Failed to save download.';
+						err instanceof Error ? err.message : i18n.store_ws_err_save_download();
 				}
 			})();
 			return;
@@ -2977,7 +3002,7 @@ export class WorkspaceStore {
 			error?: string;
 		};
 		if (!res.ok || !data.api) {
-			throw new Error(data.error || 'Failed to import OpenAPI specification');
+			throw new Error(data.error || i18n.store_ws_err_import_openapi());
 		}
 		this.data.apis.push(data.api);
 		if (data.credentials?.length) {
@@ -3008,7 +3033,7 @@ export class WorkspaceStore {
 			error?: string;
 		};
 		if (!res.ok || !data.api) {
-			throw new Error(data.error || 'Failed to import SOAP WSDL');
+			throw new Error(data.error || i18n.store_ws_err_import_wsdl());
 		}
 		this.data.apis.push(data.api);
 		if (data.credentials?.length) {
@@ -3057,7 +3082,7 @@ export class WorkspaceStore {
 			});
 			const dbPayload = (await dbRes.json()) as { databases?: string[]; error?: string };
 			if (!dbRes.ok) {
-				throw new Error(dbPayload.error || 'Failed to load databases.');
+				throw new Error(dbPayload.error || i18n.store_ws_err_load_dbs());
 			}
 			const dbs = dbPayload.databases ?? [];
 			if (side === 'source') {
@@ -3081,7 +3106,7 @@ export class WorkspaceStore {
 				await this.loadMigrationTables(side, true);
 			}
 		} catch (err) {
-			this.migError = err instanceof Error ? err.message : 'Failed to load database catalog.';
+			this.migError = err instanceof Error ? err.message : i18n.store_ws_err_load_catalog();
 		}
 	}
 
@@ -3120,7 +3145,7 @@ export class WorkspaceStore {
 				error?: string;
 			};
 			if (!res.ok) {
-				throw new Error(payload.error || 'Failed to load tables.');
+				throw new Error(payload.error || i18n.store_ws_err_load_tables());
 			}
 			const tables = payload.tables ?? [];
 			if (side === 'source') {
@@ -3135,7 +3160,7 @@ export class WorkspaceStore {
 				}
 			}
 		} catch (err) {
-			this.migError = err instanceof Error ? err.message : 'Failed to load tables.';
+			this.migError = err instanceof Error ? err.message : i18n.store_ws_err_load_tables();
 		}
 	}
 
@@ -3178,7 +3203,7 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as DbSchemaComparisonResult & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Schema comparison failed.');
+				throw new Error(payload.error || i18n.store_ws_err_schema_compare());
 			}
 			this.migComparison = payload;
 			const cols = payload.sourceTable.columns.map((c) => c.name);
@@ -3278,14 +3303,14 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as DbSchemaApplyResult & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Failed to apply schema migration.');
+				throw new Error(payload.error || i18n.store_ws_err_apply_mig());
 			}
 			this.migApplyResult = payload;
 			if (payload.ok) {
 				await this.compareMigrationSchemas(true);
 			}
 		} catch (err) {
-			this.migError = err instanceof Error ? err.message : 'Failed to apply schema migration.';
+			this.migError = err instanceof Error ? err.message : i18n.store_ws_err_apply_mig();
 		} finally {
 			this.migApplyingSchema = false;
 		}
@@ -3310,11 +3335,11 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as DbDataMigrationPreview & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Failed to preview records.');
+				throw new Error(payload.error || i18n.store_ws_err_preview_records());
 			}
 			this.migDataPreview = payload;
 		} catch (err) {
-			this.migError = err instanceof Error ? err.message : 'Failed to preview records.';
+			this.migError = err instanceof Error ? err.message : i18n.store_ws_err_preview_records();
 		} finally {
 			this.migDataPreviewLoading = false;
 		}
@@ -3353,7 +3378,7 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as DbDataMigrationResult & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Data migration failed.');
+				throw new Error(payload.error || i18n.store_ws_err_data_mig());
 			}
 			this.migDataResult = payload;
 		} catch (err) {
@@ -3558,7 +3583,10 @@ export class WorkspaceStore {
 						severity: 'error',
 						datasetName: pds.datasetName,
 						targetTable: pds.targetTable,
-						message: `Missing "${pds.datasetName}" (expected to import into ${pds.targetTable || 'unassigned table'}).`
+						message: i18n.store_ws_imp_drift_missing_ds({
+							dataset: pds.datasetName,
+							target: pds.targetTable || i18n.store_ws_imp_unassigned_table()
+						})
 					});
 				}
 				continue;
@@ -3585,7 +3613,11 @@ export class WorkspaceStore {
 							datasetName: plan.datasetName,
 							targetTable: plan.targetTable,
 							fieldName: savedMap.sourceField,
-							message: `Missing source field "${savedMap.sourceField}" (mapped to ${savedMap.targetColumn || 'unmapped'}) in ${plan.datasetName}.`
+							message: i18n.store_ws_imp_drift_missing_field({
+								field: savedMap.sourceField,
+								target: savedMap.targetColumn || i18n.store_ws_imp_unmapped(),
+								dataset: plan.datasetName
+							})
 						});
 					}
 					continue;
@@ -3605,7 +3637,12 @@ export class WorkspaceStore {
 						datasetName: plan.datasetName,
 						targetTable: plan.targetTable,
 						fieldName: foundCol.name,
-						message: `Type changed for "${foundCol.name}" in ${plan.datasetName}: expected ${savedMap.sourceType}, detected ${foundCol.inferredType}.`
+						message: i18n.store_ws_imp_drift_type_changed({
+							col: foundCol.name,
+							dataset: plan.datasetName,
+							expected: savedMap.sourceType,
+							detected: foundCol.inferredType
+						})
 					});
 				}
 
@@ -3622,7 +3659,10 @@ export class WorkspaceStore {
 						datasetName: plan.datasetName,
 						targetTable: plan.targetTable,
 						fieldName: savedMap.sourceField,
-						message: `Target column "${savedMap.targetColumn}" not found on table ${plan.targetTable}.`
+						message: i18n.store_ws_imp_drift_target_col_missing({
+							col: savedMap.targetColumn,
+							table: plan.targetTable
+						})
 					});
 				}
 			}
@@ -3639,7 +3679,11 @@ export class WorkspaceStore {
 						datasetName: plan.datasetName,
 						targetTable: plan.targetTable,
 						fieldName: col.name,
-						message: `New source field "${col.name}" (${col.inferredType}) in ${plan.datasetName} is not in the saved preset.`
+						message: i18n.store_ws_imp_drift_new_field({
+							col: col.name,
+							type: col.inferredType,
+							dataset: plan.datasetName
+						})
 					});
 				}
 			}
@@ -3653,7 +3697,7 @@ export class WorkspaceStore {
 					severity: 'warning',
 					datasetName: plan.datasetName,
 					targetTable: plan.targetTable,
-					message: `Unexpected entry "${plan.datasetName}" is not in the saved preset (ignored by default).`
+					message: i18n.store_ws_imp_drift_unexpected_ds({ dataset: plan.datasetName })
 				});
 			}
 		}
@@ -3695,7 +3739,7 @@ export class WorkspaceStore {
 				error?: string;
 			};
 			if (!res.ok) {
-				throw new Error(payload.error || 'Failed to load importer targets.');
+				throw new Error(payload.error || i18n.store_ws_err_load_imp_targets());
 			}
 			if (payload.databases) {
 				this.impDatabases = payload.databases;
@@ -3726,7 +3770,7 @@ export class WorkspaceStore {
 				}
 			}
 		} catch (err) {
-			this.impError = err instanceof Error ? err.message : 'Failed to load importer targets.';
+			this.impError = err instanceof Error ? err.message : i18n.store_ws_err_load_imp_targets();
 		}
 	}
 
@@ -3816,7 +3860,7 @@ export class WorkspaceStore {
 
 			const payload = (await res.json()) as ImporterInspectResponse & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Failed to inspect uploaded file.');
+				throw new Error(payload.error || i18n.store_ws_err_inspect_upload());
 			}
 			this.impInspect = payload;
 			if (payload.tables) this.impTables = payload.tables;
@@ -3952,7 +3996,7 @@ export class WorkspaceStore {
 			});
 			const payload = (await res.json()) as { ok?: boolean; preset?: ImporterPreset; error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Failed to save importer preset.');
+				throw new Error(payload.error || i18n.store_ws_err_save_imp_preset());
 			}
 			const list = [...(this.data.importerPresets ?? [])];
 			const idx = list.findIndex((p) => p.id === preset.id);
@@ -3968,7 +4012,7 @@ export class WorkspaceStore {
 			this.impDismissedMismatchIds = [];
 			return preset;
 		} catch (err) {
-			this.impError = err instanceof Error ? err.message : 'Failed to save preset.';
+			this.impError = err instanceof Error ? err.message : i18n.store_ws_err_save_preset();
 			return null;
 		}
 	}
@@ -3994,7 +4038,7 @@ export class WorkspaceStore {
 			this.data.importerPresets = list;
 			await this.selectImporterPreset(clone.id);
 		} catch (err) {
-			this.impError = err instanceof Error ? err.message : 'Failed to duplicate preset.';
+			this.impError = err instanceof Error ? err.message : i18n.store_ws_err_dup_preset();
 		}
 	}
 
@@ -4013,7 +4057,7 @@ export class WorkspaceStore {
 				this.impDismissedMismatchIds = [];
 			}
 		} catch (err) {
-			this.impError = err instanceof Error ? err.message : 'Failed to delete preset.';
+			this.impError = err instanceof Error ? err.message : i18n.store_ws_err_del_preset();
 		}
 	}
 
@@ -4290,7 +4334,7 @@ export class WorkspaceStore {
 
 			const payload = (await res.json()) as ImporterPreviewResponse & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Validation preview failed.');
+				throw new Error(payload.error || i18n.store_ws_err_val_preview());
 			}
 			this.impPreview = payload;
 		} catch (err) {
@@ -4364,7 +4408,7 @@ export class WorkspaceStore {
 
 			const payload = (await res.json()) as ImporterRunResult & { error?: string };
 			if (!res.ok) {
-				throw new Error(payload.error || 'Import execution failed.');
+				throw new Error(payload.error || i18n.store_ws_err_imp_exec());
 			}
 			this.impRunProgress = 100;
 			this.impRunResult = payload;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
@@ -76,9 +77,9 @@
 
 	let primaryKeySummary = $derived.by((): string => {
 		if (!tab || !activeRow) return '';
-		if (activeRow.__isNew) return 'New row';
+		if (activeRow.__isNew) return m.dbe_insp_new_row();
 		const pkCols = tab.result?.primaryKeyColumns ?? [];
-		if (pkCols.length === 0) return `Row ${rowIndex + 1}`;
+		if (pkCols.length === 0) return m.dbe_insp_row_num({ num: String(rowIndex + 1) });
 		return pkCols
 			.map((pk) => {
 				const v = activeRow![pk];
@@ -161,17 +162,17 @@
 	} {
 		const trimmed = raw.trim();
 		if (!trimmed) return { date: '', time: '', tz: '', useT: false };
-		const m = trimmed.match(
+		const match = trimmed.match(
 			/^(\d{4}-\d{2}-\d{2})(?:([T ])(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i
 		);
-		if (m) {
-			const rawTime = m[3] || '';
+		if (match) {
+			const rawTime = match[3] || '';
 			const time = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
 			return {
-				date: m[1],
+				date: match[1],
 				time,
-				tz: m[4] || '',
-				useT: m[2]?.toUpperCase() === 'T'
+				tz: match[4] || '',
+				useT: match[2]?.toUpperCase() === 'T'
 			};
 		}
 		const d = new Date(trimmed);
@@ -346,16 +347,16 @@
 		return 'text';
 	});
 
-	const formatOptions: SelectOption[] = [
-		{ value: 'auto', label: 'Auto-detect' },
+	let formatOptions = $derived<SelectOption[]>([
+		{ value: 'auto', label: m.dbe_insp_fmt_auto() },
 		{ value: 'json', label: 'JSON', mono: true },
 		{ value: 'xml', label: 'XML', mono: true },
-		{ value: 'jwt', label: 'JWT Token', mono: true },
+		{ value: 'jwt', label: m.dbe_insp_fmt_jwt(), mono: true },
 		{ value: 'yaml', label: 'YAML', mono: true },
 		{ value: 'sql', label: 'SQL', mono: true },
 		{ value: 'html', label: 'HTML', mono: true },
-		{ value: 'text', label: 'Plain text' }
-	];
+		{ value: 'text', label: m.dbe_insp_fmt_text() }
+	]);
 
 	function applyFieldChanges() {
 		if (!tab || !activeRow || !editable) return;
@@ -371,13 +372,13 @@
 				JSON.parse(draftText);
 				validationError = null;
 			} catch (e) {
-				validationError = e instanceof Error ? e.message : 'Invalid JSON syntax';
+				validationError = e instanceof Error ? e.message : m.dbe_insp_invalid_json();
 				return;
 			}
 		}
 		const nextVal = useDefault ? undefined : draftIsNull ? null : draftText;
 		explorer.stageCellEdit(tab.id, activeRow.__rowKey, activeColumnName, nextVal);
-		explorer.showToast(`Updated ${activeColumnName}`, 'success');
+		explorer.showToast(m.dbe_insp_updated_col_toast({ col: activeColumnName }), 'success');
 	}
 
 	function discardRowChanges() {
@@ -390,7 +391,7 @@
 		for (const colName of rowModifiedCols) {
 			explorer.revertCellEdit(tab.id, activeRow.__rowKey, colName);
 		}
-		explorer.showToast('Discarded row changes', 'info');
+		explorer.showToast(m.dbe_insp_discarded_row_toast(), 'info');
 	}
 
 	async function saveChanges() {
@@ -411,7 +412,7 @@
 		}
 	}
 
-	async function copyTextValue(val: unknown, label = 'Copied to clipboard') {
+	async function copyTextValue(val: unknown, label?: string) {
 		try {
 			const text =
 				val === undefined
@@ -422,9 +423,9 @@
 							? JSON.stringify(val, null, 2)
 							: String(val);
 			await navigator.clipboard?.writeText(text);
-			explorer.showToast(label, 'info');
+			explorer.showToast(label ?? m.dbe_insp_copied_clipboard(), 'info');
 		} catch {
-			explorer.showToast('Clipboard unavailable', 'error');
+			explorer.showToast(m.dbe_fk_clipboard_unavailable(), 'error');
 		}
 	}
 
@@ -445,7 +446,7 @@
 {#snippet inspectorBody()}
 	{#if !tab || !activeRow}
 		<div class="flex flex-1 items-center justify-center p-6 text-xs text-ink-muted">
-			Select a cell or row to inspect.
+			{m.dbe_insp_select_empty()}
 		</div>
 	{:else}
 		<!-- Sticky Header: Row Identity + Mode + Navigation + Sizing -->
@@ -462,7 +463,7 @@
 							</span>
 							{#if activeRow.__isNew}
 								<span class="shrink-0 rounded bg-method-get/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-method-get">
-									New row
+									{m.dbe_insp_new_row()}
 								</span>
 							{:else if primaryKeySummary}
 								<span
@@ -474,7 +475,7 @@
 							{/if}
 							{#if rowModifiedCols.length > 0}
 								<span class="shrink-0 rounded bg-method-put/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-method-put tabular-nums">
-									{rowModifiedCols.length} edited
+									{m.dbe_insp_edited_count({ count: String(rowModifiedCols.length) })}
 								</span>
 							{/if}
 						</div>
@@ -487,8 +488,8 @@
 							variant="ghost"
 							size="xs"
 							iconOnly
-							aria-label={wideDrawer ? 'Narrow drawer' : 'Widen drawer'}
-							tooltip={wideDrawer ? 'Compact width' : 'Wide drawer'}
+							aria-label={wideDrawer ? m.dbe_insp_narrow_drawer() : m.dbe_insp_widen_drawer()}
+							tooltip={wideDrawer ? m.dbe_insp_compact_width() : m.dbe_insp_wide_drawer()}
 							onclick={() => (wideDrawer = !wideDrawer)}
 						>
 							<PhIcon
@@ -501,8 +502,8 @@
 						variant="ghost"
 						size="xs"
 						iconOnly
-						aria-label={insp.fullScreen ? 'Dock side drawer' : 'Expand full screen'}
-						tooltip={insp.fullScreen ? 'Dock side drawer' : 'Full screen'}
+						aria-label={insp.fullScreen ? m.dbe_insp_dock_drawer() : m.dbe_insp_expand_fullscreen()}
+						tooltip={insp.fullScreen ? m.dbe_insp_dock_drawer() : m.dbe_insp_fullscreen()}
 						onclick={() => (explorer.inspector.fullScreen = !explorer.inspector.fullScreen)}
 					>
 						<PhIcon name="arrows-out" activeName="arrows-in" active={insp.fullScreen} size={14} />
@@ -511,8 +512,8 @@
 						variant="ghost"
 						size="xs"
 						iconOnly
-						aria-label="Close inspector"
-						tooltip="Close"
+						aria-label={m.dbe_insp_close_aria()}
+						tooltip={m.common_close()}
 						onclick={close}
 					>
 						<PhIcon name="x" size={14} />
@@ -523,10 +524,10 @@
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<SegmentedControl
 					size="xs"
-					ariaLabel="Inspector mode"
+					ariaLabel={m.dbe_insp_mode_aria()}
 					items={[
-						{ id: 'record', label: 'Full Row' },
-						{ id: 'field', label: 'Field' }
+						{ id: 'record', label: m.dbe_insp_mode_record() },
+						{ id: 'field', label: m.dbe_insp_mode_field() }
 					]}
 					value={insp.mode}
 					onChange={(id) => (explorer.inspector.mode = id as 'field' | 'record')}
@@ -538,8 +539,8 @@
 							bind:value={fieldSearch}
 							size="sm"
 							class="w-36 sm:w-44"
-							placeholder="Filter fields…"
-							ariaLabel="Filter columns"
+							placeholder={m.dbe_insp_filter_fields_placeholder()}
+							ariaLabel={m.dbe_insp_filter_cols_aria()}
 						/>
 					{/if}
 					<div class="flex items-center gap-0.5 rounded-r1 bg-sheet px-1 py-0.5 shadow-elev-s">
@@ -548,8 +549,8 @@
 							size="xs"
 							iconOnly
 							disabled={rowIndex <= 0}
-							aria-label="Previous row"
-							tooltip="Previous row"
+							aria-label={m.dbe_insp_prev_row()}
+							tooltip={m.dbe_insp_prev_row()}
 							onclick={() => stepRow(-1)}
 						>
 							<PhIcon name="caret-left" size={12} />
@@ -562,8 +563,8 @@
 							size="xs"
 							iconOnly
 							disabled={rowIndex >= allRows.length - 1}
-							aria-label="Next row"
-							tooltip="Next row"
+							aria-label={m.dbe_insp_next_row()}
+							tooltip={m.dbe_insp_next_row()}
 							onclick={() => stepRow(1)}
 						>
 							<PhIcon name="caret-right" size={12} />
@@ -582,7 +583,7 @@
 						mono
 						searchable={columns.length > 6}
 						class="w-44"
-						aria-label="Field column"
+						aria-label={m.dbe_insp_field_col_aria()}
 						options={columns.map((c) => ({ value: c.name, label: c.name, meta: c.type, mono: true }))}
 						value={activeColumnName}
 						onChange={(val) => (explorer.inspector.column = val)}
@@ -590,7 +591,7 @@
 					<Select
 						size="sm"
 						class="w-32"
-						aria-label="Renderer format"
+						aria-label={m.dbe_insp_renderer_aria()}
 						options={formatOptions}
 						value={formatChoice}
 						onChange={(val) => {
@@ -613,10 +614,10 @@
 					{#if effectiveFormat === 'jwt'}
 						<SegmentedControl
 							size="xs"
-							ariaLabel="Field view"
+							ariaLabel={m.dbe_insp_field_view_aria()}
 							items={[
-								{ id: 'structured', label: 'Tree' },
-								{ id: 'editor', label: 'Edit' }
+								{ id: 'structured', label: m.dbe_insp_view_tree() },
+								{ id: 'editor', label: m.dbe_insp_view_edit() }
 							]}
 							value={fieldViewMode}
 							onChange={(id) => (fieldViewMode = id as 'structured' | 'editor')}
@@ -626,8 +627,8 @@
 						variant="ghost"
 						size="xs"
 						iconOnly
-						aria-label="Copy field value"
-						tooltip="Copy value"
+						aria-label={m.dbe_insp_copy_field_aria()}
+						tooltip={m.dbe_insp_copy_value_tip()}
 						onclick={copyDraft}
 					>
 						<PhIcon name="copy" size={13} />
@@ -659,7 +660,7 @@
 									fieldViewMode = 'editor';
 								}}
 							>
-								Enter value
+								{m.dbe_insp_enter_value()}
 							</Button>
 						{/if}
 					</div>
@@ -677,21 +678,21 @@
 									fieldViewMode = 'editor';
 								}}
 							>
-								Enter value
+								{m.dbe_insp_enter_value()}
 							</Button>
 						{/if}
 					</div>
 				{:else if activeTemporalKind === 'date' && formatChoice === 'auto'}
 					<div class="flex flex-1 flex-col gap-3 p-4">
 						<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
-							<span class="font-medium text-ink">Date</span>
+							<span class="font-medium text-ink">{m.dbe_insp_date()}</span>
 							<Input
 								type="date"
 								size="md"
 								mono
 								disabled={!editable}
 								value={draftDatePart}
-								aria-label={`Edit ${activeColumnName} date`}
+								aria-label={m.dbe_insp_edit_date_aria({ col: activeColumnName })}
 								oninput={(e: Event) => {
 									const v = (e.currentTarget as HTMLInputElement).value;
 									draftDatePart = v;
@@ -706,14 +707,14 @@
 					<div class="flex flex-1 flex-col gap-3 p-4">
 						<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
 							<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
-								<span class="font-medium text-ink">Date</span>
+								<span class="font-medium text-ink">{m.dbe_insp_date()}</span>
 								<Input
 									type="date"
 									size="md"
 									mono
 									disabled={!editable}
 									value={draftDatePart}
-									aria-label={`Edit ${activeColumnName} date`}
+									aria-label={m.dbe_insp_edit_date_aria({ col: activeColumnName })}
 									oninput={(e: Event) => {
 										const nextDate = (e.currentTarget as HTMLInputElement).value;
 										draftDatePart = nextDate;
@@ -730,7 +731,7 @@
 								/>
 							</label>
 							<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
-								<span class="font-medium text-ink">Time</span>
+								<span class="font-medium text-ink">{m.dbe_insp_time()}</span>
 								<Input
 									type="time"
 									step="1"
@@ -738,7 +739,7 @@
 									mono
 									disabled={!editable}
 									value={draftTimePart}
-									aria-label={`Edit ${activeColumnName} time`}
+									aria-label={m.dbe_insp_edit_time_aria({ col: activeColumnName })}
 									oninput={(e: Event) => {
 										const nextTime = (e.currentTarget as HTMLInputElement).value;
 										draftTimePart = nextTime;
@@ -757,7 +758,7 @@
 							</label>
 						</div>
 						<label class="flex flex-col gap-1.5 text-xs text-ink-muted">
-							<span class="font-medium text-ink">Raw timestamp</span>
+							<span class="font-medium text-ink">{m.dbe_insp_raw_timestamp()}</span>
 							<Input
 								type="text"
 								size="md"
@@ -765,7 +766,7 @@
 								disabled={!editable}
 								placeholder="YYYY-MM-DD HH:MM:SS"
 								value={draftText}
-								aria-label={`Edit ${activeColumnName} timestamp`}
+								aria-label={m.dbe_insp_edit_ts_aria({ col: activeColumnName })}
 								oninput={(e: Event) => {
 									const v = (e.currentTarget as HTMLInputElement).value;
 									draftText = v;
@@ -786,12 +787,12 @@
 							<JsonEditor
 								value={draftText}
 								readOnly={!editable}
-								ariaLabel={`Edit ${activeColumnName}`}
+								ariaLabel={m.dbe_insp_edit_col_aria({ col: activeColumnName })}
 								onChange={(nextText, hasErrors) => {
 									draftText = nextText;
 									draftIsNull = false;
 									draftIsDefault = false;
-									validationError = hasErrors ? 'Invalid JSON syntax' : null;
+									validationError = hasErrors ? m.dbe_insp_invalid_json() : null;
 								}}
 							/>
 						</div>
@@ -799,19 +800,19 @@
 				{:else if effectiveFormat === 'jwt' && fieldViewMode === 'structured' && decodedJwt}
 					<div class="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain p-3.5">
 						<div>
-							<div class="mb-1 text-xs font-semibold text-ink-muted">Header</div>
+							<div class="mb-1 text-xs font-semibold text-ink-muted">{m.dbe_insp_jwt_header()}</div>
 							<div class="jt rounded-r1 bg-field p-2">
 								<JsonTreeNode value={decodedJwt.header} interactive={false} />
 							</div>
 						</div>
 						<div>
-							<div class="mb-1 text-xs font-semibold text-ink-muted">Payload</div>
+							<div class="mb-1 text-xs font-semibold text-ink-muted">{m.dbe_insp_jwt_payload()}</div>
 							<div class="jt rounded-r1 bg-field p-2">
 								<JsonTreeNode value={decodedJwt.payload} interactive={false} />
 							</div>
 						</div>
 						<div>
-							<div class="mb-1 text-xs font-semibold text-ink-muted">Signature</div>
+							<div class="mb-1 text-xs font-semibold text-ink-muted">{m.dbe_insp_jwt_signature()}</div>
 							<div class="break-all rounded-r1 bg-field px-2.5 py-2 font-mono text-xs text-ink-muted">
 								{decodedJwt.signature}
 							</div>
@@ -825,7 +826,7 @@
 						readonly={!editable}
 						lineWrapping
 						class="min-h-0 flex-1"
-						ariaLabel={`Edit ${activeColumnName}`}
+						ariaLabel={m.dbe_insp_edit_col_aria({ col: activeColumnName })}
 						onChange={(val) => {
 							draftText = val;
 							draftIsNull = false;
@@ -852,7 +853,7 @@
 								applyFieldChanges();
 							}}
 						>
-							Set NULL
+							{m.dbe_insp_set_null()}
 						</Button>
 					{/if}
 					{#if editable && hasSchemaDefault(activeColDef)}
@@ -860,8 +861,10 @@
 							size="sm"
 							variant="ghost"
 							tooltip={activeRow.__isNew
-								? `Reset to <default>${activeColDef?.defaultValue ? ` (${activeColDef.defaultValue})` : ''}`
-								: 'Clear value'}
+								? m.dbe_insp_reset_default_tip({
+										def: activeColDef?.defaultValue ? ` (${activeColDef.defaultValue})` : ''
+									})
+								: m.dbe_insp_clear_value_tip()}
 							onclick={() => {
 								if (activeRow.__isNew) {
 									draftIsDefault = true;
@@ -879,16 +882,16 @@
 								}
 							}}
 						>
-							Clear
+							{m.db_mig_clear()}
 						</Button>
 					{/if}
 				</div>
 				<div class="flex items-center gap-1.5">
-					<Button size="sm" onclick={close}>Close</Button>
+					<Button size="sm" onclick={close}>{m.common_close()}</Button>
 					{#if editable}
 						<Button size="sm" variant="primary" onclick={applyFieldChanges}>
 							<PhIcon name="check" size={14} />
-							<span>Apply to cell</span>
+							<span>{m.dbe_insp_apply_cell()}</span>
 						</Button>
 					{/if}
 				</div>
@@ -898,19 +901,19 @@
 			<div bind:this={recordScrollEl} class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
 				{#if filteredColumns.length === 0}
 					<div class="flex flex-col items-center justify-center gap-1.5 py-12 text-xs text-ink-muted">
-						<span>No columns match "{fieldSearch}".</span>
+						<span>{m.dbe_insp_no_cols_match({ query: fieldSearch })}</span>
 						<Button size="xs" variant="ghost" onclick={() => (fieldSearch = '')}>
-							Clear filter
+							{m.dbe_insp_clear_filter()}
 						</Button>
 					</div>
 				{:else}
 					<div class="flex flex-col gap-5">
 						<!-- Section 1: Compact Scalar Fields -->
 						{#if groupedColumns.scalars.length > 0}
-							<section aria-label="Scalar fields" class="flex flex-col gap-2.5">
+							<section aria-label={m.dbe_insp_scalar_fields_aria()} class="flex flex-col gap-2.5">
 								<div class="flex items-center justify-between">
 									<h3 class="text-[11px] font-semibold text-ink-muted">
-										Fields
+										{m.dbe_insp_fields_heading()}
 										<span class="ml-1 font-mono font-normal tabular-nums opacity-75">
 											{groupedColumns.scalars.length}
 										</span>
@@ -960,8 +963,8 @@
 														{#if modified}
 															<span
 																class="shrink-0 rounded-[5px] bg-warn-soft px-1.5 py-px font-mono text-[10px] font-medium text-warn"
-																title="Modified"
-															>modified</span>
+																title={m.dbe_insp_modified_title()}
+															>{m.dbe_insp_modified_badge()}</span>
 														{/if}
 													</div>
 													<div class="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-ink-muted">
@@ -974,7 +977,9 @@
 														{#if colHasDefault}
 															<span
 																class="truncate max-w-[120px] opacity-75"
-																title={col.defaultValue ? `Default: ${col.defaultValue}` : 'Auto default'}
+																title={col.defaultValue
+																	? m.dbe_insp_default_title({ val: col.defaultValue })
+																	: m.dbe_insp_auto_default_title()}
 															>
 																def{col.defaultValue ? `: ${col.defaultValue}` : ''}
 															</span>
@@ -984,7 +989,7 @@
 																type="button"
 																disabled={isNull || isDefault}
 																class="inline-flex items-center gap-0.5 rounded bg-acc-soft px-1 py-px text-acc transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-45"
-																data-tip={`Open ${col.foreignKeyRef}`}
+																data-tip={m.dbe_insp_open_fk_tip({ ref: col.foreignKeyRef })}
 																onclick={() => openFkTable(col, val)}
 															>
 																<span>→ {col.foreignKeyRef.split('.')[0]}</span>
@@ -1000,8 +1005,8 @@
 														<Button
 															size="xs"
 															variant="ghost"
-															tooltip="Set NULL"
-															aria-label={`Set ${col.name} to NULL`}
+															tooltip={m.dbe_insp_set_null()}
+															aria-label={m.dbe_insp_set_col_null_aria({ col: col.name })}
 															onclick={() =>
 																explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, null)}
 														>
@@ -1013,9 +1018,11 @@
 															size="xs"
 															variant="ghost"
 															tooltip={activeRow.__isNew
-																? `Reset to <default>${col.defaultValue ? ` (${col.defaultValue})` : ''}`
-																: 'Clear value'}
-															aria-label={`Clear ${col.name}`}
+																? m.dbe_insp_reset_default_tip({
+																		def: col.defaultValue ? ` (${col.defaultValue})` : ''
+																	})
+																: m.dbe_insp_clear_value_tip()}
+															aria-label={m.dbe_insp_clear_col_aria({ col: col.name })}
 															onclick={() =>
 																explorer.stageCellEdit(
 																	tab.id,
@@ -1024,15 +1031,15 @@
 																	activeRow.__isNew ? undefined : ''
 																)}
 														>
-															Clear
+															{m.db_mig_clear()}
 														</Button>
 													{/if}
 													<Button
 														size="xs"
 														variant="ghost"
 														iconOnly
-														aria-label={`Open ${col.name} in field editor`}
-														tooltip="Focus field"
+														aria-label={m.dbe_insp_focus_field_aria({ col: col.name })}
+														tooltip={m.dbe_insp_focus_field_tip()}
 														onclick={() => {
 															explorer.inspector.column = col.name;
 															explorer.inspector.mode = 'field';
@@ -1048,7 +1055,7 @@
 												<div class="flex items-center justify-between gap-2 pt-0.5">
 													<SegmentedControl
 														size="xs"
-														ariaLabel={`${col.name} boolean value`}
+														ariaLabel={m.dbe_insp_bool_aria({ col: col.name })}
 														items={[
 															{ id: 'true', label: 'true', disabled: !editable },
 															{ id: 'false', label: 'false', disabled: !editable }
@@ -1082,7 +1089,7 @@
 													class="w-full"
 													disabled={!editable}
 													value={isNull || isDefault ? '' : tParts.date}
-													aria-label={`Edit ${col.name} date`}
+													aria-label={m.dbe_insp_edit_date_aria({ col: col.name })}
 													oninput={(e: Event) => {
 														const next = (e.currentTarget as HTMLInputElement).value;
 														const staged =
@@ -1101,7 +1108,7 @@
 														class="w-full"
 														disabled={!editable}
 														value={isNull || isDefault ? '' : tParts.date}
-														aria-label={`Edit ${col.name} date`}
+														aria-label={m.dbe_insp_edit_date_aria({ col: col.name })}
 														oninput={(e: Event) => {
 															const nextDate = (e.currentTarget as HTMLInputElement).value;
 															const next = composeTemporalDraft(
@@ -1126,7 +1133,7 @@
 														class="w-full"
 														disabled={!editable}
 														value={isNull || isDefault ? '' : tParts.time}
-														aria-label={`Edit ${col.name} time`}
+														aria-label={m.dbe_insp_edit_time_aria({ col: col.name })}
 														oninput={(e: Event) => {
 															const nextTime = (e.currentTarget as HTMLInputElement).value;
 															const baseDate = tParts.date || todayIsoDate();
@@ -1161,10 +1168,10 @@
 
 						<!-- Section 2: Complex / Wide Types (JSON, TEXT, Arrays, Long Strings) -->
 						{#if groupedColumns.complex.length > 0}
-							<section aria-label="Rich content fields" class="flex flex-col gap-2.5">
+							<section aria-label={m.dbe_insp_rich_fields_aria()} class="flex flex-col gap-2.5">
 								<div class="flex items-center justify-between">
 									<h3 class="text-[11px] font-semibold text-ink-muted">
-										Rich &amp; structured content
+										{m.dbe_insp_rich_heading()}
 										<span class="ml-1 font-mono font-normal tabular-nums opacity-75">
 											{groupedColumns.complex.length}
 										</span>
@@ -1209,8 +1216,8 @@
 													{#if modified}
 														<span
 															class="shrink-0 rounded-[5px] bg-warn-soft px-1.5 py-px font-mono text-[10px] font-medium text-warn"
-															title="Modified"
-														>modified</span>
+															title={m.dbe_insp_modified_title()}
+														>{m.dbe_insp_modified_badge()}</span>
 													{/if}
 													<span class="shrink-0 rounded bg-sel px-1.5 py-px font-mono text-[10px] text-ink-muted">
 														{col.type}
@@ -1236,9 +1243,10 @@
 														size="xs"
 														variant="ghost"
 														iconOnly
-														aria-label={`Copy ${col.name}`}
-														tooltip="Copy value"
-														onclick={() => void copyTextValue(val, `Copied ${col.name}`)}
+														aria-label={m.dbe_insp_copy_col_aria({ col: col.name })}
+														tooltip={m.dbe_insp_copy_value_tip()}
+														onclick={() =>
+															void copyTextValue(val, m.dbe_insp_copied_col_toast({ col: col.name }))}
 													>
 														<PhIcon name="copy" size={12} />
 													</Button>
@@ -1246,8 +1254,8 @@
 														<Button
 															size="xs"
 															variant="ghost"
-															tooltip="Set NULL"
-															aria-label={`Set ${col.name} to NULL`}
+															tooltip={m.dbe_insp_set_null()}
+															aria-label={m.dbe_insp_set_col_null_aria({ col: col.name })}
 															onclick={() =>
 																explorer.stageCellEdit(tab.id, activeRow.__rowKey, col.name, null)}
 														>
@@ -1259,9 +1267,11 @@
 															size="xs"
 															variant="ghost"
 															tooltip={activeRow.__isNew
-																? `Reset to <default>${col.defaultValue ? ` (${col.defaultValue})` : ''}`
-																: 'Clear value'}
-															aria-label={`Clear ${col.name}`}
+																? m.dbe_insp_reset_default_tip({
+																		def: col.defaultValue ? ` (${col.defaultValue})` : ''
+																	})
+																: m.dbe_insp_clear_value_tip()}
+															aria-label={m.dbe_insp_clear_col_aria({ col: col.name })}
 															onclick={() =>
 																explorer.stageCellEdit(
 																	tab.id,
@@ -1270,15 +1280,15 @@
 																	activeRow.__isNew ? undefined : ''
 																)}
 														>
-															Clear
+															{m.db_mig_clear()}
 														</Button>
 													{/if}
 													<Button
 														size="xs"
 														variant="ghost"
 														iconOnly
-														aria-label={`Expand ${col.name} to full editor`}
-														tooltip="Open full field editor"
+														aria-label={m.dbe_insp_expand_editor_aria({ col: col.name })}
+														tooltip={m.dbe_insp_open_full_editor_tip()}
 														onclick={() => {
 															explorer.inspector.column = col.name;
 															explorer.inspector.mode = 'field';
@@ -1307,7 +1317,7 @@
 																		isJson ? '{}' : ''
 																	)}
 															>
-																Enter value
+																{m.dbe_insp_enter_value()}
 															</Button>
 														{/if}
 													</div>
@@ -1325,7 +1335,7 @@
 																		isJson ? '{}' : ''
 																	)}
 															>
-																Enter value
+																{m.dbe_insp_enter_value()}
 															</Button>
 														{/if}
 													</div>
@@ -1335,7 +1345,7 @@
 															<JsonEditor
 																value={textVal}
 																readOnly={!editable}
-																ariaLabel={`Edit ${col.name} JSON`}
+																ariaLabel={m.dbe_insp_edit_json_aria({ col: col.name })}
 																border={false}
 																onChange={(nextText, hasErrors) => {
 																	if (!editable || hasErrors) return;
@@ -1354,13 +1364,13 @@
 													{#if decoded}
 														<div class="space-y-2.5 p-3">
 															<div>
-																<div class="mb-1 text-[11px] font-medium text-ink-muted">Header</div>
+																<div class="mb-1 text-[11px] font-medium text-ink-muted">{m.dbe_insp_jwt_header()}</div>
 																<div class="jt rounded-r1 bg-field p-2">
 																	<JsonTreeNode value={decoded.header} interactive={false} />
 																</div>
 															</div>
 															<div>
-																<div class="mb-1 text-[11px] font-medium text-ink-muted">Payload</div>
+																<div class="mb-1 text-[11px] font-medium text-ink-muted">{m.dbe_insp_jwt_payload()}</div>
 																<div class="jt rounded-r1 bg-field p-2">
 																	<JsonTreeNode value={decoded.payload} interactive={false} />
 																</div>
@@ -1376,7 +1386,7 @@
 															readonly={!editable}
 															lineWrapping
 															class="min-h-0 flex-1"
-															ariaLabel={`Edit ${col.name}`}
+															ariaLabel={m.dbe_insp_edit_col_aria({ col: col.name })}
 															onChange={(nextVal) => {
 																if (!editable) return;
 																const staged =
@@ -1402,25 +1412,27 @@
 			<div class="flex flex-none items-center justify-between gap-2 bg-sheet px-3.5 py-2.5 shadow-inset-top">
 				<div class="flex min-w-0 items-center gap-2">
 					{#if activeRow.__isNew}
-						<span class="truncate text-xs text-method-get">New row ready to insert</span>
+						<span class="truncate text-xs text-method-get">{m.dbe_insp_new_row_ready()}</span>
 					{:else if rowModifiedCols.length > 0}
 						<span class="truncate text-xs tabular-nums text-method-put">
-							{rowModifiedCols.length} unsaved {rowModifiedCols.length === 1 ? 'change' : 'changes'}
+							{rowModifiedCols.length === 1
+								? m.dbe_insp_unsaved_one()
+								: m.dbe_insp_unsaved_other({ count: String(rowModifiedCols.length) })}
 						</span>
 					{:else if !editable}
-						<span class="truncate text-xs text-ink-muted">Read-only view</span>
+						<span class="truncate text-xs text-ink-muted">{m.dbe_insp_readonly_view()}</span>
 					{:else}
-						<span class="truncate text-xs text-ink-muted">No pending row changes</span>
+						<span class="truncate text-xs text-ink-muted">{m.dbe_insp_no_pending_row()}</span>
 					{/if}
 				</div>
 
 				<div class="flex shrink-0 items-center gap-1.5">
 					{#if editable && (rowModifiedCols.length > 0 || activeRow.__isNew)}
 						<Button size="sm" variant="ghost" onclick={discardRowChanges}>
-							Discard
+							{m.common_discard()}
 						</Button>
 					{/if}
-					<Button size="sm" onclick={close}>Close</Button>
+					<Button size="sm" onclick={close}>{m.common_close()}</Button>
 					{#if editable}
 						<Button
 							size="sm"
@@ -1429,7 +1441,7 @@
 							onclick={() => void saveChanges()}
 						>
 							<PhIcon name="floppy-disk" size={14} />
-							<span>{saving ? 'Saving…' : 'Save'}</span>
+							<span>{saving ? m.common_saving() : m.common_save()}</span>
 						</Button>
 					{/if}
 				</div>
@@ -1445,7 +1457,7 @@
 			onClose={close}
 			size="full"
 			showClose={false}
-			ariaLabel="Record & field inspector"
+			ariaLabel={m.dbe_insp_modal_aria()}
 		>
 			{#snippet header()}{/snippet}
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">

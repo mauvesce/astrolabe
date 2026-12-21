@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import PhIcon from '../PhIcon.svelte';
 	import { Button, Select, type SelectOption } from '../ui';
 
@@ -29,12 +30,6 @@
 		onCountClick?: () => void;
 	}
 
-	const defaultPageSizeOptions: SelectOption[] = [25, 50, 100, 250].map((n) => ({
-		value: n,
-		label: `${n} rows`,
-		mono: false
-	}));
-
 	let {
 		page,
 		pageSize,
@@ -46,11 +41,20 @@
 		exactCount,
 		counting = false,
 		disabled = false,
-		pageSizeOptions = defaultPageSizeOptions,
+		pageSizeOptions,
 		onPageChange,
 		onPageSizeChange,
 		onCountClick
 	}: Props = $props();
+
+	let effectivePageSizeOptions = $derived<SelectOption[]>(
+		pageSizeOptions ??
+			[25, 50, 100, 250].map((n) => ({
+				value: n,
+				label: m.dbe_page_rows_option({ count: String(n) }),
+				mono: false
+			}))
+	);
 
 	let isExact = $derived(exactCount ?? hasMore === false);
 
@@ -63,7 +67,7 @@
 
 	let rangeLabel = $derived.by(() => {
 		if (!hasResult) return '—';
-		if (totalRows === 0) return '0 rows';
+		if (totalRows === 0) return m.dbe_page_zero_rows();
 		return `${pageRange.start}–${pageRange.end}`;
 	});
 
@@ -94,8 +98,8 @@
 		size="sm"
 		iconOnly
 		disabled={!canGoPrev}
-		aria-label="First page"
-		tooltip="First page"
+		aria-label={m.dbe_page_first()}
+		tooltip={m.dbe_page_first()}
 		onclick={() => onPageChange(1)}
 	>
 		<PhIcon name="caret-double-left" size={13} />
@@ -105,8 +109,8 @@
 		size="sm"
 		iconOnly
 		disabled={!canGoPrev}
-		aria-label="Previous page"
-		tooltip="Previous page"
+		aria-label={m.dbe_page_prev()}
+		tooltip={m.dbe_page_prev()}
 		onclick={() => onPageChange(Math.max(1, page - 1))}
 	>
 		<PhIcon name="caret-left" size={13} />
@@ -117,9 +121,9 @@
 		mono
 		disabled={loading || disabled}
 		class="w-auto min-w-16"
-		aria-label="Rows per page"
+		aria-label={m.dbe_page_per_page_aria()}
 		triggerLabel={rangeLabel}
-		options={pageSizeOptions}
+		options={effectivePageSizeOptions}
 		value={pageSize}
 		onChange={(val) => onPageSizeChange(Number(val))}
 	/>
@@ -129,15 +133,17 @@
 				type="button"
 				disabled={loading || counting || disabled}
 				class="inline-flex h-7 items-center gap-1 rounded-r1 px-1.5 font-mono text-xs tabular-nums text-ink-muted transition-[background-color,color,transform] duration-100 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
-				aria-label={isExact ? `Total ${countLabel} rows. Click to recount` : `At least ${countLabel} rows. Click to count exact total`}
+				aria-label={isExact
+					? m.dbe_page_total_recount_aria({ count: countLabel })
+					: m.dbe_page_at_least_count_aria({ count: countLabel })}
 				data-tip={counting
-					? 'Counting rows…'
+					? m.dbe_page_counting_tip()
 					: isExact
-						? 'Click to refresh exact row count'
-						: 'Click to count exact total rows'}
+						? m.dbe_page_refresh_count_tip()
+						: m.dbe_page_exact_count_tip()}
 				onclick={() => onCountClick?.()}
 			>
-				<span>of</span>
+				<span>{m.dbe_page_of()}</span>
 				{#if counting}
 					<PhIcon name="arrows-clockwise" size={12} class="animate-spin text-acc" />
 				{:else}
@@ -146,7 +152,7 @@
 			</button>
 		{:else}
 			<span class="px-1 font-mono text-xs tabular-nums text-ink-muted">
-				of {countLabel}
+				{m.dbe_page_of_count({ count: countLabel })}
 			</span>
 		{/if}
 	{/if}
@@ -155,8 +161,8 @@
 		size="sm"
 		iconOnly
 		disabled={!canGoNext}
-		aria-label="Next page"
-		tooltip="Next page"
+		aria-label={m.dbe_page_next()}
+		tooltip={m.dbe_page_next()}
 		onclick={() => onPageChange(isExact ? Math.min(totalPages, page + 1) : page + 1)}
 	>
 		<PhIcon name="caret-right" size={13} />
@@ -167,8 +173,8 @@
 			size="sm"
 			iconOnly
 			disabled={!canGoLast}
-			aria-label="Last page"
-			tooltip={canGoNext && !isExact ? 'Click row count to enable last page' : 'Last page'}
+			aria-label={m.dbe_page_last()}
+			tooltip={canGoNext && !isExact ? m.dbe_page_last_disabled_tip() : m.dbe_page_last()}
 			onclick={() => onPageChange(totalPages)}
 		>
 			<PhIcon name="caret-double-right" size={13} />

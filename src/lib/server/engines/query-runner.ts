@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	ApiDefinition,
 	CredentialDefinition,
@@ -203,7 +204,7 @@ export async function previewCredentialQuery(
 	const workspace = await loadWorkspace();
 	const query = workspace.queries.find((q) => q.id === queryId);
 	if (!query) {
-		throw new Error(`Query "${queryId}" not found.`);
+		throw new Error(i18n.srv_fs_query_not_found({ id: queryId }));
 	}
 	const api = workspace.apis.find((a) => a.id === apiId) ?? null;
 	const mergedParams = { ...query.cache, ...paramValues };
@@ -234,7 +235,7 @@ export async function resolveCredentialValues(
 	if (options?.adhocQueryId) {
 		const query = workspace.queries.find((q) => q.id === options.adhocQueryId);
 		if (!query) {
-			throw new Error(`Query "${options.adhocQueryId}" not found.`);
+			throw new Error(i18n.srv_fs_query_not_found({ id: options.adhocQueryId }));
 		}
 		const mergedParams = { ...query.cache, ...(options.adhocQueryParams ?? {}) };
 		if (options.adhocQueryParams && Object.keys(options.adhocQueryParams).length > 0) {
@@ -289,7 +290,7 @@ export async function resolveCredentialValues(
 
 	const query = workspace.queries.find((q) => q.id === queryId);
 	if (!query) {
-		throw new Error(`Credential "${credential.name}" references missing query "${queryId}".`);
+		throw new Error(i18n.srv_eq_cred_missing_query({ cred: credential.name, query: queryId }));
 	}
 
 	const resolved = await executeCredentialQuery(workspace, query, params, api, map, desiredTag);
@@ -327,17 +328,17 @@ export async function refreshCredentialFromQuery(
 	const workspace = await loadWorkspace();
 	const cred = workspace.credentials.find((c) => c.id === credentialId);
 	if (!cred) {
-		throw new Error(`Credential "${credentialId}" not found.`);
+		throw new Error(i18n.srv_fs_cred_not_found({ id: credentialId }));
 	}
 
 	const api = workspace.apis.find((a) => a.id === cred.api);
 	if (!api) {
-		throw new Error(`API "${cred.api}" not found for credential.`);
+		throw new Error(i18n.srv_eq_cred_api_not_found({ api: cred.api }));
 	}
 
 	const query = workspace.queries.find((q) => q.id === cred.queryConfig.queryId);
 	if (!query) {
-		throw new Error(`Query "${cred.queryConfig.queryId}" not found for credential.`);
+		throw new Error(i18n.srv_eq_cred_query_not_found({ query: cred.queryConfig.queryId }));
 	}
 
 	const effectiveParams = { ...cred.queryConfig.params, ...(overrideParams ?? {}) };
@@ -389,7 +390,7 @@ export async function invalidateCredentialCache(credentialId: string): Promise<v
 	const workspace = await loadWorkspace();
 	const cred = workspace.credentials.find((c) => c.id === credentialId);
 	if (!cred) {
-		throw new Error(`Credential "${credentialId}" not found.`);
+		throw new Error(i18n.srv_fs_cred_not_found({ id: credentialId }));
 	}
 
 	const api = workspace.apis.find((a) => a.id === cred.api);

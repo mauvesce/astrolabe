@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { ImporterDuplicatePolicy, ImporterWriteMode } from '$lib/types/workspace';
 import type { DbSession } from '../drivers/db-session';
 import { quoteIdentifier, type SqlDialect } from '../drivers/sql-helpers';
@@ -175,7 +176,7 @@ async function execRawSql(
 		};
 	}
 
-	throw new Error(`Unsupported database engine "${session.driver.engine}".`);
+	throw new Error(i18n.srv_db_unsupported_engine({ engine: session.driver.engine }));
 }
 
 function buildKeyTupleSignature(row: Record<string, unknown>, keyColumns: string[]): string | null {
@@ -238,7 +239,7 @@ async function executeUpdateRow(
 	row: Record<string, unknown>
 ): Promise<boolean> {
 	if (setColumns.length === 0 || keyColumns.length === 0) {
-		throw new Error('Update mode requires at least one key column and one non-key column.');
+		throw new Error(i18n.srv_bw_update_cols_req());
 	}
 	const qTable = quoteIdentifier(table, dialect);
 	const values: unknown[] = [];
@@ -303,7 +304,7 @@ export async function writeBatchRows(
 
 	if (effectiveWriteMode === 'update') {
 		if (keyColumns.length === 0) {
-			throw new Error('UPDATE mode requires at least one matched key column.');
+			throw new Error(i18n.srv_bw_update_matched_key_req());
 		}
 		const keySet = new Set(keyColumns.map((k) => k.toLowerCase()));
 		const setCols = (
@@ -332,7 +333,7 @@ export async function writeBatchRows(
 					errors.push({
 						rowIndex: rowOffset + idx + 1,
 						keyValue: summarizeKeyValue(row, keyColumns),
-						error: err instanceof Error ? err.message : 'Row update failed.',
+						error: err instanceof Error ? err.message : i18n.srv_bw_row_update_failed(),
 						rawPreview: summarizeRowPreview(row)
 					});
 					if (options.stopOnError) {
@@ -352,7 +353,7 @@ export async function writeBatchRows(
 	}
 
 	if (effectiveWriteMode === 'upsert' && dialect !== 'mysql' && keyColumns.length === 0) {
-		throw new Error('UPSERT / Update-on-duplicate mode requires at least one key column.');
+		throw new Error(i18n.srv_bw_upsert_key_req());
 	}
 
 	// MySQL key-aware UPSERT:
@@ -409,7 +410,7 @@ export async function writeBatchRows(
 						errors.push({
 							rowIndex: toInsert[0].rowIndex,
 							keyValue: summarizeKeyValue(toInsert[0].row, keyColumns),
-							error: batchErr instanceof Error ? batchErr.message : 'Batch insert failed.',
+							error: batchErr instanceof Error ? batchErr.message : i18n.srv_bw_batch_insert_failed(),
 							rawPreview: summarizeRowPreview(toInsert[0].row)
 						});
 						return { inserted, updated, skipped, failed, batchesCompleted, totalBatches, errors };
@@ -433,7 +434,7 @@ export async function writeBatchRows(
 							errors.push({
 								rowIndex: item.rowIndex,
 								keyValue: summarizeKeyValue(item.row, keyColumns),
-								error: rowErr instanceof Error ? rowErr.message : 'Row insert failed.',
+								error: rowErr instanceof Error ? rowErr.message : i18n.srv_bw_row_insert_failed(),
 								rawPreview: summarizeRowPreview(item.row)
 							});
 						}
@@ -473,7 +474,7 @@ export async function writeBatchRows(
 					errors.push({
 						rowIndex: item.rowIndex,
 						keyValue: summarizeKeyValue(item.row, keyColumns),
-						error: rowErr instanceof Error ? rowErr.message : 'Row update failed.',
+						error: rowErr instanceof Error ? rowErr.message : i18n.srv_bw_row_update_failed(),
 						rawPreview: summarizeRowPreview(item.row)
 					});
 					if (options.stopOnError) {
@@ -541,7 +542,7 @@ export async function writeBatchRows(
 				errors.push({
 					rowIndex: rowOffset + start + 1,
 					keyValue: summarizeKeyValue(chunk[0], keyColumns),
-					error: batchErr instanceof Error ? batchErr.message : 'Batch insert failed.',
+					error: batchErr instanceof Error ? batchErr.message : i18n.srv_bw_batch_insert_failed(),
 					rawPreview: summarizeRowPreview(chunk[0])
 				});
 				return { inserted, updated, skipped, failed, batchesCompleted, totalBatches, errors };
@@ -585,7 +586,7 @@ export async function writeBatchRows(
 					errors.push({
 						rowIndex: rowOffset + start + rIdx + 1,
 						keyValue: summarizeKeyValue(row, keyColumns),
-						error: rowErr instanceof Error ? rowErr.message : 'Row insert failed.',
+						error: rowErr instanceof Error ? rowErr.message : i18n.srv_bw_row_insert_failed(),
 						rawPreview: summarizeRowPreview(row)
 					});
 				}

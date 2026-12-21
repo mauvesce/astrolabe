@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	DbConnection,
 	DbDataMigrationMode,
@@ -24,11 +25,11 @@ import { invalidateTableSchemaCache } from './schema-cache';
 function requireDbConnection(workspace: WorkspaceData, connectionId?: string, role = 'Database'): DbConnection {
 	const dbConns = workspace.connections.filter((c): c is DbConnection => c.type === 'db');
 	if (!connectionId?.trim()) {
-		throw new Error(`${role} connection is not selected. Configure a database connection first.`);
+		throw new Error(i18n.srv_mig_conn_not_selected({ role }));
 	}
 	const found = dbConns.find((c) => c.id === connectionId);
 	if (!found) {
-		throw new Error(`${role} connection "${connectionId}" was not found.`);
+		throw new Error(i18n.srv_mig_conn_not_found({ role, id: connectionId }));
 	}
 	return found;
 }
@@ -72,7 +73,7 @@ export async function compareMigrationSchemas(
 	const srcTbl = input.sourceTable?.trim();
 	const tgtTbl = input.targetTable?.trim() || srcTbl;
 	if (!srcTbl || !tgtTbl) {
-		throw new Error('Both source and target table names are required.');
+		throw new Error(i18n.srv_mig_both_tables_req());
 	}
 
 	const [sourceSchema, targetSchema] = await Promise.all([
@@ -147,7 +148,7 @@ export async function applySchemaMigration(
 		(d) => selectedSet.has(d.id) && d.kind !== 'matched' && Boolean(d.sqlPreview)
 	);
 	if (chosenDiffs.length === 0) {
-		throw new Error('No applicable schema changes matched the selected diff IDs.');
+		throw new Error(i18n.srv_mig_no_matching_diffs());
 	}
 
 	const tgtConn = requireDbConnection(workspace, input.targetConnectionId, 'Target');
@@ -177,7 +178,7 @@ export async function applySchemaMigration(
 							errors.push({
 								diffId: diff.id,
 								statement: stmt,
-								error: err instanceof Error ? err.message : 'DDL statement failed.'
+								error: err instanceof Error ? err.message : i18n.srv_mig_ddl_failed()
 							});
 							throw err;
 						}
@@ -221,7 +222,7 @@ export async function previewMigrationData(
 	const srcDb = input.sourceDatabase?.trim() || srcConn.database;
 	const srcTbl = input.sourceTable?.trim();
 	if (!srcTbl) {
-		throw new Error('Source table is required.');
+		throw new Error(i18n.srv_mig_source_table_req());
 	}
 
 	const dialect = engineToDialect(srcConn.engine);
@@ -231,7 +232,7 @@ export async function previewMigrationData(
 	const requestedCols = (input.selectedColumns ?? []).filter((c) => validColNames.has(c));
 	const columns = requestedCols.length > 0 ? requestedCols : schema.columns.map((c) => c.name);
 	if (columns.length === 0) {
-		throw new Error(`No columns found for "${srcTbl}".`);
+		throw new Error(i18n.srv_mig_no_cols({ table: srcTbl }));
 	}
 
 	const safeWhere = validateSafeWhereClause(input.whereClause || '');
@@ -283,7 +284,7 @@ export async function runDataMigration(
 	const srcTbl = input.sourceTable?.trim();
 	const tgtTbl = input.targetTable?.trim() || srcTbl;
 	if (!srcTbl || !tgtTbl) {
-		throw new Error('Source and target tables are required.');
+		throw new Error(i18n.srv_mig_tables_req());
 	}
 
 	const mode: DbDataMigrationMode =
@@ -309,7 +310,7 @@ export async function runDataMigration(
 	const keyColumns = (input.keyColumns ?? []).filter((k) => requestedCols.includes(k));
 	const updateColumns = (input.updateColumns ?? []).filter((c) => requestedCols.includes(c));
 	if ((mode === 'update' || (mode === 'upsert' && tgtDialect !== 'mysql')) && keyColumns.length === 0) {
-		throw new Error(`${mode.toUpperCase()} mode requires at least one key column included in selected columns.`);
+		throw new Error(i18n.srv_mig_mode_key_req({ mode: mode.toUpperCase() }));
 	}
 
 	const safeWhere = validateSafeWhereClause(input.whereClause || '');

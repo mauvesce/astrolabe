@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import {
 	readAppConfig,
 	resolveWorkspaceRoot,
@@ -65,7 +66,7 @@ function uid(): string {
 function assertSafeName(name: string): string {
 	const cleaned = path.basename(name);
 	if (!cleaned || cleaned.includes('..') || cleaned.includes('/') || cleaned.includes('\\')) {
-		throw new Error(`Invalid filename: ${name}`);
+		throw new Error(i18n.srv_fs_invalid_filename({ name }));
 	}
 	return cleaned;
 }
@@ -74,7 +75,7 @@ function resolveInside(root: string, ...segments: string[]): string {
 	const target = path.resolve(root, ...segments);
 	const normalizedRoot = root.endsWith(path.sep) ? root : root + path.sep;
 	if (target !== root && !target.startsWith(normalizedRoot)) {
-		throw new Error('Path traversal outside workspace directory is not allowed.');
+		throw new Error(i18n.srv_fs_path_traversal());
 	}
 	return target;
 }
@@ -363,7 +364,7 @@ export async function duplicateApi(
 	const workspace = await loadWorkspace(dataDir);
 	const source = workspace.apis.find((a) => a.id === sourceApiId);
 	if (!source) {
-		throw new Error(`API "${sourceApiId}" not found.`);
+		throw new Error(i18n.srv_fs_api_not_found({ id: sourceApiId }));
 	}
 	const targetName = newName?.trim() || `${source.name} Copy`;
 	const baseSlug = slugify(targetName);
@@ -421,7 +422,7 @@ export async function saveEndpoint(
 	const workspace = await loadWorkspace(dataDir);
 	const api = workspace.apis.find((a) => a.id === apiId);
 	if (!api) {
-		throw new Error(`API "${apiId}" not found.`);
+		throw new Error(i18n.srv_fs_api_not_found({ id: apiId }));
 	}
 	const idx = api.endpoints.findIndex((e) => e.id === endpoint.id);
 	if (idx >= 0) {
@@ -441,11 +442,11 @@ export async function duplicateEndpoint(
 	const workspace = await loadWorkspace(dataDir);
 	const api = workspace.apis.find((a) => a.id === apiId);
 	if (!api) {
-		throw new Error(`API "${apiId}" not found.`);
+		throw new Error(i18n.srv_fs_api_not_found({ id: apiId }));
 	}
 	const source = api.endpoints.find((e) => e.id === endpointId);
 	if (!source) {
-		throw new Error(`Endpoint "${endpointId}" not found.`);
+		throw new Error(i18n.srv_fs_endpoint_not_found({ id: endpointId }));
 	}
 	const copy: EndpointDefinition = {
 		...structuredClone(source),
@@ -465,7 +466,7 @@ export async function deleteEndpoint(
 	const workspace = await loadWorkspace(dataDir);
 	const api = workspace.apis.find((a) => a.id === apiId);
 	if (!api) {
-		throw new Error(`API "${apiId}" not found.`);
+		throw new Error(i18n.srv_fs_api_not_found({ id: apiId }));
 	}
 	api.endpoints = api.endpoints.filter((e) => e.id !== endpointId);
 	await saveApi(api, dataDir);
@@ -493,10 +494,10 @@ export async function duplicateCredential(
 ): Promise<CredentialDefinition> {
 	const workspace = await loadWorkspace(dataDir);
 	const api = workspace.apis.find((a) => a.id === apiId);
-	if (!api) throw new Error(`API "${apiId}" not found.`);
+	if (!api) throw new Error(i18n.srv_fs_api_not_found({ id: apiId }));
 	const apiCreds = workspace.credentials.filter((c) => c.api === api.id);
 	const source = apiCreds.find((c) => c.id === credentialId);
-	if (!source) throw new Error(`Credential "${credentialId}" not found.`);
+	if (!source) throw new Error(i18n.srv_fs_cred_not_found({ id: credentialId }));
 	const copy: CredentialDefinition = {
 		...structuredClone(source),
 		id: `c_${uid()}`,
@@ -514,7 +515,7 @@ export async function deleteCredential(
 ): Promise<void> {
 	const workspace = await loadWorkspace(dataDir);
 	const api = workspace.apis.find((a) => a.id === apiId);
-	if (!api) throw new Error(`API "${apiId}" not found.`);
+	if (!api) throw new Error(i18n.srv_fs_api_not_found({ id: apiId }));
 	const remaining = workspace.credentials.filter(
 		(c) => c.api === api.id && c.id !== credentialId
 	);
@@ -648,7 +649,7 @@ export async function saveConnection(
 	return withWriteLock(lockKey, async () => {
 		const cleanId = conn.id.trim();
 		if (!cleanId || !/^[A-Za-z0-9_.-]+$/.test(cleanId)) {
-			throw new Error('Connection ID must contain only letters, numbers, "_", "-", or ".".');
+			throw new Error(i18n.srv_fs_conn_id_chars());
 		}
 		conn.id = cleanId;
 
@@ -661,7 +662,7 @@ export async function saveConnection(
 		if (oldId && oldId !== cleanId) {
 			const collision = existing.find((item) => item.data.id === cleanId);
 			if (collision) {
-				throw new Error(`Another connection already uses ID "${cleanId}".`);
+				throw new Error(i18n.srv_fs_conn_id_duplicate({ id: cleanId }));
 			}
 		}
 
@@ -670,7 +671,7 @@ export async function saveConnection(
 			conn.via = viaId || undefined;
 			if (viaId) {
 				if (viaId === cleanId || (oldId && viaId === oldId)) {
-					throw new Error('An SSH connection cannot jump through itself.');
+					throw new Error(i18n.srv_fs_ssh_self_jump());
 				}
 				const sshById = new Map<string, ConnectionDefinition>();
 				for (const item of existing) {
@@ -683,7 +684,7 @@ export async function saveConnection(
 				let cursor: string | undefined = viaId;
 				while (cursor) {
 					if (seen.has(cursor)) {
-						throw new Error('SSH jump configuration creates a cycle.');
+						throw new Error(i18n.srv_fs_ssh_jump_cycle());
 					}
 					seen.add(cursor);
 					const next = sshById.get(cursor);
@@ -773,7 +774,7 @@ export async function duplicateConnectionFile(
 ): Promise<ConnectionDefinition> {
 	const workspace = await loadWorkspace(dataDir);
 	const source = workspace.connections.find((c) => c.id === id);
-	if (!source) throw new Error(`Connection "${id}" not found.`);
+	if (!source) throw new Error(i18n.srv_fs_conn_not_found({ id }));
 	const copy: ConnectionDefinition = {
 		...structuredClone(source),
 		id: `${source.type}_${uid()}`,
@@ -824,7 +825,7 @@ export async function saveQuery(query: QueryDefinition, dataDir?: string): Promi
 export async function duplicateQueryFile(id: string, dataDir?: string): Promise<QueryDefinition> {
 	const workspace = await loadWorkspace(dataDir);
 	const source = workspace.queries.find((q) => q.id === id);
-	if (!source) throw new Error(`Query "${id}" not found.`);
+	if (!source) throw new Error(i18n.srv_fs_query_not_found({ id }));
 	const copy: QueryDefinition = {
 		...structuredClone(source),
 		id: `q_${uid()}`,
@@ -878,7 +879,7 @@ export async function duplicateScenarioFile(
 	const dir = resolveInside(root, 'apis', assertSafeName(apiSlug), 'scenarios');
 	const existing = await listJsonFiles<ScenarioDefinition>(dir);
 	const source = existing.find((x) => x.data.id === scenarioId)?.data;
-	if (!source) throw new Error(`Scenario "${scenarioId}" not found.`);
+	if (!source) throw new Error(i18n.srv_fs_scenario_not_found({ id: scenarioId }));
 	const copy: ScenarioDefinition = {
 		...structuredClone(source),
 		id: `s_${uid()}`,
@@ -1105,7 +1106,7 @@ export async function duplicateExportQueryFile(
 ): Promise<ExportQueryDefinition> {
 	const workspace = await loadWorkspace(dataDir);
 	const source = workspace.exportQueries.find((q) => q.id === id);
-	if (!source) throw new Error(`Export query "${id}" not found.`);
+	if (!source) throw new Error(i18n.srv_fs_export_query_not_found({ id }));
 	const { cachedPreview: _omit, ...cleanSource } = source;
 	const copy: ExportQueryDefinition = {
 		...structuredClone(cleanSource),

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { SyncTarget, SyncTargetType, SyncWorkspace } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
@@ -32,10 +33,10 @@
 	let pickingLocalDir = $state<boolean>(false);
 	let pickerError = $state<string>('');
 
-	const targetTypeItems: SegmentedItem[] = [
-		{ id: 'ssh', label: 'SSH server' },
-		{ id: 'local', label: 'Local folder' }
-	];
+	let targetTypeItems = $derived<SegmentedItem[]>([
+		{ id: 'ssh', label: m.sync_ssh_server() },
+		{ id: 'local', label: m.sync_local_folder() }
+	]);
 
 	let sshList = $derived(store.sshConnections);
 
@@ -64,10 +65,17 @@
 	}
 
 	let sshConnectionOptions = $derived<SelectOption[]>([
-		{ value: '', label: 'Select SSH server…' },
+		{ value: '', label: m.sync_dirs_select_ssh() },
 		...sshList.map((ssh) => ({
 			value: ssh.id,
-			label: `${ssh.name} (${ssh.user}@${ssh.host}${ssh.via ? ` via ${jumpLabelFor(ssh.via)}` : ''})`,
+			label: ssh.via
+				? m.sync_dirs_ssh_via({
+						name: ssh.name,
+						user: ssh.user,
+						host: ssh.host,
+						via: jumpLabelFor(ssh.via)
+					})
+				: `${ssh.name} (${ssh.user}@${ssh.host})`,
 			keywords: `${ssh.name} ${ssh.user} ${ssh.host}`
 		}))
 	]);
@@ -86,19 +94,19 @@
 
 	function targetTitle(target: SyncTarget): string {
 		if (target.label.trim()) return target.label.trim();
-		if (isLocalTarget(target)) return target.workingDir.trim() || 'Local folder';
-		return connFor(target)?.name || 'SSH server';
+		if (isLocalTarget(target)) return target.workingDir.trim() || m.sync_local_folder();
+		return connFor(target)?.name || m.sync_ssh_server();
 	}
 
 	function targetSubline(target: SyncTarget): string {
 		if (isLocalTarget(target)) {
-			return target.workingDir.trim() || 'No folder selected';
+			return target.workingDir.trim() || m.sync_dirs_no_folder_selected();
 		}
 		const conn = connFor(target);
 		const dir = target.workingDir.trim();
 		if (conn && dir) return `${conn.host}:${dir}`;
-		if (conn) return `${conn.host} · no directory`;
-		return dir || 'No SSH server selected';
+		if (conn) return m.sync_dirs_host_no_dir({ host: conn.host });
+		return dir || m.sync_dirs_no_ssh_selected();
 	}
 
 	$effect(() => {
@@ -124,7 +132,10 @@
 		const idx = workspace.targets.length + 1;
 		const nextTarget: SyncTarget = {
 			id: `tgt_${uid()}`,
-			label: type === 'local' ? `Local ${idx}` : `Server ${idx}`,
+			label:
+				type === 'local'
+					? m.sync_dirs_default_local_label({ index: String(idx) })
+					: m.sync_dirs_default_server_label({ index: String(idx) }),
 			type,
 			connectionId: '',
 			workingDir: '',
@@ -179,22 +190,24 @@
 			try {
 				body = raw ? (JSON.parse(raw) as typeof body) : {};
 			} catch {
-				body = { error: raw.trim() || `Folder picker failed (HTTP ${res.status}).` };
+				body = {
+					error: raw.trim() || m.sync_dirs_picker_failed_http({ status: String(res.status) })
+				};
 			}
 			if (body.error) {
 				pickerError = body.error;
 			} else if (!res.ok) {
-				pickerError = `Folder picker failed (HTTP ${res.status}).`;
+				pickerError = m.sync_dirs_picker_failed_http({ status: String(res.status) });
 			} else if (body.path) {
 				target.workingDir = body.path;
-				if (!target.label.trim() || /^(Local|Server|Target) \d+$/.test(target.label.trim())) {
+				if (!target.label.trim() || /^(Local|Server|Servidor|Target) \d+$/.test(target.label.trim())) {
 					const base = body.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
 					if (base) target.label = base;
 				}
 				persistAndRefresh();
 			}
 		} catch (err) {
-			pickerError = err instanceof Error ? err.message : 'Failed to open folder picker.';
+			pickerError = err instanceof Error ? err.message : m.sync_dirs_picker_failed();
 		} finally {
 			pickingLocalDir = false;
 		}
@@ -224,18 +237,18 @@
 <Modal
 	{open}
 	{onClose}
-	title="Sync workspace"
-	subtitle={workspace.name || 'Workspace settings'}
+	title={m.sync_dirs_title()}
+	subtitle={workspace.name || m.sync_dirs_subtitle_fallback()}
 	size="lg"
 >
 	<div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
 		<!-- Left Column: Workspace Name & Directory List -->
 		<div class="flex max-h-64 flex-none flex-col overflow-hidden p-3 shadow-inset-line lg:max-h-none lg:w-modal-side lg:shadow-inset-right">
-			<Field label="Workspace name" class="mb-3 border-b border-line pb-3">
+			<Field label={m.sync_dirs_workspace_name()} class="mb-3 border-b border-line pb-3">
 				<Input
 					size="sm"
-					aria-label="Sync workspace name"
-					placeholder="Sync workspace name"
+					aria-label={m.sync_dirs_workspace_name_aria()}
+					placeholder={m.sync_dirs_workspace_name_aria()}
 					value={workspace.name}
 					oninput={(e: Event) => {
 						workspace.name = (e.currentTarget as HTMLInputElement).value;
@@ -245,13 +258,13 @@
 			</Field>
 
 			<div class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 text-xs font-semibold text-ink-muted">
-				<span>Directories ({workspace.targets.length})</span>
+				<span>{m.sync_dirs_directories_count({ count: String(workspace.targets.length) })}</span>
 				<Button
 					variant="ghost"
 					size="xs"
 					iconOnly
-					aria-label="Add directory"
-					tooltip="Add directory"
+					aria-label={m.sync_dirs_add_directory()}
+					tooltip={m.sync_dirs_add_directory()}
 					onclick={() => addTarget(sshList.length > 0 ? 'ssh' : 'local')}
 				>
 					<PhIcon name="plus" size={14} />
@@ -260,7 +273,7 @@
 
 			<div class="min-h-0 flex-1 overflow-auto">
 				{#if workspace.targets.length === 0}
-					<EmptyState compact description="No directories yet." />
+					<EmptyState compact description={m.sync_dirs_no_directories()} />
 				{:else}
 					<div class="space-y-0.5">
 						{#each workspace.targets as target (target.id)}
@@ -325,8 +338,8 @@
 							variant="title"
 							size="lg"
 							class="-ml-2 min-w-[160px] flex-1"
-							aria-label="Directory label"
-							placeholder={isLocal ? 'Local folder name' : 'Server label'}
+							aria-label={m.sync_dirs_dir_label_aria()}
+							placeholder={isLocal ? m.sync_dirs_local_folder_name() : m.sync_dirs_server_label()}
 							value={target.label}
 							oninput={(e: Event) => {
 								target.label = (e.currentTarget as HTMLInputElement).value;
@@ -337,7 +350,7 @@
 						{#if isMaster}
 							<span class="inline-flex h-7 items-center gap-1.5 rounded-r1 bg-acc-soft px-2.5 text-xs font-medium text-acc">
 								<PhIcon name="crown" weight="fill" size={13} />
-								<span>Source (master)</span>
+								<span>{m.sync_source_master()}</span>
 							</span>
 						{:else}
 							<Button
@@ -346,28 +359,28 @@
 								onclick={() => setAsMaster(target.id)}
 							>
 								<PhIcon name="crown" size={13} />
-								<span>Set as master</span>
+								<span>{m.sync_dirs_set_as_master()}</span>
 							</Button>
 
 							<ToggleChip
 								size="sm"
 								active={target.enabled}
-								label={target.enabled ? 'Enabled' : 'Disabled'}
+								label={target.enabled ? m.sync_dirs_enabled() : m.sync_dirs_disabled()}
 								tooltip={target.enabled
-									? 'Included when syncing from master'
-									: 'Excluded from sync'}
+									? m.sync_dirs_enabled_tip()
+									: m.sync_dirs_disabled_tip()}
 								onclick={() => toggleEnabled(target)}
 							/>
 						{/if}
 					</div>
 
 					<!-- Target Type -->
-					<Field label="Target type">
+					<Field label={m.sync_dirs_target_type()}>
 						<div>
 							<SegmentedControl
 								items={targetTypeItems}
 								value={isLocal ? 'local' : 'ssh'}
-								ariaLabel="Sync target type"
+								ariaLabel={m.sync_dirs_target_type_aria()}
 								onChange={(id) => {
 									target.type = id as SyncTargetType;
 									if (id === 'local') {
@@ -382,7 +395,7 @@
 
 					{#if isLocal}
 						<!-- Local Folder -->
-						<Field label="Local folder" hint="Supports ~">
+						<Field label={m.sync_local_folder()} hint={m.sync_dirs_supports_tilde()}>
 							<div class="flex items-center gap-1.5">
 								<Input
 									mono
@@ -404,7 +417,7 @@
 									onclick={() => void pickLocalDir(target)}
 								>
 									<PhIcon name="folder-open" size={14} />
-									<span>{pickingLocalDir ? 'Opening…' : 'Browse'}</span>
+									<span>{pickingLocalDir ? m.sync_dirs_opening() : m.sync_dirs_browse()}</span>
 								</Button>
 							</div>
 						</Field>
@@ -415,30 +428,30 @@
 					{:else}
 						<!-- SSH Connection -->
 						{#if sshList.length === 0}
-							<Field label="SSH connection">
+							<Field label={m.sync_dirs_ssh_connection()}>
 								<StatusNotice tone="warning" compact>
-									No SSH connections configured yet.
+									{m.sync_dirs_no_ssh_configured()}
 									{#snippet actions()}
-										<Button size="xs" onclick={openSshSettings}>Configure SSH</Button>
+										<Button size="xs" onclick={openSshSettings}>{m.sync_dirs_configure_ssh()}</Button>
 									{/snippet}
 								</StatusNotice>
 							</Field>
 						{:else}
-							<Field label="SSH connection">
+							<Field label={m.sync_dirs_ssh_connection()}>
 								{#snippet hintSlot()}
 									<button
 										type="button"
 										class="border-0 bg-transparent p-0 text-xs text-acc hover:underline"
 										onclick={openSshSettings}
 									>
-										Configure SSH
+										{m.sync_dirs_configure_ssh()}
 									</button>
 								{/snippet}
 								<Select
 									searchable
-									searchPlaceholder="Search SSH servers…"
-									placeholder="Select SSH server…"
-									aria-label="SSH connection"
+									searchPlaceholder={m.sync_dirs_search_ssh()}
+									placeholder={m.sync_dirs_select_ssh()}
+									aria-label={m.sync_dirs_ssh_connection()}
 									options={sshConnectionOptions}
 									value={target.connectionId}
 									onChange={(val) => {
@@ -448,14 +461,14 @@
 								/>
 								{#if conn?.via}
 									<div class="mt-1 truncate font-mono text-xs text-ink-muted">
-										Jump route: {jumpRouteFor(conn)}
+										{m.sync_dirs_jump_route({ route: jumpRouteFor(conn) })}
 									</div>
 								{/if}
 							</Field>
 						{/if}
 
 						<!-- Remote Working Directory -->
-						<Field label="Working directory" hint="Remote path">
+						<Field label={m.sync_dirs_working_dir()} hint={m.sync_dirs_remote_path()}>
 							<Input
 								mono
 								placeholder="/var/www/app"
@@ -479,28 +492,28 @@
 							danger
 							disabled={workspace.targets.length <= 1}
 							tooltip={workspace.targets.length > 1
-								? 'Remove directory from workspace'
-								: 'At least one directory is required'}
+								? m.sync_dirs_remove_tip()
+								: m.sync_dirs_remove_min_tip()}
 							onclick={() => removeTarget(target.id)}
 						>
 							<PhIcon name="trash" size={14} />
-							<span>Remove</span>
+							<span>{m.sync_dirs_remove()}</span>
 						</Button>
 					</div>
 				</div>
 			{:else}
 				<EmptyState
-					title="No directories configured"
-					description="Add an SSH server directory or a local folder to compare and sync files."
+					title={m.sync_dirs_empty_title()}
+					description={m.sync_dirs_empty_desc()}
 				>
 					<div class="flex items-center gap-2">
 						<Button size="sm" variant="primary" onclick={() => addTarget('ssh')}>
 							<PhIcon name="plus" size={14} />
-							<span>Add SSH server</span>
+							<span>{m.sync_dirs_add_ssh()}</span>
 						</Button>
 						<Button size="sm" onclick={() => addTarget('local')}>
 							<PhIcon name="folder" size={14} />
-							<span>Add local folder</span>
+							<span>{m.sync_dirs_add_local()}</span>
 						</Button>
 					</div>
 				</EmptyState>
@@ -517,11 +530,11 @@
 					onclick={() => (confirmDeleteOpen = true)}
 				>
 					<PhIcon name="trash" size={14} />
-					<span>Delete</span>
+					<span>{m.common_delete()}</span>
 				</Button>
 			</div>
 			<div class="flex items-center gap-2">
-				<Button variant="primary" onclick={onClose}>Done</Button>
+				<Button variant="primary" onclick={onClose}>{m.sync_dirs_done()}</Button>
 			</div>
 		</div>
 	{/snippet}
@@ -529,9 +542,9 @@
 
 <ConfirmModal
 	open={confirmDeleteOpen}
-	title={`Delete "${workspace.name || 'Sync workspace'}"?`}
-	message="This will remove this sync workspace and its directory mappings. Remote and local files will not be deleted."
-	confirmLabel="Delete workspace"
+	title={m.sync_dirs_delete_title({ name: workspace.name || m.sync_dirs_title() })}
+	message={m.sync_dirs_delete_message()}
+	confirmLabel={m.sync_dirs_delete_confirm()}
 	danger
 	loading={deleting}
 	onCancel={() => (confirmDeleteOpen = false)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { SyncTarget, SyncWorkspace } from '$lib/types/workspace';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, Checkbox, Modal, StatusNotice } from './ui';
@@ -61,24 +62,26 @@
 
 	let pathSummary = $derived.by(() => {
 		if (selectedPaths.length > 1) {
-			return `${selectedPaths.length} selected items`;
+			return m.sync_confirm_selected_items({ count: String(selectedPaths.length) });
 		}
 		const first = selectedPaths[0];
-		return first ? `/${first}` : 'Working directory root';
+		return first ? `/${first}` : m.sync_confirm_root();
 	});
 </script>
 
 <Modal
 	{open}
 	onClose={onCancel}
-	title="Confirm sync"
-	subtitle={masterTarget ? `Source: ${masterTarget.label || masterTarget.workingDir}` : undefined}
+	title={m.sync_confirm_title()}
+	subtitle={masterTarget
+		? m.sync_confirm_source({ source: masterTarget.label || masterTarget.workingDir })
+		: undefined}
 	size="sm"
 >
 	<div class="space-y-4 p-5">
 		<!-- Scope Summary -->
 		<div class="rounded-r2 bg-field px-3 py-2.5 text-xs">
-			<div class="text-ink-muted">Path to sync</div>
+			<div class="text-ink-muted">{m.sync_confirm_path_label()}</div>
 			<div class="mt-0.5 truncate font-mono font-medium text-ink">{pathSummary}</div>
 			{#if selectedPaths.length > 1}
 				<div class="mt-1.5 flex max-h-20 flex-wrap gap-1 overflow-auto">
@@ -95,19 +98,22 @@
 		<div class="space-y-2">
 			<div class="flex items-center justify-between gap-2">
 				<span class="text-xs font-semibold tabular-nums text-ink-muted">
-					Target servers ({chosenIds.length} of {destinationTargets.length} selected)
+					{m.sync_confirm_targets_label({
+						selected: String(chosenIds.length),
+						total: String(destinationTargets.length)
+					})}
 				</span>
 				{#if destinationTargets.length > 0}
 					<div class="flex items-center gap-1">
-						<Button variant="ghost" size="xs" onclick={selectAll}>All</Button>
-						<Button variant="ghost" size="xs" onclick={selectNone}>None</Button>
+						<Button variant="ghost" size="xs" onclick={selectAll}>{m.sync_confirm_all()}</Button>
+						<Button variant="ghost" size="xs" onclick={selectNone}>{m.sync_confirm_none()}</Button>
 					</div>
 				{/if}
 			</div>
 
 			{#if destinationTargets.length === 0 && !includeMasterCustom}
 				<StatusNotice tone="warning" compact>
-					Add at least one destination server in the left pane before syncing.
+					{m.sync_confirm_no_targets()}
 				</StatusNotice>
 			{:else}
 				<div class="max-h-60 divide-y divide-line overflow-y-auto rounded-r2 bg-field px-3">
@@ -120,12 +126,12 @@
 										{masterTarget.label || masterTarget.workingDir}
 									</div>
 									<div class="truncate font-mono text-method text-ink-muted">
-										{masterTarget.workingDir} · custom master edit
+										{m.sync_confirm_master_edit({ dir: masterTarget.workingDir })}
 									</div>
 								</div>
 							</div>
 							<span class="shrink-0 rounded bg-acc-soft px-1.5 py-0.5 font-mono text-method text-acc">
-								Master
+								{m.sync_confirm_master_badge()}
 							</span>
 						</div>
 					{/if}
@@ -146,14 +152,14 @@
 							/>
 							<span class="min-w-0 flex-1">
 								<span class="block truncate font-medium text-ink">
-									{target.label || target.workingDir || (isLocal ? 'Local folder' : 'Server target')}
+									{target.label || target.workingDir || (isLocal ? m.sync_local_folder() : m.sync_confirm_server_target())}
 								</span>
 								<span class="block truncate font-mono text-method text-ink-muted">
-									{target.workingDir || '(no directory)'}
+									{target.workingDir || m.sync_confirm_no_dir()}
 									{#if isLocal}
-										· local
+										{m.sync_confirm_local_tag()}
 									{:else if !isReady}
-										· no SSH connection
+										{m.sync_confirm_no_ssh_tag()}
 									{/if}
 								</span>
 							</span>
@@ -165,7 +171,7 @@
 	</div>
 
 	{#snippet footer()}
-		<Button disabled={pushing} onclick={onCancel}>Cancel</Button>
+		<Button disabled={pushing} onclick={onCancel}>{m.common_cancel()}</Button>
 		<Button
 			variant="primary"
 			disabled={pushing || effectiveCount === 0}
@@ -174,8 +180,10 @@
 			<PhIcon name="paper-plane-tilt" size={13} />
 			<span class="tabular-nums">
 				{pushing
-					? 'Syncing…'
-					: `Sync to ${effectiveCount} server${effectiveCount === 1 ? '' : 's'}`}
+					? m.sync_syncing()
+					: effectiveCount === 1
+						? m.sync_confirm_sync_to_one()
+						: m.sync_confirm_sync_to_other({ count: String(effectiveCount) })}
 			</span>
 		</Button>
 	{/snippet}

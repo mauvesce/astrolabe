@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import type {
 	DbConnection,
@@ -23,11 +24,11 @@ import {
 export const GET: RequestHandler = async ({ url }) => {
 	const downloadId = url.searchParams.get('download');
 	if (!downloadId) {
-		return json({ error: 'download id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_export_dl_id_req() }, { status: 400 });
 	}
 	const entry = getExportDownload(downloadId);
 	if (!entry) {
-		return json({ error: 'Export file expired or not found.' }, { status: 404 });
+		return json({ error: i18n.api_err_export_expired() }, { status: 404 });
 	}
 	const safeName = entry.filename.replace(/["\\\r\n]/g, '_');
 	return new Response(new Uint8Array(entry.buffer), {
@@ -42,7 +43,7 @@ export const GET: RequestHandler = async ({ url }) => {
 export const PUT: RequestHandler = async ({ request }) => {
 	const exportQuery = (await request.json()) as ExportQueryDefinition;
 	if (!exportQuery?.id) {
-		return json({ error: 'Export query id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_export_query_id_req() }, { status: 400 });
 	}
 	const workspace = await loadWorkspace();
 	await saveExportQuery(exportQuery, workspace.settings.dataDir);
@@ -52,7 +53,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 export const DELETE: RequestHandler = async ({ request }) => {
 	const { id } = (await request.json()) as { id?: string };
 	if (!id) {
-		return json({ error: 'Export query id is required.' }, { status: 400 });
+		return json({ error: i18n.api_err_export_query_id_req() }, { status: 400 });
 	}
 	const workspace = await loadWorkspace();
 	await deleteExportQueryFile(id, workspace.settings.dataDir);
@@ -86,7 +87,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
 	if (body.action === 'duplicate') {
 		if (!body.queryId) {
-			return json({ error: 'queryId is required.' }, { status: 400 });
+			return json({ error: i18n.api_err_query_id_req() }, { status: 400 });
 		}
 		const copy = await duplicateExportQueryFile(body.queryId, workspace.settings.dataDir);
 		return json({ ok: true, exportQuery: copy });
@@ -97,7 +98,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			body.exportQuery ??
 			workspace.exportQueries.find((q) => q.id === body.queryId);
 		if (!query) {
-			return json({ error: 'Export query not found.' }, { status: 404 });
+			return json({ error: i18n.api_err_export_query_not_found() }, { status: 404 });
 		}
 		const connId = body.connectionId ?? query.connectionId;
 		const conn = dbConnections.find((c) => c.id === connId);
@@ -144,7 +145,7 @@ export const POST: RequestHandler = async ({ request }) => {
 					} catch (err) {
 						emit({
 							type: 'error',
-							error: err instanceof Error ? err.message : 'Export failed'
+							error: err instanceof Error ? err.message : i18n.api_err_export_failed()
 						});
 					} finally {
 						controller.close();
@@ -165,11 +166,11 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json(result);
 		} catch (err) {
 			return json(
-				{ error: err instanceof Error ? err.message : 'Export failed' },
+				{ error: err instanceof Error ? err.message : i18n.api_err_export_failed() },
 				{ status: 400 }
 			);
 		}
 	}
 
-	return json({ error: 'Unsupported action.' }, { status: 400 });
+	return json({ error: i18n.api_err_unsupported_action() }, { status: 400 });
 };

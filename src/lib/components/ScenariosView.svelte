@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		ApiDefinition,
@@ -88,17 +89,19 @@
 		stepViewerState[stepKey] = { ...prev, rawView };
 	}
 
-	const MODES: Array<{ value: DbWriteMode; label: string }> = [
-		{ value: 'insert', label: 'Insert one row' },
-		{ value: 'insert-many', label: 'Insert many, one batched statement' },
-		{ value: 'upsert-many', label: 'Upsert many' },
-		{ value: 'update', label: 'Update by key' }
-	];
+	const MODES = $derived<Array<{ value: DbWriteMode; label: string }>>([
+		{ value: 'insert', label: m.scenarios_mode_insert() },
+		{ value: 'insert-many', label: m.scenarios_mode_insert_many() },
+		{ value: 'upsert-many', label: m.scenarios_mode_upsert_many() },
+		{ value: 'update', label: m.scenarios_mode_update() }
+	]);
 
-	const dbModeOptions: SelectOption[] = MODES.map((m) => ({
-		value: m.value,
-		label: m.label
-	}));
+	const dbModeOptions = $derived<SelectOption[]>(
+		MODES.map((mode) => ({
+			value: mode.value,
+			label: mode.label
+		}))
+	);
 
 	let endpointOptions = $derived<SelectOption[]>(
 		(api?.endpoints ?? []).map((epOpt, j) => ({
@@ -208,7 +211,7 @@
 
 		let sql =
 			`INSERT INTO ${table} (${cols.join(', ')})\nVALUES ${tuple}` +
-			(many ? `,\n       ${tuple},\n       … one tuple per row in the list` : '');
+			(many ? `,\n       ${tuple},\n       ${m.scenarios_sql_tuple_comment()}` : '');
 		if (act.mode === 'upsert-many') {
 			sql += `\nON CONFLICT (${keyCol}) DO UPDATE SET ${cols
 				.filter((c) => c !== keyCol)
@@ -223,7 +226,7 @@
 		const item: ScenarioDefinition = {
 			id: `s_${uid()}`,
 			api: api.id,
-			name: 'New scenario',
+			name: m.scenarios_default_name(),
 			credentialId: creds[0]?.id || '',
 			steps: []
 		};
@@ -364,27 +367,29 @@
 	<Sidebar
 		collapsed={store.sidebarCollapsed.scenarios}
 		onToggleCollapse={() => store.toggleSidebar('scenarios')}
-		expandLabel="Expand scenarios sidebar"
-		collapseLabel="Collapse sidebar"
-		title="Scenarios"
-		addLabel="New scenario"
+		expandLabel={m.scenarios_expand_sidebar()}
+		collapseLabel={m.scenarios_collapse_sidebar()}
+		title={m.scenarios_title()}
+		addLabel={m.scenarios_new()}
 		onAdd={createScenario}
 		bind:search={scenarioFilter}
-		searchPlaceholder="Search scenarios…"
-		searchAriaLabel="Search scenarios"
+		searchPlaceholder={m.scenarios_search_placeholder()}
+		searchAriaLabel={m.scenarios_search_aria()}
 	>
 		{#snippet top()}
 			<WorkspaceSidebarHeader {store} />
 		{/snippet}
 		{#if filteredScenarios.length === 0 && scenarioFilter.trim()}
-			<EmptyState compact description="No matching scenarios." />
+			<EmptyState compact description={m.scenarios_no_matches()} />
 		{:else}
 			{#each filteredScenarios as item (item.id)}
 				<SidebarItem active={item.id === store.scSel} onclick={() => (store.scSel = item.id)}>
 					<div class="min-w-0 truncate">
 						{item.name}
 						<small class="block text-xs font-normal text-ink-muted">
-							{item.steps.length} step{item.steps.length === 1 ? '' : 's'}
+							{item.steps.length === 1
+								? m.scenarios_step_count_one({ count: String(item.steps.length) })
+								: m.scenarios_step_count_other({ count: String(item.steps.length) })}
 						</small>
 					</div>
 				</SidebarItem>
@@ -401,7 +406,7 @@
 						variant="title"
 						size="lg"
 						class="-ml-2 min-w-40 flex-1 text-[16px]"
-						aria-label="Scenario name"
+						aria-label={m.scenarios_name_aria()}
 						value={scenario.name}
 						oninput={(e: Event) => {
 							scenario.name = (e.currentTarget as HTMLInputElement).value;
@@ -417,7 +422,7 @@
 							adhocQueryId={scenario.adhocQueryId}
 							adhocQueryParams={scenario.adhocQueryParams}
 							adhocQueryTag={scenario.adhocQueryTag}
-							ariaLabel="Scenario credential"
+							ariaLabel={m.scenarios_credential_aria()}
 							onChange={(next) => {
 								scenario.credentialId = next.credentialId;
 								scenario.credentialTag = next.credentialTag;
@@ -431,7 +436,7 @@
 
 					<Button variant="accent" disabled={running} onclick={handleRun}>
 						<PhIcon name="play" size={15} class="translate-x-[0.5px]" />
-						<span>{running ? 'Running…' : 'Run'}</span>
+						<span>{running ? m.scenarios_running() : m.scenarios_run()}</span>
 					</Button>
 
 					{#if runResult}
@@ -440,15 +445,15 @@
 								delete store.scenarioRuns[scenario.id];
 							}}
 						>
-							Clear
+							{m.scenarios_clear()}
 						</Button>
 					{/if}
 
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label="Delete scenario"
-						tooltip="Delete scenario"
+						aria-label={m.scenarios_delete()}
+						tooltip={m.scenarios_delete()}
 						onclick={() => store.deleteScenario(scenario.id)}
 					>
 						<PhIcon name="trash" />
@@ -467,13 +472,13 @@
 						icon="stop-circle"
 						class="mb-2.5 rounded-r2 bg-sheet px-3.5 py-2 text-ink shadow-elev"
 					>
-						Paused at session breakpoint after Step {runResult.stoppedAtBreakpointStep + 1}. Subsequent steps did not run.
+						{m.scenarios_paused_breakpoint({ step: String(runResult.stoppedAtBreakpointStep + 1) })}
 						{#snippet actions()}
 							<Button
 								size="sm"
 								onclick={() => store.toggleScenarioBreakpoint(scenario.id, runResult.stoppedAtBreakpointStep!)}
 							>
-								Remove breakpoint
+								{m.scenarios_remove_breakpoint()}
 							</Button>
 						{/snippet}
 					</StatusNotice>
@@ -481,7 +486,7 @@
 
 				{#if scenario.steps.length === 0}
 					<Sheet minHeight={false}>
-						<EmptyState description="Add a first step to start building the flow." />
+						<EmptyState description={m.scenarios_empty_steps()} />
 					</Sheet>
 				{/if}
 
@@ -531,9 +536,9 @@
 								<div class="min-w-40 flex-1">
 									<Select
 										searchable
-										searchPlaceholder="Search endpoints…"
+										searchPlaceholder={m.scenarios_search_endpoints()}
 										class="font-semibold"
-										aria-label="Endpoint"
+										aria-label={m.scenarios_endpoint()}
 										options={endpointOptions}
 										value={step.endpointIndex}
 										onChange={(val) => {
@@ -558,7 +563,7 @@
 										adhocQueryId={step.adhocQueryId}
 										adhocQueryParams={step.adhocQueryParams}
 										adhocQueryTag={step.adhocQueryTag}
-										ariaLabel={`Step ${i + 1} credential`}
+										ariaLabel={m.scenarios_step_credential_aria({ step: String(i + 1) })}
 										onChange={(next) => {
 											step.credentialId = next.credentialId;
 											step.credentialTag = next.credentialTag;
@@ -573,8 +578,8 @@
 										variant="ghost"
 										iconOnly
 										class={copiedStepCurl === viewerKey ? 'text-acc' : 'text-ink-muted'}
-										aria-label={`Copy step ${i + 1} as cURL`}
-										tooltip={copiedStepCurl === viewerKey ? 'Copied cURL' : 'Copy as cURL'}
+										aria-label={m.scenarios_copy_curl_aria({ step: String(i + 1) })}
+										tooltip={copiedStepCurl === viewerKey ? m.scenarios_copied_curl() : m.scenarios_copy_curl()}
 										onclick={() => copyStepCurl(i)}
 									>
 										<PhIcon name={copiedStepCurl === viewerKey ? 'check' : 'terminal'} />
@@ -586,12 +591,12 @@
 										active={hasBreakpoint}
 										class={hasBreakpoint ? 'text-danger' : 'text-ink-muted'}
 										aria-label={hasBreakpoint
-											? `Clear breakpoint after step ${i + 1}`
-											: `Set breakpoint after step ${i + 1}`}
+											? m.scenarios_clear_breakpoint_aria({ step: String(i + 1) })
+											: m.scenarios_set_breakpoint_aria({ step: String(i + 1) })}
 										aria-pressed={hasBreakpoint}
 										tooltip={hasBreakpoint
-											? 'Breakpoint active (stops after this step · session only)'
-											: 'Break after this step (session only)'}
+											? m.scenarios_breakpoint_active_tooltip()
+											: m.scenarios_break_after_tooltip()}
 										onclick={() => store.toggleScenarioBreakpoint(scenario.id, i)}
 									>
 										<PhIcon name="stop-circle" />
@@ -600,8 +605,8 @@
 									<Button
 										variant="ghost"
 										iconOnly
-										aria-label="Move up"
-										tooltip="Move up"
+										aria-label={m.scenarios_move_up()}
+										tooltip={m.scenarios_move_up()}
 										disabled={i === 0}
 										onclick={() => moveStep(i, -1)}
 									>
@@ -611,8 +616,8 @@
 									<Button
 										variant="ghost"
 										iconOnly
-										aria-label="Move down"
-										tooltip="Move down"
+										aria-label={m.scenarios_move_down()}
+										tooltip={m.scenarios_move_down()}
 										disabled={i === scenario.steps.length - 1}
 										onclick={() => moveStep(i, 1)}
 									>
@@ -622,8 +627,8 @@
 									<Button
 										variant="ghost"
 										iconOnly
-										aria-label="Remove step"
-										tooltip="Remove step"
+										aria-label={m.scenarios_remove_step()}
+										tooltip={m.scenarios_remove_step()}
 										onclick={() => removeStep(i)}
 									>
 										<PhIcon name="trash" />
@@ -661,10 +666,10 @@
 															resetOnSelect
 															placeholder={'{}'}
 															searchable={stepVars.length > 6}
-															searchPlaceholder="Search variables…"
+															searchPlaceholder={m.scenarios_search_variables()}
 															class="bg-none !px-0 text-center font-mono text-ink-muted"
-															aria-label="Insert value from an earlier step"
-															tooltip="Insert value from an earlier step"
+															aria-label={m.scenarios_insert_from_step()}
+															tooltip={m.scenarios_insert_from_step()}
 															options={stepRefOptions}
 															onChange={(v) => {
 																if (!v) return;
@@ -690,7 +695,7 @@
 											lineNumbers={false}
 											lineWrapping
 											class="mb-2 min-h-24 max-h-56"
-											ariaLabel="Body"
+											ariaLabel={m.scenarios_body()}
 											value={step.body ?? ep.body ?? ''}
 											onChange={(val) => {
 												step.body = val;
@@ -713,9 +718,9 @@
 													<PhIcon name="caret-right" size={12} />
 												</span>
 												<span>
-													Headers <span class="tabular-nums">{stepHeaders.length}</span>
+													{m.scenarios_headers()} <span class="tabular-nums">{stepHeaders.length}</span>
 													{#if (api.headers?.length ?? 0) > 0}
-														<span class="ml-1 font-normal opacity-80">(+{api.headers?.length} API)</span>
+														<span class="ml-1 font-normal opacity-80">{m.scenarios_api_headers_extra({ count: String(api.headers?.length ?? 0) })}</span>
 													{/if}
 												</span>
 											</button>
@@ -732,7 +737,7 @@
 												}}
 											>
 												<PhIcon name="plus" size={12} />
-												<span>Add header</span>
+												<span>{m.scenarios_add_header()}</span>
 											</Button>
 										</div>
 
@@ -745,15 +750,15 @@
 												{#if stepHeaders.length === 0}
 													<div class="text-xs text-ink-muted">
 														{(api.headers?.length ?? 0) > 0
-															? 'No step-specific headers. API-wide headers still apply.'
-															: 'No custom headers on this step.'}
+															? m.scenarios_no_step_headers_api()
+															: m.scenarios_no_step_headers()}
 													</div>
 												{:else}
 													{#each stepHeaders as hdr, hj (hj)}
 														<div class="row-reveal mb-1.5 grid grid-cols-row-c4 items-center gap-2">
 															<Input
 																mono
-																aria-label="Step header name"
+																aria-label={m.scenarios_step_header_name_aria()}
 																placeholder="Header-Name"
 																autocomplete="off"
 																spellcheck={false}
@@ -768,7 +773,7 @@
 																value={hdr.value}
 																suggestions={stepVars}
 																typeMap={stepTypeMap}
-																ariaLabel={hdr.key || `Step header ${hj + 1}`}
+																ariaLabel={hdr.key || m.scenarios_step_header_n_aria({ n: String(hj + 1) })}
 																onChange={(val) => {
 																	const list = ensureStepHeaders(step, ep);
 																	list[hj].value = val;
@@ -781,10 +786,10 @@
 																	resetOnSelect
 																	placeholder={'{}'}
 																	searchable={stepVars.length > 6}
-																	searchPlaceholder="Search variables…"
+																	searchPlaceholder={m.scenarios_search_variables()}
 																	class="bg-none !px-0 text-center font-mono text-ink-muted"
-																	aria-label="Insert value from an earlier step"
-																	tooltip="Insert value from an earlier step"
+																	aria-label={m.scenarios_insert_from_step()}
+																	tooltip={m.scenarios_insert_from_step()}
 																	options={stepRefOptions}
 																	onChange={(v) => {
 																		if (!v) return;
@@ -800,8 +805,8 @@
 																variant="ghost"
 																iconOnly
 																class="row-action"
-																aria-label="Remove step header"
-																tooltip="Remove header"
+																aria-label={m.scenarios_remove_step_header_aria()}
+																tooltip={m.scenarios_remove_header()}
 																onclick={() => {
 																	const list = ensureStepHeaders(step, ep);
 																	list.splice(hj, 1);
@@ -841,12 +846,12 @@
 												</span>
 												<span>
 													{isCall
-														? `Call ${actEp?.name || 'endpoint'}`
-														: `Write to ${act.table || 'a table'}`}
+														? m.scenarios_call_action({ name: actEp?.name || m.scenarios_call_fallback() })
+														: m.scenarios_write_action({ table: act.table || m.scenarios_write_fallback() })}
 												</span>
 												{#if !isCall}
 													<small class="font-normal text-ink-muted">
-														{MODES.find((m) => m.value === act.mode)?.label || ''}
+														{MODES.find((mode) => mode.value === act.mode)?.label || ''}
 													</small>
 												{/if}
 											</button>
@@ -854,8 +859,8 @@
 											<Button
 												variant="ghost"
 												iconOnly
-												aria-label="Remove action"
-												tooltip="Remove action"
+												aria-label={m.scenarios_remove_action()}
+												tooltip={m.scenarios_remove_action()}
 												onclick={() => removeAction(i, k)}
 											>
 												<PhIcon name="trash" />
@@ -869,11 +874,11 @@
 												class="pl-6 pt-3"
 											>
 												{#if act.type === 'call'}
-													<Field label="Endpoint" class="mb-3">
+													<Field label={m.scenarios_endpoint()} class="mb-3">
 														<Select
 															searchable
-															searchPlaceholder="Search endpoints…"
-															aria-label="Action endpoint"
+															searchPlaceholder={m.scenarios_search_endpoints()}
+															aria-label={m.scenarios_action_endpoint_aria()}
 															options={endpointOptions}
 															value={act.endpointIndex}
 															onChange={(val) => {
@@ -909,10 +914,10 @@
 																	resetOnSelect
 																	placeholder={'{}'}
 																	searchable={actionVars.length > 6}
-																	searchPlaceholder="Search variables…"
+																	searchPlaceholder={m.scenarios_search_variables()}
 																	disabled={actionRefOptions.length === 0}
 																	class="bg-none !px-0 text-center font-mono text-ink-muted"
-																	aria-label="Insert value from an earlier step"
+																	aria-label={m.scenarios_insert_from_step()}
 																	options={actionRefOptions}
 																	onChange={(v) => {
 																		if (!v) return;
@@ -929,11 +934,11 @@
 													{@const isMany = act.mode.includes('many')}
 													{@const needsKey = act.mode === 'update' || act.mode === 'upsert-many'}
 													<div class="grid grid-cols-1 gap-x-3 md:grid-cols-2">
-														<Field label="Database" class="mb-3">
+														<Field label={m.scenarios_database()} class="mb-3">
 															<Select
 																searchable
-																searchPlaceholder="Search connections…"
-																aria-label="Database"
+																searchPlaceholder={m.scenarios_search_connections()}
+																aria-label={m.scenarios_database()}
 																options={dbConnOptions}
 																value={act.connectionId}
 																onChange={(val) => {
@@ -943,9 +948,9 @@
 															/>
 														</Field>
 
-														<Field label="Operation" class="mb-3">
+														<Field label={m.scenarios_operation()} class="mb-3">
 															<Select
-																aria-label="Operation"
+																aria-label={m.scenarios_operation()}
 																options={dbModeOptions}
 																value={act.mode}
 																onChange={(val) => {
@@ -955,7 +960,7 @@
 															/>
 														</Field>
 
-														<Field label="Table" class="mb-3">
+														<Field label={m.scenarios_table()} class="mb-3">
 															<Input
 																mono
 																value={act.table}
@@ -967,7 +972,7 @@
 														</Field>
 
 														{#if isMany}
-															<Field label="Rows come from" hint="a list in the response" class="mb-3">
+															<Field label={m.scenarios_rows_from()} hint={m.scenarios_rows_from_hint()} class="mb-3">
 																<Input
 																	mono
 																	placeholder="$.data.items[*]"
@@ -981,7 +986,7 @@
 														{/if}
 
 														{#if needsKey}
-															<Field label="Key column" class="mb-3">
+															<Field label={m.scenarios_key_column()} class="mb-3">
 																<Input
 																	mono
 																	value={act.keyColumn}
@@ -994,13 +999,13 @@
 														{/if}
 													</div>
 
-													<div class="mb-2 mt-1 text-xs font-semibold text-ink-muted">Columns</div>
+													<div class="mb-2 mt-1 text-xs font-semibold text-ink-muted">{m.scenarios_columns()}</div>
 													<div>
-														{#each act.columns as col, m (m)}
+														{#each act.columns as col, ci (ci)}
 															<div class="row-reveal mb-1.5 grid grid-cols-row-c4 items-center gap-2">
 																<Input
 																	mono
-																	aria-label="Column"
+																	aria-label={m.scenarios_column_aria()}
 																	value={col.key}
 																	oninput={(e: Event) => {
 																		col.key = (e.currentTarget as HTMLInputElement).value;
@@ -1011,7 +1016,7 @@
 																	value={col.value}
 																	suggestions={actionVars}
 																	typeMap={actionTypeMap}
-																	ariaLabel="Value"
+																	ariaLabel={m.scenarios_value_aria()}
 																	onChange={(val) => {
 																		col.value = val;
 																		store.debouncePersist(() => store.persistScenario(scenario));
@@ -1022,10 +1027,10 @@
 																	resetOnSelect
 																	placeholder={'{}'}
 																	searchable={actionVars.length > 6}
-																	searchPlaceholder="Search variables…"
+																	searchPlaceholder={m.scenarios_search_variables()}
 																	disabled={actionRefOptions.length === 0}
 																	class="bg-none !px-0 text-center font-mono text-ink-muted"
-																	aria-label="Insert value from an earlier step"
+																	aria-label={m.scenarios_insert_from_step()}
 																	options={actionRefOptions}
 																	onChange={(v) => {
 																		if (!v) return;
@@ -1037,9 +1042,9 @@
 																	variant="ghost"
 																	iconOnly
 																	class="row-action"
-																	aria-label="Remove column"
+																	aria-label={m.scenarios_remove_column()}
 																	onclick={() => {
-																		act.columns.splice(m, 1);
+																		act.columns.splice(ci, 1);
 																		void store.persistScenario(scenario);
 																	}}
 																>
@@ -1058,18 +1063,18 @@
 															}}
 														>
 															<PhIcon name="plus" />
-															<span>Add column</span>
+															<span>{m.scenarios_add_column()}</span>
 														</Button>
 														<span class="text-xs text-ink-muted">
 															{#if isMany}
-																<code class="font-mono">$.field</code> reads each row.
+																<code class="font-mono">$.field</code>{m.scenarios_reads_each_row_suffix()}
 															{/if}
-															<code class="font-mono">{'{{s1.path}}'}</code> reads a step response.
+															<code class="font-mono">{'{{s1.path}}'}</code>{m.scenarios_reads_step_response_suffix()}
 														</span>
 													</div>
 
 													<div class="mb-2 mt-4 text-xs font-semibold text-ink-muted">
-														SQL that will run
+														{m.scenarios_sql_that_will_run()}
 													</div>
 													<pre
 														class="m-0 overflow-auto rounded-r1 bg-field px-3 py-2.5 font-mono text-xs leading-relaxed"
@@ -1083,11 +1088,11 @@
 								<div class="flex gap-2 py-3 shadow-inset-top">
 									<Button variant="ghost" onclick={() => addCallAction(i)}>
 										<PhIcon name="plus" />
-										<span>Call an endpoint</span>
+										<span>{m.scenarios_call_endpoint()}</span>
 									</Button>
 									<Button variant="ghost" onclick={() => addDbAction(i)}>
 										<PhIcon name="plus" />
-										<span>Write to database</span>
+										<span>{m.scenarios_write_database()}</span>
 									</Button>
 								</div>
 							</div>
@@ -1098,8 +1103,11 @@
 							response={stepRun?.response ?? null}
 							loading={running && !stepRun}
 							showImport={false}
-							headerLabel={`Step ${i + 1} · ${ep?.name || 'Endpoint'}`}
-							emptyMessage={`No response for Step ${i + 1} yet.\nClick Run to execute and inspect this step's output.`}
+							headerLabel={m.scenarios_step_header_label({
+								step: String(i + 1),
+								name: ep?.name || m.scenarios_endpoint_fallback()
+							})}
+							emptyMessage={m.scenarios_no_response({ step: String(i + 1) })}
 							filter={viewerState.filter}
 							rawView={viewerState.rawView}
 							copyPathWrapper={(p) => `{{s${i + 1}.data.${p}}}`}
@@ -1115,11 +1123,11 @@
 							<div class="h-px flex-1 bg-danger"></div>
 							<div class="flex items-center gap-1.5 rounded-r2 bg-sheet px-2.5 py-1 text-xs font-medium text-danger shadow-elev-s">
 								<PhIcon name="stop-circle" size={14} />
-								<span>Breakpoint after Step {i + 1} (session only)</span>
+								<span>{m.scenarios_breakpoint_after({ step: String(i + 1) })}</span>
 								<button
 									type="button"
 									class="ml-1 text-ink-muted hover:text-ink"
-									aria-label="Clear breakpoint"
+									aria-label={m.scenarios_clear_breakpoint()}
 									onclick={() => store.toggleScenarioBreakpoint(scenario.id, i)}
 								>
 									<PhIcon name="x" size={12} />
@@ -1133,14 +1141,14 @@
 				<div class="ml-5 h-3.5 w-0.5 rounded-sm bg-field-line"></div>
 				<Button onclick={addStep}>
 					<PhIcon name="plus" />
-					<span>Add step</span>
+					<span>{m.scenarios_add_step()}</span>
 				</Button>
 			</div>
 		{:else}
-			<EmptyState description="No scenarios for this API yet.">
+			<EmptyState description={m.scenarios_no_scenarios()}>
 				<Button onclick={createScenario}>
 					<PhIcon name="plus" />
-					<span>New scenario</span>
+					<span>{m.scenarios_new()}</span>
 				</Button>
 			</EmptyState>
 		{/if}

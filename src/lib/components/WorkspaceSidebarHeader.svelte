@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ApiTab, DbTab } from '$lib/types/workspace';
 	import ApiConfigModal from './ApiConfigModal.svelte';
@@ -22,15 +23,15 @@
 	let apiConfigOpen = $state<boolean>(false);
 
 	const apiTabs: IconTabItem[] = [
-		{ id: 'explorer', label: 'Explorer', icon: 'compass' },
-		{ id: 'scenarios', label: 'Scenarios', icon: 'git-branch' },
-		{ id: 'credentials', label: 'Credentials', icon: 'key' }
+		{ id: 'explorer', label: m.ws_tab_explorer(), icon: 'compass' },
+		{ id: 'scenarios', label: m.ws_tab_scenarios(), icon: 'git-branch' },
+		{ id: 'credentials', label: m.ws_tab_credentials(), icon: 'key' }
 	];
 
 	const dbTabs: IconTabItem[] = [
-		{ id: 'explorer', label: 'Explorer', icon: 'table' },
-		{ id: 'migration', label: 'Migration', icon: 'git-diff' },
-		{ id: 'importer', label: 'Importer', icon: 'upload-simple' }
+		{ id: 'explorer', label: m.ws_tab_explorer(), icon: 'table' },
+		{ id: 'migration', label: m.ws_tab_migration(), icon: 'git-diff' },
+		{ id: 'importer', label: m.ws_tab_importer(), icon: 'upload-simple' }
 	];
 
 	let apiOptions = $derived<SelectOption[]>(
@@ -57,9 +58,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search database workspaces…"
-					placeholder="No workspaces"
-					aria-label="Database workspace"
+					searchPlaceholder={m.ws_search_db()}
+					placeholder={m.ws_no_db()}
+					aria-label={m.nav_database()}
 					class="w-44"
 					disabled={dbWorkspaceOptions.length === 0}
 					options={dbWorkspaceOptions}
@@ -70,8 +71,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="New database workspace"
-					tooltip="New database workspace"
+					aria-label={m.ws_new_db_tip()}
+					tooltip={m.ws_new_db_tip()}
 					onclick={() => store.openCreateDbWorkspaceModal()}
 				>
 					<PhIcon name="plus" size={15} />
@@ -81,8 +82,8 @@
 					size="sm"
 					iconOnly
 					disabled={!store.activeExportWorkspace}
-					aria-label="Configure workspace connections"
-					tooltip="Configure workspace connections"
+					aria-label={m.ws_db_settings_tip()}
+					tooltip={m.ws_db_settings_tip()}
 					onclick={() => store.openEditDbWorkspaceModal()}
 				>
 					<PhIcon name="sliders" size={15} />
@@ -105,9 +106,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search APIs…"
-					placeholder="No APIs"
-					aria-label="API workspace"
+					searchPlaceholder={m.ws_search_apis()}
+					placeholder={m.ws_no_apis()}
+					aria-label={m.nav_api()}
 					class="min-w-0 flex-1"
 					disabled={apiOptions.length === 0}
 					options={apiOptions}
@@ -119,8 +120,8 @@
 					size="sm"
 					iconOnly
 					disabled={!store.activeApi}
-					aria-label="API base URL and headers"
-					tooltip="API base URL & headers"
+					aria-label={m.ws_api_config_tip()}
+					tooltip={m.ws_api_config_tip()}
 					onclick={() => (apiConfigOpen = true)}
 				>
 					<PhIcon name="sliders" size={15} />
@@ -129,8 +130,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="Import API (OpenAPI / WSDL)"
-					tooltip="Import API (OpenAPI / WSDL)"
+					aria-label={m.ws_import_api_tip()}
+					tooltip={m.ws_import_api_tip()}
 					onclick={() => store.openApiImport('openapi')}
 				>
 					<PhIcon name="cloud-arrow-down" size={15} />
@@ -148,9 +149,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search sync workspaces…"
-					placeholder="No sync workspaces"
-					aria-label="Sync workspace"
+					searchPlaceholder={m.ws_search_sync()}
+					placeholder={m.ws_no_sync()}
+					aria-label={m.nav_sync()}
 					class="min-w-0 flex-1"
 					disabled={syncOptions.length === 0}
 					options={syncOptions}
@@ -161,8 +162,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="New sync workspace"
-					tooltip="New sync workspace"
+					aria-label={m.ws_new_sync_tip()}
+					tooltip={m.ws_new_sync_tip()}
 					onclick={() => store.createSyncWorkspace()}
 				>
 					<PhIcon name="plus" size={15} />
@@ -172,8 +173,8 @@
 					size="sm"
 					iconOnly
 					disabled={!store.activeSyncWorkspace}
-					aria-label="Sync workspace settings"
-					tooltip="Sync workspace & directories"
+					aria-label={m.ws_sync_settings_tip()}
+					tooltip={m.ws_sync_settings_tip()}
 					onclick={() => onOpenSyncSettings?.()}
 				>
 					<PhIcon name="sliders" size={15} />
@@ -184,9 +185,9 @@
 				<Select
 					size="sm"
 					searchable
-					searchPlaceholder="Search database workspaces…"
-					placeholder="No workspaces"
-					aria-label="Database workspace"
+					searchPlaceholder={m.ws_search_db()}
+					placeholder={m.ws_no_db()}
+					aria-label={m.nav_database()}
 					class="min-w-0 flex-1"
 					disabled={dbWorkspaceOptions.length === 0}
 					options={dbWorkspaceOptions}
@@ -197,8 +198,8 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
-					aria-label="New database workspace"
-					tooltip="New database workspace"
+					aria-label={m.ws_new_db_tip()}
+					tooltip={m.ws_new_db_tip()}
 					onclick={() => store.openCreateDbWorkspaceModal()}
 				>
 					<PhIcon name="plus" size={15} />
@@ -208,8 +209,8 @@
 					size="sm"
 					iconOnly
 					disabled={!store.activeExportWorkspace}
-					aria-label="Configure workspace connections"
-					tooltip="Configure workspace connections"
+					aria-label={m.ws_db_settings_tip()}
+					tooltip={m.ws_db_settings_tip()}
 					onclick={() => store.openEditDbWorkspaceModal()}
 				>
 					<PhIcon name="sliders" size={15} />

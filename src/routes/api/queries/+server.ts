@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { previewCredentialQuery } from '$lib/server/engines/query-runner';
 import {
@@ -36,14 +37,14 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ ok: true, ...preview });
 		}
 		if (!body.id) {
-			return json({ error: 'Query id is required' }, { status: 400 });
+			return json({ error: i18n.api_err_queries_id_req() }, { status: 400 });
 		}
 		const workspace = await loadWorkspace();
 		const query = await duplicateQueryFile(body.id, workspace.settings.dataDir);
 		return json({ ok: true, query });
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Failed to run query operation' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_queries_op_failed() },
 			{ status: 400 }
 		);
 	}

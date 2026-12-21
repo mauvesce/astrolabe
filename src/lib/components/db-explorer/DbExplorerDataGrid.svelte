@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
@@ -134,17 +135,17 @@
 	} {
 		const trimmed = raw.trim();
 		if (!trimmed) return { date: '', time: '', tz: '', useT: false };
-		const m = trimmed.match(
+		const match = trimmed.match(
 			/^(\d{4}-\d{2}-\d{2})(?:([T ])(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i
 		);
-		if (m) {
-			const rawTime = m[3] || '';
+		if (match) {
+			const rawTime = match[3] || '';
 			const time = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
 			return {
-				date: m[1],
+				date: match[1],
 				time,
-				tz: m[4] || '',
-				useT: m[2]?.toUpperCase() === 'T'
+				tz: match[4] || '',
+				useT: match[2]?.toUpperCase() === 'T'
 			};
 		}
 		const d = new Date(trimmed);
@@ -975,7 +976,7 @@
 
 	function hideColumn(colName: string) {
 		if (orderedColumns.length <= 1) {
-			explorer.showToast('At least one column must remain visible', 'info');
+			explorer.showToast(m.dbe_grid_min_one_col(), 'info');
 			return;
 		}
 		const current = tab.hiddenColumns ?? [];
@@ -1065,7 +1066,9 @@
 		});
 		await copyText(
 			lines.join('\n'),
-			`Copied ${lines.length} value${lines.length === 1 ? '' : 's'} from ${col.name}`
+			lines.length === 1
+				? m.dbe_grid_copied_vals_one({ col: col.name })
+				: m.dbe_grid_copied_vals_other({ count: String(lines.length), col: col.name })
 		);
 	}
 
@@ -1082,7 +1085,7 @@
 					: typeof val === 'object'
 						? JSON.stringify(val)
 						: String(val);
-			await copyText(text, 'Copied value');
+			await copyText(text, m.dbe_grid_copied_value());
 			return;
 		}
 
@@ -1106,10 +1109,15 @@
 				},
 				explorer.copyScripts
 			);
-			await copyText(text, `Copied ${targetRows.length} row${targetRows.length === 1 ? '' : 's'} as ${label}`);
+			await copyText(
+				text,
+				targetRows.length === 1
+					? m.dbe_grid_copied_rows_one({ label })
+					: m.dbe_grid_copied_rows_other({ count: String(targetRows.length), label })
+			);
 		} catch (err) {
 			explorer.showToast(
-				err instanceof Error ? err.message : 'Failed to format copied selection',
+				err instanceof Error ? err.message : m.dbe_grid_format_failed(),
 				'error'
 			);
 		}
@@ -1208,7 +1216,7 @@
 			await navigator.clipboard?.writeText(text);
 			explorer.showToast(label, 'info');
 		} catch {
-			explorer.showToast('Clipboard unavailable', 'error');
+			explorer.showToast(m.dbe_fk_clipboard_unavailable(), 'error');
 		}
 	}
 
@@ -1299,7 +1307,7 @@
 				const clip = await navigator.clipboard?.readText();
 				if (clip !== undefined) {
 					explorer.stageCellEdit(tab.id, displayRows[rowIdx].__rowKey, orderedColumns[colIdx].name, clip);
-					explorer.showToast('Pasted clipboard value into cell', 'info');
+					explorer.showToast(m.dbe_grid_pasted_cell(), 'info');
 				}
 			} catch {
 				// clipboard read denied
@@ -1332,24 +1340,24 @@
 		</div>
 	{:else if !result}
 		{#if tab.kind === 'console'}
-			<EmptyState description="Run a query or select a table to view records." />
+			<EmptyState description={m.dbe_grid_empty_console()} />
 		{:else}
-			<EmptyState description="Results have not been fetched yet.">
+			<EmptyState description={m.dbe_grid_empty_not_fetched()}>
 				<Button
 					size="sm"
 					variant="primary"
 					onclick={() => void explorer.runTabQuery(tab.id)}
 				>
 					<PhIcon name="play" size={13} />
-					<span>Get results</span>
+					<span>{m.dbe_grid_get_results()}</span>
 				</Button>
 			</EmptyState>
 		{/if}
 	{:else if displayRows.length === 0}
 		<EmptyState
 			description={tab.whereClause.trim()
-				? `No records matched WHERE ${tab.whereClause}.`
-				: 'This table has no rows yet.'}
+				? m.dbe_grid_no_match_where({ clause: tab.whereClause })
+				: m.dbe_grid_empty_table()}
 		>
 			{#if tab.whereClause.trim()}
 				<Button
@@ -1359,12 +1367,12 @@
 						void explorer.runTabQuery(tab.id, true);
 					}}
 				>
-					Clear filter
+					{m.dbe_insp_clear_filter()}
 				</Button>
 			{:else if editable}
 				<Button size="sm" variant="primary" onclick={() => explorer.addBlankRow(tab.id)}>
 					<PhIcon name="plus" size={14} />
-					<span>Insert first row</span>
+					<span>{m.dbe_grid_insert_first_row()}</span>
 				</Button>
 			{/if}
 		</EmptyState>
@@ -1377,7 +1385,7 @@
 			style="contain: layout style;"
 			tabindex="0"
 			role="grid"
-			aria-label={`${tab.objectName} data grid`}
+			aria-label={m.dbe_grid_aria({ name: tab.objectName })}
 			onkeydown={handleGridKeydown}
 		>
 			<table class="w-max min-w-full table-fixed border-collapse text-left text-[12.5px] tabular-nums">
@@ -1390,11 +1398,14 @@
 							<button
 								type="button"
 								data-col-picker-trigger
-								aria-label="Manage visible columns"
+								aria-label={m.dbe_grid_manage_cols_aria()}
 								aria-expanded={colPickerOpen}
 								data-tip={hiddenColumnCount > 0
-									? `Columns (${orderedColumns.length}/${allOrderedColumns.length} visible)`
-									: `Columns (${allOrderedColumns.length})`}
+									? m.dbe_grid_cols_visible_tip({
+											visible: String(orderedColumns.length),
+											total: String(allOrderedColumns.length)
+										})
+									: m.dbe_grid_cols_count_tip({ count: String(allOrderedColumns.length) })}
 								class="flex h-7 w-full items-center justify-center rounded-r1 transition-[background-color,color,transform] duration-100 ease-ui active:scale-[0.95] {colPickerOpen ||
 								hiddenColumnCount > 0
 									? 'bg-acc-soft text-acc'
@@ -1461,15 +1472,15 @@
 												? 'text-acc opacity-100'
 												: 'text-ink-subtle opacity-0 hover:text-ink group-hover/th:opacity-100 focus-visible:opacity-100'}"
 											aria-label={sortDir === 'ASC'
-												? `Sort ${col.name} descending`
+												? m.dbe_grid_sort_desc_aria({ col: col.name })
 												: sortDir === 'DESC'
-													? `Clear sort on ${col.name}`
-													: `Sort ${col.name} ascending`}
+													? m.dbe_grid_clear_sort_aria({ col: col.name })
+													: m.dbe_grid_sort_asc_aria({ col: col.name })}
 											data-tip={sortDir === 'ASC'
-												? 'Sorted ASC (click for DESC)'
+												? m.dbe_grid_sorted_asc_tip()
 												: sortDir === 'DESC'
-													? 'Sorted DESC (click to clear)'
-													: 'Sort column'}
+													? m.dbe_grid_sorted_desc_tip()
+													: m.dbe_grid_sort_col_tip()}
 											onclick={(e) => {
 												e.stopPropagation();
 												cycleSort(col.name);
@@ -1578,7 +1589,7 @@
 												mono
 												class="w-full bg-sheet shadow-inset-focus-plain"
 												value={editingCell.isNull || editingCell.isDefault ? '' : editingCell.draft}
-												aria-label={`Edit ${col.name} date`}
+												aria-label={m.dbe_insp_edit_date_aria({ col: col.name })}
 												oninput={(e: Event) => {
 													if (!editingCell) return;
 													const v = (e.currentTarget as HTMLInputElement).value;
@@ -1662,7 +1673,7 @@
 												? 'group-hover/cell:underline group-hover/cell:decoration-acc/50 group-hover/cell:underline-offset-2'
 												: ''}"
 											title={isDefault && col.defaultValue
-												? `Schema default: ${col.defaultValue}`
+												? m.dbe_grid_schema_default_title({ val: col.defaultValue })
 												: undefined}
 										>
 											{formatCellPreview(val, isDefault)}
@@ -1679,8 +1690,12 @@
 													<button
 														type="button"
 														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-acc shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover active:scale-[0.97]"
-														aria-label={`Open ${fkTarget.refTable} filtered`}
-														data-tip={`Open ${fkTarget.refTable} (${fkTarget.refColumn} = ${formatCellPreview(val)})`}
+														aria-label={m.dbe_grid_open_fk_filtered_aria({ table: fkTarget.refTable })}
+														data-tip={m.dbe_grid_open_fk_filtered_tip({
+															table: fkTarget.refTable,
+															col: fkTarget.refColumn,
+															val: formatCellPreview(val)
+														})}
 														onclick={(e) => {
 															e.stopPropagation();
 															cancelFkHoverIntent(true);
@@ -1694,8 +1709,8 @@
 													<button
 														type="button"
 														class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-acc active:scale-[0.97]"
-														aria-label={`Inspect ${col.name} value`}
-														data-tip={`Open ${inferredFmt.toUpperCase()} field viewer`}
+														aria-label={m.dbe_grid_inspect_val_aria({ col: col.name })}
+														data-tip={m.dbe_grid_open_fmt_viewer_tip({ fmt: inferredFmt.toUpperCase() })}
 														onclick={(e) => {
 															e.stopPropagation();
 															explorer.openInspector({
@@ -1712,8 +1727,8 @@
 												<button
 													type="button"
 													class="flex h-5 w-5 items-center justify-center rounded bg-sheet text-ink-muted shadow-elev-s transition-[background-color,color,transform] duration-150 ease-ui hover:bg-sheet-hover hover:text-ink active:scale-[0.97]"
-													aria-label="Cell actions"
-													data-tip="Cell menu"
+													aria-label={m.dbe_grid_cell_actions_aria()}
+													data-tip={m.dbe_grid_cell_menu_tip()}
 													onclick={(e) =>
 														openCellContextMenu(e, row.__rowKey, col.name, e.currentTarget)}
 												>
@@ -1726,7 +1741,7 @@
 									{#if modified}
 										<span
 											class="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-warn"
-											title="Modified (pending commit)"
+											title={m.dbe_grid_modified_pending_title()}
 										></span>
 									{/if}
 								</td>
@@ -1748,7 +1763,7 @@
 			in:subtleShift={MENU_IN}
 			out:subtleShift={MENU_OUT}
 			role="toolbar"
-			aria-label={`${activeEditCol.name} edit actions`}
+			aria-label={m.dbe_grid_edit_actions_aria({ col: activeEditCol.name })}
 			class="fixed z-[60] flex flex-col gap-1.5 rounded-r2 bg-sheet p-1.5 shadow-pop"
 			style:top="{floatingBarPos.top}px"
 			style:left="{floatingBarPos.left}px"
@@ -1763,7 +1778,7 @@
 						mono
 						class="min-w-[126px] flex-1"
 						value={activeEdit.datePart}
-						aria-label={`${activeEditCol.name} date`}
+						aria-label={m.dbe_grid_col_date_aria({ col: activeEditCol.name })}
 						oninput={(e: Event) => {
 							if (!editingCell) return;
 							const nextDate = (e.currentTarget as HTMLInputElement).value;
@@ -1800,7 +1815,7 @@
 						mono
 						class="w-[106px] shrink-0"
 						value={activeEdit.timePart}
-						aria-label={`${activeEditCol.name} time`}
+						aria-label={m.dbe_grid_col_time_aria({ col: activeEditCol.name })}
 						oninput={(e: Event) => {
 							if (!editingCell) return;
 							const nextTime = (e.currentTarget as HTMLInputElement).value;
@@ -1845,7 +1860,7 @@
 							<button
 								type="button"
 								class="inline-flex h-6 items-center gap-1 rounded-r1 bg-field px-2 text-[11px] font-medium text-ink-muted shadow-inset-fline transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97]"
-								data-tip="Set cell value to NULL"
+								data-tip={m.dbe_grid_set_null_tip()}
 								onmousedown={(e) => e.preventDefault()}
 								onclick={() => commitInlineEdit({ isNull: true, isDefault: false })}
 							>
@@ -1857,8 +1872,10 @@
 								type="button"
 								class="inline-flex h-6 items-center gap-1 rounded-r1 bg-field px-2 text-[11px] font-medium text-ink-muted shadow-inset-fline transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.97]"
 								data-tip={activeEdit.isNewRow
-									? `Reset to <default>${activeEditCol.defaultValue ? ` (${activeEditCol.defaultValue})` : ''}`
-									: 'Clear value'}
+									? m.dbe_insp_reset_default_tip({
+											def: activeEditCol.defaultValue ? ` (${activeEditCol.defaultValue})` : ''
+										})
+									: m.dbe_insp_clear_value_tip()}
 								onmousedown={(e) => e.preventDefault()}
 								onclick={() => {
 									if (editingCell?.isNewRow) {
@@ -1873,7 +1890,7 @@
 									}
 								}}
 							>
-								<span>Clear</span>
+								<span>{m.db_mig_clear()}</span>
 							</button>
 						{/if}
 					</div>
@@ -1914,10 +1931,10 @@
 			widthClass="w-56"
 			class="max-h-[calc(100vh-16px)] overflow-y-auto"
 			ariaLabel={activeCtx.kind === 'cell'
-				? 'Cell context menu'
+				? m.dbe_grid_ctx_cell_aria()
 				: activeCtx.kind === 'column'
-					? 'Column context menu'
-					: 'Row context menu'}
+					? m.dbe_grid_ctx_col_aria()
+					: m.dbe_grid_ctx_row_aria()}
 		>
 			{#if activeCtx.kind === 'column' && targetCol}
 				{@const colSortDir = getSortDir(targetCol.name)}
@@ -1932,7 +1949,7 @@
 					}}
 				>
 					<PhIcon name="columns" size={14} class="text-ink-muted" />
-					<span>Select column</span>
+					<span>{m.dbe_grid_select_col()}</span>
 				</button>
 				<button
 					type="button"
@@ -1945,7 +1962,7 @@
 					}}
 				>
 					<PhIcon name="copy" size={14} class="text-ink-muted" />
-					<span>Copy column values</span>
+					<span>{m.dbe_grid_copy_col_vals()}</span>
 				</button>
 				<button
 					type="button"
@@ -1953,11 +1970,11 @@
 					onclick={() => {
 						const colName = targetCol.name;
 						ctxMenu = null;
-						void copyText(colName, 'Copied column name');
+						void copyText(colName, m.dbe_grid_copied_col_name());
 					}}
 				>
 					<PhIcon name="text-t" size={14} class="text-ink-muted" />
-					<span>Copy column name</span>
+					<span>{m.dbe_grid_copy_col_name()}</span>
 				</button>
 
 				{#if onSortColumn}
@@ -1974,7 +1991,7 @@
 						}}
 					>
 						<PhIcon name="arrow-up" size={14} class={colSortDir === 'ASC' ? 'text-acc' : 'text-ink-muted'} />
-						<span>Sort ascending</span>
+						<span>{m.dbe_grid_sort_asc()}</span>
 					</button>
 					<button
 						type="button"
@@ -1988,7 +2005,7 @@
 						}}
 					>
 						<PhIcon name="arrow-down" size={14} class={colSortDir === 'DESC' ? 'text-acc' : 'text-ink-muted'} />
-						<span>Sort descending</span>
+						<span>{m.dbe_grid_sort_desc()}</span>
 					</button>
 					{#if colSortDir}
 						<button
@@ -2001,7 +2018,7 @@
 							}}
 						>
 							<PhIcon name="x" size={14} class="text-ink-muted" />
-							<span>Clear sort</span>
+							<span>{m.dbe_grid_clear_sort()}</span>
 						</button>
 					{/if}
 				{/if}
@@ -2018,7 +2035,7 @@
 					}}
 				>
 					<PhIcon name="eye-slash" size={14} class="text-ink-muted" />
-					<span>Hide column</span>
+					<span>{m.dbe_grid_hide_col()}</span>
 				</button>
 				{#if hiddenCount > 0}
 					<button
@@ -2030,7 +2047,7 @@
 						}}
 					>
 						<PhIcon name="eye" size={14} />
-						<span>Show all hidden ({hiddenCount})</span>
+						<span>{m.dbe_grid_show_all_hidden({ count: String(hiddenCount) })}</span>
 					</button>
 				{/if}
 			{:else if activeCtx.kind === 'cell' && targetRow && targetCol}
@@ -2054,7 +2071,7 @@
 						}}
 					>
 						<PhIcon name="link-simple" size={14} class="shrink-0 text-acc" />
-						<span class="truncate">Inspect related {fkTarget.refTable}…</span>
+						<span class="truncate">{m.dbe_grid_inspect_related({ table: fkTarget.refTable })}</span>
 					</button>
 					<button
 						type="button"
@@ -2063,7 +2080,7 @@
 						onclick={() => openFkFilteredTab(targetCol, cellVal)}
 					>
 						<PhIcon name="arrow-square-out" size={14} class="shrink-0 text-ink-muted" />
-						<span class="truncate">Open {fkTarget.refTable} filtered</span>
+						<span class="truncate">{m.dbe_grid_open_fk_filtered_aria({ table: fkTarget.refTable })}</span>
 					</button>
 					<div class="my-1 h-px bg-line"></div>
 				{/if}
@@ -2084,7 +2101,7 @@
 					}}
 				>
 					<PhIcon name="arrows-out-simple" size={14} class="text-ink-muted" />
-					<span>Inspect / edit field…</span>
+					<span>{m.dbe_grid_inspect_edit_field()}</span>
 				</button>
 				<button
 					type="button"
@@ -2100,7 +2117,7 @@
 					}}
 				>
 					<PhIcon name="rows" size={14} class="text-ink-muted" />
-					<span>Inspect full row…</span>
+					<span>{m.dbe_grid_inspect_full_row()}</span>
 				</button>
 				<button
 					type="button"
@@ -2112,11 +2129,11 @@
 								? 'NULL'
 								: String(cellVal);
 						ctxMenu = null;
-						void copyText(txt, 'Copied value');
+						void copyText(txt, m.dbe_grid_copied_value());
 					}}
 				>
 					<PhIcon name="copy" size={14} class="text-ink-muted" />
-					<span>Copy value</span>
+					<span>{m.dbe_insp_copy_value_tip()}</span>
 				</button>
 				<button
 					type="button"
@@ -2124,11 +2141,11 @@
 					onclick={() => {
 						const lit = cellIsDefault ? 'DEFAULT' : formatSqlLiteral(cellVal);
 						ctxMenu = null;
-						void copyText(lit, 'Copied SQL literal');
+						void copyText(lit, m.dbe_grid_copied_sql_literal());
 					}}
 				>
 					<PhIcon name="code" size={14} class="text-ink-muted" />
-					<span>Copy as SQL literal</span>
+					<span>{m.dbe_grid_copy_sql_literal()}</span>
 				</button>
 
 				{#if onApplyFilterClause && !cellIsDefault}
@@ -2146,7 +2163,7 @@
 						}}
 					>
 						<PhIcon name="funnel" size={14} class="text-ink-muted" />
-						<span>Filter by this value</span>
+						<span>{m.dbe_grid_filter_by_val()}</span>
 					</button>
 					<button
 						type="button"
@@ -2161,7 +2178,7 @@
 						}}
 					>
 						<PhIcon name="funnel-x" size={14} class="text-ink-muted" />
-						<span>Exclude this value</span>
+						<span>{m.dbe_grid_exclude_val()}</span>
 					</button>
 				{/if}
 
@@ -2179,7 +2196,7 @@
 							}}
 						>
 							<PhIcon name="prohibit" size={14} class="text-ink-muted" />
-							<span>Set NULL</span>
+							<span>{m.dbe_insp_set_null()}</span>
 						</button>
 					{/if}
 					{#if targetRow.__isNew && hasSchemaDefault(targetCol)}
@@ -2194,7 +2211,7 @@
 							}}
 						>
 							<PhIcon name="arrow-counter-clockwise" size={14} class="text-ink-muted" />
-							<span>Use &lt;default&gt;</span>
+							<span>{m.dbe_grid_use_default()}</span>
 						</button>
 					{/if}
 					{#if isCellModified(targetRow, targetCol.name)}
@@ -2209,7 +2226,7 @@
 							}}
 						>
 							<PhIcon name="arrow-u-up-left" size={14} class="text-ink-muted" />
-							<span>Revert cell change</span>
+							<span>{m.dbe_grid_revert_cell()}</span>
 						</button>
 					{/if}
 				{/if}
@@ -2217,7 +2234,7 @@
 				<!-- Row Actions (accessible from any cell right-click) -->
 				<div class="my-1 h-px bg-line"></div>
 				<div class="px-2 pb-0.5 pt-0.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-subtle">
-					Row
+					{m.dbe_grid_row_section()}
 				</div>
 				<button
 					type="button"
@@ -2225,11 +2242,11 @@
 					onclick={() => {
 						const json = buildRowJson(targetRow);
 						ctxMenu = null;
-						void copyText(json, 'Copied row as JSON');
+						void copyText(json, m.dbe_grid_copied_row_json());
 					}}
 				>
 					<PhIcon name="brackets-curly" size={14} class="text-ink-muted" />
-					<span>Copy row as JSON</span>
+					<span>{m.dbe_grid_copy_row_json()}</span>
 				</button>
 				<button
 					type="button"
@@ -2237,11 +2254,11 @@
 					onclick={() => {
 						const sql = buildRowInsertSql(targetRow);
 						ctxMenu = null;
-						void copyText(sql, 'Copied INSERT SQL');
+						void copyText(sql, m.dbe_grid_copied_insert_sql());
 					}}
 				>
 					<PhIcon name="code" size={14} class="text-ink-muted" />
-					<span>Copy as INSERT SQL</span>
+					<span>{m.dbe_grid_copy_insert_sql()}</span>
 				</button>
 				{#if editable}
 					{@const rowKeysToDelete =
@@ -2258,7 +2275,7 @@
 						}}
 					>
 						<PhIcon name="copy-simple" size={14} class="text-ink-muted" />
-						<span>Duplicate row</span>
+						<span>{m.dbe_grid_duplicate_row()}</span>
 					</button>
 					<button
 						type="button"
@@ -2271,10 +2288,10 @@
 						<PhIcon name="trash" size={14} />
 						<span>
 							{rowKeysToDelete.length > 1
-								? `Delete ${rowKeysToDelete.length} selected rows`
+								? m.dbe_grid_delete_rows_count({ count: String(rowKeysToDelete.length) })
 								: isRowDeleted(targetRow)
-									? 'Undo delete row'
-									: 'Delete row'}
+									? m.dbe_grid_undo_delete_row()
+									: m.dbe_grid_delete_row()}
 						</span>
 					</button>
 				{/if}
@@ -2293,7 +2310,7 @@
 					}}
 				>
 					<PhIcon name="arrows-out-simple" size={14} class="text-ink-muted" />
-					<span>Inspect / edit full row</span>
+					<span>{m.dbe_grid_inspect_edit_row()}</span>
 				</button>
 				<button
 					type="button"
@@ -2301,11 +2318,11 @@
 					onclick={() => {
 						const json = buildRowJson(targetRow);
 						ctxMenu = null;
-						void copyText(json, 'Copied row as JSON');
+						void copyText(json, m.dbe_grid_copied_row_json());
 					}}
 				>
 					<PhIcon name="brackets-curly" size={14} class="text-ink-muted" />
-					<span>Copy row as JSON</span>
+					<span>{m.dbe_grid_copy_row_json()}</span>
 				</button>
 				<button
 					type="button"
@@ -2313,11 +2330,11 @@
 					onclick={() => {
 						const sql = buildRowInsertSql(targetRow);
 						ctxMenu = null;
-						void copyText(sql, 'Copied INSERT SQL');
+						void copyText(sql, m.dbe_grid_copied_insert_sql());
 					}}
 				>
 					<PhIcon name="code" size={14} class="text-ink-muted" />
-					<span>Copy as INSERT SQL</span>
+					<span>{m.dbe_grid_copy_insert_sql()}</span>
 				</button>
 				{#if editable}
 					<div class="my-1 h-px bg-line"></div>
@@ -2331,7 +2348,7 @@
 						}}
 					>
 						<PhIcon name="copy-simple" size={14} class="text-ink-muted" />
-						<span>Duplicate row</span>
+						<span>{m.dbe_grid_duplicate_row()}</span>
 					</button>
 					<button
 						type="button"
@@ -2343,7 +2360,7 @@
 						}}
 					>
 						<PhIcon name="trash" size={14} />
-						<span>{isRowDeleted(targetRow) ? 'Undo delete row' : 'Delete row'}</span>
+						<span>{isRowDeleted(targetRow) ? m.dbe_grid_undo_delete_row() : m.dbe_grid_delete_row()}</span>
 					</button>
 				{/if}
 			{/if}
@@ -2357,12 +2374,12 @@
 			position={colPickerPos}
 			widthClass="w-72"
 			triggerAttr="data-col-picker-trigger"
-			ariaLabel="Manage visible columns"
+			ariaLabel={m.dbe_grid_manage_cols_aria()}
 			class="!p-2"
 		>
 			<div class="mb-2 flex items-center justify-between gap-2 px-0.5">
 				<div class="flex items-center gap-1.5">
-					<span class="text-[11.5px] font-semibold text-ink-strong">Columns</span>
+					<span class="text-[11.5px] font-semibold text-ink-strong">{m.dbe_schema_col_label_default()}</span>
 					<span class="font-mono text-[11px] tabular-nums text-ink-subtle">
 						{orderedColumns.length}/{allOrderedColumns.length}
 					</span>
@@ -2374,7 +2391,7 @@
 							class="rounded-r1 px-1.5 py-0.5 text-[11px] text-ink-muted transition-colors duration-100 ease-ui hover:bg-hover hover:text-ink-strong"
 							onclick={showOnlyPrimaryKeys}
 						>
-							PK only
+							{m.dbe_grid_pk_only()}
 						</button>
 					{/if}
 					{#if hiddenColumnCount > 0}
@@ -2383,7 +2400,7 @@
 							class="rounded-r1 px-1.5 py-0.5 text-[11px] font-medium text-acc transition-colors duration-100 ease-ui hover:bg-acc-soft"
 							onclick={showAllColumns}
 						>
-							Show all
+							{m.dbe_modal_show_all()}
 						</button>
 					{/if}
 				</div>
@@ -2393,15 +2410,15 @@
 				bind:value={colPickerQuery}
 				bind:inputEl={colPickerInputEl}
 				size="sm"
-				placeholder="Filter columns…"
-				ariaLabel="Filter columns"
+				placeholder={m.dbe_grid_filter_cols_placeholder()}
+				ariaLabel={m.dbe_insp_filter_cols_aria()}
 				class="mb-1.5"
 			/>
 
 			<div class="max-h-[300px] overflow-y-auto pr-0.5">
 				{#if filteredPickerColumns.length === 0}
 					<div class="px-2 py-5 text-center text-xs text-ink-subtle">
-						No columns matching "{colPickerQuery.trim()}"
+						{m.dbe_grid_no_cols_matching({ query: colPickerQuery.trim() })}
 					</div>
 				{:else}
 					<div class="flex flex-col gap-0.5">
@@ -2444,8 +2461,8 @@
 								<button
 									type="button"
 									class="flex h-5 w-5 shrink-0 items-center justify-center rounded-r1 text-ink-subtle opacity-0 transition-[background-color,color,opacity] duration-100 ease-ui hover:bg-sheet-hover hover:text-acc group-hover/colrow:opacity-100 focus-visible:opacity-100"
-									aria-label={`Jump to ${col.name}`}
-									data-tip="Jump to column"
+									aria-label={m.dbe_grid_jump_col_aria({ col: col.name })}
+									data-tip={m.dbe_grid_jump_col_tip()}
 									onclick={() => scrollColumnIntoView(col.name)}
 								>
 									<PhIcon name="arrow-right" size={11} />

@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type { SqlEngine } from '$lib/types/workspace';
 import { MysqlDriver } from './mysql';
 import { PostgresDriver } from './postgres';
@@ -12,7 +13,7 @@ export function registerSqlDriver(driver: SqlDriver): void {
 export function getSqlDriver(engine: SqlEngine): SqlDriver {
 	const driver = registry.get(engine);
 	if (!driver) {
-		throw new Error(`No SQL driver registered for engine "${engine}".`);
+		throw new Error(i18n.srv_db_no_driver({ engine }));
 	}
 	return driver;
 }

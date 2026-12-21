@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import * as i18n from '$lib/paraglide/messages';
 import path from 'node:path';
 import { APP_VERSION } from '$lib/app-version';
 import { getAppConfigDir } from '$lib/server/workspace/config';
@@ -501,13 +502,13 @@ export async function checkForUpdates(): Promise<UpdaterState> {
 		});
 
 		if (!res.ok) {
-			throw new Error(`GitHub API returned HTTP ${res.status}`);
+			throw new Error(i18n.srv_upd_github_http({ status: res.status }));
 		}
 
 		const data = (await res.json()) as GitHubReleaseResponse;
 		const tag = String(data.tag_name || '').trim();
 		if (!tag) {
-			throw new Error('Could not determine latest release version from GitHub.');
+			throw new Error(i18n.srv_upd_no_version());
 		}
 
 		const version = tag.replace(/^v/i, '');
@@ -575,7 +576,7 @@ export async function checkForUpdates(): Promise<UpdaterState> {
 			...state,
 			phase: 'error',
 			checkedAt: new Date().toISOString(),
-			error: err instanceof Error ? err.message : 'Failed to check for updates'
+			error: err instanceof Error ? err.message : i18n.store_upd_err_check()
 		};
 		return getUpdaterState();
 	}
@@ -589,7 +590,7 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 				: state.installMethod === 'gentoo-ebuild'
 					? 'Update via the Gentoo ebuild (emerge -av app-misc/astrolabe-bin).'
 					: 'Update via the .deb installer (install.sh --deb).';
-		throw new Error(`Astrolabe is managed by your system package manager. ${hint}`);
+		throw new Error(i18n.srv_upd_pkg_managed({ hint }));
 	}
 	if (activeDownloadPromise) return activeDownloadPromise;
 
@@ -601,7 +602,7 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 		state = {
 			...state,
 			phase: 'error',
-			error: `No downloadable release asset found for ${process.platform}/${process.arch}.`
+			error: i18n.srv_upd_no_asset({ platform: process.platform, arch: process.arch })
 		};
 		return getUpdaterState();
 	}
@@ -629,7 +630,7 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 			});
 
 			if (!res.ok || !res.body) {
-				throw new Error(`Failed to download update (HTTP ${res.status}).`);
+				throw new Error(i18n.srv_upd_download_http({ status: res.status }));
 			}
 
 			const contentLength = Number.parseInt(res.headers.get('content-length') || '', 10);
@@ -700,7 +701,7 @@ export async function downloadUpdate(): Promise<UpdaterState> {
 			state = {
 				...state,
 				phase: 'error',
-				error: err instanceof Error ? err.message : 'Failed to download update'
+				error: err instanceof Error ? err.message : i18n.store_upd_err_download()
 			};
 			return getUpdaterState();
 		} finally {
@@ -758,7 +759,7 @@ function spawnDetachedInstallScript(scriptPath: string): void {
 
 export async function installUpdateNow(): Promise<UpdaterState> {
 	if (!state.stagedFilePath || !state.release) {
-		throw new Error('No downloaded update is ready to install.');
+		throw new Error(i18n.srv_upd_none_ready());
 	}
 
 	const pendingPath = await writePendingInstallScript(

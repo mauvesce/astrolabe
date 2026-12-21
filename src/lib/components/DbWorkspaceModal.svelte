@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, Checkbox, Field, Input, Modal, SearchInput } from './ui';
@@ -59,12 +60,12 @@
 	});
 
 	function toggleConnection(connId: string) {
-		const m = store.dbWorkspaceModal;
-		if (!m) return;
-		if (m.connectionIds.includes(connId)) {
-			m.connectionIds = m.connectionIds.filter((id) => id !== connId);
+		const modal = store.dbWorkspaceModal;
+		if (!modal) return;
+		if (modal.connectionIds.includes(connId)) {
+			modal.connectionIds = modal.connectionIds.filter((id) => id !== connId);
 		} else {
-			m.connectionIds = [...m.connectionIds, connId];
+			modal.connectionIds = [...modal.connectionIds, connId];
 		}
 	}
 
@@ -72,10 +73,10 @@
 	let initialSnapshot = $state<string>('');
 
 	$effect(() => {
-		const m = store.dbWorkspaceModal;
-		if (m?.open) {
+		const modal = store.dbWorkspaceModal;
+		if (modal?.open) {
 			initialSnapshot = untrack(() =>
-				JSON.stringify({ name: m.name, connectionIds: [...m.connectionIds].sort() })
+				JSON.stringify({ name: modal.name, connectionIds: [...modal.connectionIds].sort() })
 			);
 		} else {
 			initialSnapshot = '';
@@ -83,10 +84,10 @@
 	});
 
 	let isDirty = $derived.by(() => {
-		const m = store.dbWorkspaceModal;
-		if (!m?.open) return false;
+		const modal = store.dbWorkspaceModal;
+		if (!modal?.open) return false;
 		return (
-			JSON.stringify({ name: m.name, connectionIds: [...m.connectionIds].sort() }) !==
+			JSON.stringify({ name: modal.name, connectionIds: [...modal.connectionIds].sort() }) !==
 			initialSnapshot
 		);
 	});
@@ -102,20 +103,23 @@
 	<Modal
 		bind:this={modalRef}
 		open={true}
-		title={wm.mode === 'create' ? 'New database workspace' : wm.name || 'Edit workspace'}
+		title={wm.mode === 'create' ? m.db_ws_new_title() : wm.name || m.db_ws_edit_title()}
 		size="sm"
 		dirty={isDirty}
 		onClose={close}
 	>
 		<div class="space-y-3 p-5">
-			<Field label="Workspace name">
-				<Input placeholder="e.g. Production EU, Staging QA" bind:value={wm.name} />
+			<Field label={m.db_ws_name_label()}>
+				<Input placeholder={m.db_ws_name_placeholder()} bind:value={wm.name} />
 			</Field>
 
 			<div class="space-y-2">
 				<div class="flex items-center justify-between gap-2">
 					<span class="text-xs font-medium tabular-nums text-ink-muted">
-						Database connections ({wm.connectionIds.length} of {allConnections.length})
+						{m.db_ws_connections_count({
+							selected: String(wm.connectionIds.length),
+							total: String(allConnections.length)
+						})}
 					</span>
 					<div class="flex items-center gap-1">
 						<Button
@@ -123,10 +127,10 @@
 							size="xs"
 							onclick={() => (wm.connectionIds = allConnections.map((c) => c.id))}
 						>
-							All
+							{m.db_ws_all()}
 						</Button>
 						<Button variant="ghost" size="xs" onclick={() => (wm.connectionIds = [])}>
-							None
+							{m.db_ws_none()}
 						</Button>
 					</div>
 				</div>
@@ -135,14 +139,14 @@
 					<SearchInput
 						bind:value={connFilter}
 						size="sm"
-						placeholder="Filter connections…"
-						ariaLabel="Filter workspace connections"
+						placeholder={m.db_ws_filter_placeholder()}
+						ariaLabel={m.db_ws_filter_aria()}
 					/>
 				{/if}
 
 				<div class="max-h-60 divide-y divide-line overflow-y-auto rounded-r1 bg-field px-2.5">
 					{#if filteredConnections.length === 0}
-						<div class="py-4 text-center text-xs text-ink-muted">No matching connections.</div>
+						<div class="py-4 text-center text-xs text-ink-muted">{m.db_ws_no_matching()}</div>
 					{:else}
 						{#each filteredConnections as conn (conn.id)}
 							<label class="flex cursor-pointer items-center justify-between gap-2 py-2 text-xs">
@@ -155,7 +159,9 @@
 										<span class="block truncate font-medium text-ink">{conn.name}</span>
 										<span class="block truncate font-mono text-method tabular-nums text-ink-muted">
 											{conn.host}:{conn.port}{#if conn.dbCount !== undefined}
-												· {conn.dbCount} db{conn.dbCount === 1 ? '' : 's'}
+												{conn.dbCount === 1
+													? m.db_ws_db_count_one()
+													: m.db_ws_db_count_other({ count: String(conn.dbCount) })}
 											{/if}
 										</span>
 									</span>
@@ -185,12 +191,12 @@
 							}}
 						>
 							<PhIcon name="trash" size={14} />
-							<span>Delete</span>
+							<span>{m.common_delete()}</span>
 						</Button>
 					{/if}
 				</div>
 				<div class="flex items-center gap-2">
-					<Button onclick={() => modalRef?.requestClose()}>Cancel</Button>
+					<Button onclick={() => modalRef?.requestClose()}>{m.common_cancel()}</Button>
 					<Button
 						variant="primary"
 						disabled={!wm.name.trim()}
@@ -199,7 +205,7 @@
 							store.saveDbWorkspaceModal();
 						}}
 					>
-						{wm.mode === 'create' ? 'Create workspace' : 'Save changes'}
+						{wm.mode === 'create' ? m.db_ws_create_btn() : m.db_ws_save_btn()}
 					</Button>
 				</div>
 			</div>

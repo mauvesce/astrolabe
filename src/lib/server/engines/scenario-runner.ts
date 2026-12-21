@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	ApiDefinition,
 	CredentialDefinition,
@@ -65,7 +66,7 @@ async function executeEndpointWithOptionalTunnel(
 ) {
 	const endpoint = api.endpoints[endpointIndex] ?? api.endpoints[0];
 	if (!endpoint) {
-		throw new Error(`No endpoint found at index ${endpointIndex} on "${api.name}".`);
+		throw new Error(i18n.srv_scen_no_endpoint_idx({ index: endpointIndex, api: api.name }));
 	}
 
 	const isAdhoc = credSel.credentialId === 'q' && Boolean(credSel.adhocQueryId);
@@ -87,7 +88,7 @@ async function executeEndpointWithOptionalTunnel(
 		);
 		const ssh = sshConnections.find((c) => c.id === cred.via);
 		if (!ssh) {
-			throw new Error(`SSH connection "${cred.via}" not found.`);
+			throw new Error(i18n.srv_ssh_conn_not_found({ id: cred.via }));
 		}
 		const baseUrl = (api.base || api.wsdl || '').replace(
 			/\{([A-Za-z0-9_.-]+)\}/g,
@@ -124,15 +125,15 @@ async function executeDbAction(
 	currentStepData: unknown
 ): Promise<string> {
 	if (!action.connectionId) {
-		throw new Error('Database action has no database connection selected.');
+		throw new Error(i18n.srv_scen_db_no_conn());
 	}
 	if (!action.table?.trim()) {
-		throw new Error('Database action requires a target table name.');
+		throw new Error(i18n.srv_scen_db_no_table());
 	}
 
 	const validColumns = action.columns.filter((c) => c.key.trim().length > 0);
 	if (validColumns.length === 0) {
-		throw new Error(`Database action on "${action.table}" has no columns mapped.`);
+		throw new Error(i18n.srv_scen_db_no_cols({ table: action.table }));
 	}
 
 	return withDbConnection(workspace, action.connectionId, async ({ connection, driver, handle }) => {
@@ -150,7 +151,7 @@ async function executeDbAction(
 		if (action.mode === 'update') {
 			const keyCol = action.keyColumn.trim();
 			if (!keyCol) {
-				throw new Error(`Update action on "${action.table}" requires a key column.`);
+				throw new Error(i18n.srv_scen_upd_no_key({ table: action.table }));
 			}
 			const mapped: Record<string, unknown> = {};
 			for (const col of validColumns) {
@@ -160,7 +161,7 @@ async function executeDbAction(
 				.map((c) => c.key.trim())
 				.filter((k) => k !== keyCol);
 			if (setCols.length === 0) {
-				throw new Error(`Update action on "${action.table}" needs at least one non-key column.`);
+				throw new Error(i18n.srv_scen_upd_no_nonkey({ table: action.table }));
 			}
 
 			const setSql = setCols
@@ -216,12 +217,12 @@ export async function executeScenario(
 	const workspace = await loadWorkspace();
 	const scenario = workspace.scenarios.find((s) => s.id === scenarioId);
 	if (!scenario) {
-		throw new Error(`Scenario "${scenarioId}" not found.`);
+		throw new Error(i18n.srv_fs_scenario_not_found({ id: scenarioId }));
 	}
 
 	const api = workspace.apis.find((a) => a.id === scenario.api);
 	if (!api) {
-		throw new Error(`API "${scenario.api}" not found.`);
+		throw new Error(i18n.srv_fs_api_not_found({ id: scenario.api }));
 	}
 
 	const stepResults: ScenarioStepResult[] = [];
@@ -358,7 +359,7 @@ export async function executeScenario(
 			ok: false,
 			durationMs: Date.now() - startedAt,
 			steps: stepResults,
-			error: err instanceof Error ? err.message : 'Scenario execution failed'
+			error: err instanceof Error ? err.message : i18n.api_err_exec_scen_failed()
 		};
 	}
 }

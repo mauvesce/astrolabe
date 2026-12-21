@@ -1,6 +1,7 @@
 <script lang="ts">
   import { StateEffect, StateField } from "@codemirror/state";
   import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+  import * as m from "$lib/paraglide/messages";
   import {
     buildSqlSchemaCatalog,
     createSqlIntelligenceExtension,
@@ -249,8 +250,11 @@
     const options: StatementChooserOption[] = [
       {
         id: `stmt-${currentStmt.index}`,
-        label: `Statement ${currentStmt.index + 1}`,
-        scopeLabel: `Statement ${currentStmt.index + 1} of ${statements.length}`,
+        label: m.dbe_sql_statement_num({ num: String(currentStmt.index + 1) }),
+        scopeLabel: m.dbe_sql_statement_of({
+          num: String(currentStmt.index + 1),
+          total: String(statements.length),
+        }),
         preview: formatStatementPreview(currentStmt.text),
         sql: currentStmt.text,
         isCurrent: true,
@@ -260,8 +264,11 @@
         .filter((_, idx) => idx !== currentIdx)
         .map((s) => ({
           id: `stmt-${s.index}`,
-          label: `Statement ${s.index + 1}`,
-          scopeLabel: `Statement ${s.index + 1} of ${statements.length}`,
+          label: m.dbe_sql_statement_num({ num: String(s.index + 1) }),
+          scopeLabel: m.dbe_sql_statement_of({
+            num: String(s.index + 1),
+            total: String(statements.length),
+          }),
           preview: formatStatementPreview(s.text),
           sql: s.text,
           range: { from: s.from, to: s.to },
@@ -271,8 +278,8 @@
     if (mode === "run") {
       options.push({
         id: "all",
-        label: `All ${statements.length} statements`,
-        preview: "Run entire script sequentially",
+        label: m.dbe_sql_all_statements({ count: String(statements.length) }),
+        preview: m.dbe_sql_all_statements_preview(),
         sql: doc,
         isAll: true,
         range: {
@@ -388,7 +395,7 @@
           onRequestExport({
             format: opts?.format,
             sqlOverride: selectedSql,
-            scopeLabel: "Selected SQL",
+            scopeLabel: m.dbe_sql_selected_sql(),
           });
           return;
         }
@@ -408,7 +415,7 @@
       format: opts?.format,
       sqlOverride:
         statements[0]?.text ?? (tab.sql.trim() || tab.lastExecutedSql?.trim()),
-      scopeLabel: "Full query",
+      scopeLabel: m.sql_export_scope_full_query(),
     });
   }
 
@@ -479,15 +486,17 @@
     }
   });
 
-  const paramTypeOptions: Array<{
-    value: ExportQueryParam["type"];
-    label: string;
-    icon: string;
-  }> = [
-    { value: "text", label: "Text", icon: "text-t" },
-    { value: "number", label: "Number", icon: "hash" },
-    { value: "date", label: "Date", icon: "calendar-blank" },
-  ];
+  let paramTypeOptions = $derived<
+    Array<{
+      value: ExportQueryParam["type"];
+      label: string;
+      icon: string;
+    }>
+  >([
+    { value: "text", label: m.dbe_sql_param_text(), icon: "text-t" },
+    { value: "number", label: m.dbe_sql_param_number(), icon: "hash" },
+    { value: "date", label: m.dbe_sql_param_date(), icon: "calendar-blank" },
+  ]);
 
   function paramTypeMeta(type: ExportQueryParam["type"]) {
     return (
@@ -515,8 +524,8 @@
       /(?<![:'"a-zA-Z0-9_]):([a-zA-Z_][a-zA-Z0-9_]*)/g,
     );
     let added = false;
-    for (const m of matches) {
-      const name = m[1];
+    for (const match of matches) {
+      const name = match[1];
       if (!params.some((p) => p.name === name)) {
         const inferredType: ExportQueryParam["type"] = name.includes("date")
           ? "date"
@@ -614,16 +623,16 @@
           iconOnly={!hasSelection}
           disabled={tab.loading || !tab.sql.trim()}
           aria-label={hasSelection
-            ? "Execute selected SQL (Cmd+Enter)"
-            : "Execute SQL (Cmd+Enter)"}
+            ? m.dbe_sql_exec_selected_aria()
+            : m.dbe_sql_exec_aria()}
           tooltip={hasSelection
-            ? "Execute selected SQL (⌘↵)"
-            : "Execute SQL (⌘↵)"}
+            ? m.dbe_sql_exec_selected_tip()
+            : m.dbe_sql_exec_tip()}
           onclick={(e) => requestRunSql(e.currentTarget as HTMLElement)}
         >
           <PhIcon weight="fill" name="play" size={14} />
           {#if hasSelection}
-            <span class="toolbar-label-md">Run selection</span>
+            <span class="toolbar-label-md">{m.dbe_sql_run_selection()}</span>
           {/if}
         </Button>
 
@@ -632,8 +641,8 @@
           size="sm"
           iconOnly
           disabled={!tab.loading}
-          aria-label="Stop query"
-          tooltip="Stop execution"
+          aria-label={m.dbe_view_stop_query()}
+          tooltip={m.dbe_sql_stop_tip()}
           onclick={() => explorer.stopTabQuery(tab.id)}
         >
           <PhIcon name="stop" size={14} />
@@ -645,8 +654,8 @@
           iconOnly
           active={Boolean(tab.explainOpen)}
           disabled={tab.explainLoading || !tab.sql.trim()}
-          aria-label={hasSelection ? "Explain selected SQL" : "Explain query"}
-          tooltip={hasSelection ? "Explain selected SQL" : "Explain query"}
+          aria-label={hasSelection ? m.dbe_sql_explain_selected() : m.dbe_sql_explain_query()}
+          tooltip={hasSelection ? m.dbe_sql_explain_selected() : m.dbe_sql_explain_query()}
           onclick={(e) => requestExplainSql(e.currentTarget as HTMLElement)}
         >
           <PhIcon
@@ -669,8 +678,8 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="Format SQL"
-          tooltip="Format SQL"
+          aria-label={m.dbe_sql_format_sql()}
+          tooltip={m.dbe_sql_format_sql()}
           onclick={formatSqlBasic}
         >
           <PhIcon name="magic-wand" size={14} />
@@ -680,8 +689,8 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="Save query"
-          tooltip="Save query to sidebar"
+          aria-label={m.dbe_sql_save_query_aria()}
+          tooltip={m.dbe_sql_save_query_tip()}
           onclick={() => explorer.openSaveQueryModal(tab.id)}
         >
           <PhIcon name="floppy-disk" size={14} />
@@ -691,8 +700,8 @@
           variant="ghost"
           size="sm"
           iconOnly
-          aria-label="Clear editor"
-          tooltip="Clear SQL"
+          aria-label={m.dbe_sql_clear_editor_aria()}
+          tooltip={m.dbe_sql_clear_sql_tip()}
           onclick={() => (tab.sql = "")}
         >
           <PhIcon name="eraser" size={14} />
@@ -702,8 +711,8 @@
           variant="ghost"
           size="sm"
           active={showParamsPanel}
-          aria-label="Query parameters"
-          tooltip="Manage :param placeholders"
+          aria-label={m.dbe_sql_params_aria()}
+          tooltip={m.dbe_sql_params_tip()}
           onclick={toggleParamsPanel}
         >
           <PhIcon name="sliders-horizontal" size={14} />
@@ -729,7 +738,7 @@
         size="sm"
         searchable
         class="w-32 min-w-0 xl:w-40"
-        aria-label="Console connection"
+        aria-label={m.dbe_sql_conn_aria()}
         options={connOptions}
         value={tab.connectionId}
         onChange={(val) => {
@@ -754,7 +763,7 @@
         size="sm"
         searchable
         class="w-28 min-w-0 xl:w-36"
-        aria-label="Console database"
+        aria-label={m.dbe_sql_db_aria()}
         options={dbOptions}
         value={tab.database}
         onChange={(val) => (tab.database = val)}
@@ -764,12 +773,12 @@
         variant="ghost"
         iconOnly={true}
         disabled={!tab.connectionId || !tab.database || introspecting}
-        aria-label="Index for autocomplete"
+        aria-label={m.dbe_sb_index_tip()}
         tooltip={introspecting
-          ? "Indexing…"
+          ? m.dbe_sb_indexing()
           : cachedSqlEntry
-            ? `Autocomplete indexed (${cachedSqlTableCount} tables)`
-            : "Index for autocomplete"}
+            ? m.dbe_sql_indexed_tip({ count: String(cachedSqlTableCount) })
+            : m.dbe_sb_index_tip()}
         onclick={() =>
           void explorer.introspectDatabaseCatalog(
             tab.connectionId,
@@ -800,7 +809,7 @@
         minSize={128}
         maxRatio={0.75}
         defaultSizeClass="h-48 lg:h-56"
-        handleLabel="Resize SQL editor"
+        handleLabel={m.dbe_sql_resize_editor()}
         onSizeCommit={(next) => store.setSqlConsoleHeight(next)}
         class="flex min-h-32 flex-col overflow-hidden md:flex-row"
       >
@@ -812,8 +821,8 @@
         extensions={sqlExtensions}
         surface="transparent"
         lineWrapping
-        placeholder="Write SQL query… Press Cmd/Ctrl + Enter to run"
-        ariaLabel="SQL console editor"
+        placeholder={m.dbe_sql_editor_placeholder()}
+        ariaLabel={m.dbe_sql_editor_aria()}
         class="min-h-0 flex-1"
         onModEnter={() => {
           requestRunSql();
@@ -824,32 +833,32 @@
     {#if showParamsPanel}
       <aside
         class="flex max-h-48 min-h-0 w-full shrink-0 flex-col border-t border-line md:h-full md:max-h-none md:w-80 md:border-l md:border-t-0 lg:w-96"
-        aria-label="Query parameters"
+        aria-label={m.dbe_sql_params_aria()}
       >
         <div
           class="flex shrink-0 items-center justify-between gap-1 px-3 py-1.5 shadow-inset-line"
         >
           <span class="text-xs font-semibold text-ink-muted tabular-nums">
-            Parameters ({consoleParams.length})
+            {m.dbe_sql_params_count({ count: String(consoleParams.length) })}
           </span>
           <div class="flex items-center gap-0.5">
             <Button
               variant="ghost"
               size="xs"
               class="!px-1.5 text-ink-muted"
-              tooltip="Scan SQL for :parameter placeholders"
+              tooltip={m.dbe_sql_scan_params_tip()}
               onclick={() => detectParamsFromSql()}
             >
               <PhIcon name="magic-wand" size={12} />
-              <span>Detect</span>
+              <span>{m.dbe_sql_detect()}</span>
             </Button>
             <Button
               variant="ghost"
               size="xs"
               iconOnly
               class="text-ink-muted"
-              aria-label="Add parameter"
-              tooltip="Add parameter"
+              aria-label={m.dbe_sql_add_param()}
+              tooltip={m.dbe_sql_add_param()}
               onclick={() => (addArgOpen = !addArgOpen)}
             >
               <PhIcon name={addArgOpen ? "x" : "plus"} size={12} />
@@ -860,7 +869,7 @@
                 size="xs"
                 iconOnly
                 class="text-ink-muted"
-                aria-label="Close parameters panel"
+                aria-label={m.dbe_sql_close_params_aria()}
                 onclick={() => (paramsDrawerOpen = false)}
               >
                 <PhIcon name="x" size={12} />
@@ -877,7 +886,7 @@
               size="sm"
               class="min-w-0 flex-1"
               placeholder="param_name"
-              aria-label="New parameter name"
+              aria-label={m.dbe_sql_new_param_aria()}
               bind:value={newArgName}
               onkeydown={(e: KeyboardEvent) => {
                 if (e.key === "Enter") {
@@ -888,7 +897,7 @@
                 }
               }}
             />
-            <Button size="sm" onclick={addArgument}>Add</Button>
+            <Button size="sm" onclick={addArgument}>{m.dbe_sql_add_btn()}</Button>
           </div>
         {/if}
 
@@ -898,8 +907,7 @@
         >
           {#if consoleParams.length === 0}
             <div class="py-4 text-center text-xs text-ink-muted">
-              Use <code class="font-mono text-ink">:name</code> in SQL and click
-              <strong>Detect</strong>, or add one above.
+              {m.dbe_sql_params_empty_prefix()}<code class="font-mono text-ink">:name</code>{m.dbe_sql_params_empty_mid()}<strong>{m.dbe_sql_detect()}</strong>{m.dbe_sql_params_empty_suffix()}
             </div>
           {:else}
             {#each consoleParams as param, pi (param.name)}
@@ -913,8 +921,8 @@
                   class="shrink-0 text-ink-muted"
                   aria-haspopup="listbox"
                   aria-expanded={openTypeMenuParam === param.name}
-                  aria-label="Parameter type for {param.name}: {tMeta.label}"
-                  tooltip="Type: {tMeta.label}"
+                  aria-label={m.dbe_sql_param_type_aria({ name: param.name, type: tMeta.label })}
+                  tooltip={m.dbe_sql_param_type_tip({ type: tMeta.label })}
                   onclick={(e) =>
                     toggleParamTypeMenu(
                       param.name,
@@ -939,8 +947,8 @@
                       : "text"}
                   size="sm"
                   class="min-w-0 flex-1 tabular-nums"
-                  placeholder={param.defaultValue || "Value…"}
-                  aria-label="Value for {param.name}"
+                  placeholder={param.defaultValue || m.dbe_sql_value_placeholder()}
+                  aria-label={m.dbe_sql_param_value_aria({ name: param.name })}
                   value={tab.consoleParamValues?.[param.name] ??
                     param.defaultValue ??
                     ""}
@@ -958,8 +966,8 @@
                   size="sm"
                   iconOnly
                   class="shrink-0 text-ink-muted hover:text-danger"
-                  aria-label="Remove parameter {param.name}"
-                  tooltip="Remove parameter"
+                  aria-label={m.dbe_sql_remove_param_aria({ name: param.name })}
+                  tooltip={m.dbe_sql_remove_param_tip()}
                   onclick={() => removeArgument(pi)}
                 >
                   <PhIcon name="x" size={12} />
@@ -977,7 +985,7 @@
     position={typeMenuPos}
     widthClass="min-w-32"
     role="listbox"
-    ariaLabel="Parameter type"
+    ariaLabel={m.dbe_sql_param_type_menu_aria()}
     triggerAttr="data-console-arg-type-trigger"
   >
     {#if openTypeMenuParam}
@@ -1019,18 +1027,18 @@
       widthClass="w-80"
       role="listbox"
       ariaLabel={stmtChooser.mode === "export"
-        ? "Choose SQL statement to export"
+        ? m.dbe_sql_choose_export_aria()
         : stmtChooser.mode === "explain"
-          ? "Choose SQL statement to explain"
-          : "Choose SQL statement to run"}
+          ? m.dbe_sql_choose_explain_aria()
+          : m.dbe_sql_choose_run_aria()}
     >
       {#if stmtChooser.mode === "export"}
         <div class="px-2.5 pb-1 pt-0.5 text-[11px] font-medium text-ink-muted">
-          Choose query to export
+          {m.dbe_sql_choose_export_heading()}
         </div>
       {:else if stmtChooser.mode === "explain"}
         <div class="px-2.5 pb-1 pt-0.5 text-[11px] font-medium text-ink-muted">
-          Choose query to explain
+          {m.dbe_sql_choose_explain_heading()}
         </div>
       {/if}
       <div class="max-h-56 overflow-y-auto">
@@ -1110,8 +1118,8 @@
               size="sm"
               iconOnly
               disabled={tab.loading || !(tab.consoleLastRawSql || tab.sql.trim())}
-              aria-label="Reload data"
-              tooltip="Reload current page"
+              aria-label={m.dbe_view_reload_data_aria()}
+              tooltip={m.dbe_view_reload_page_tip()}
               onclick={() => void explorer.reloadConsolePage(tab.id, false)}
             >
               <PhIcon name="arrows-clockwise" size={14} />
@@ -1125,7 +1133,7 @@
                 class="inline-flex h-6 items-center gap-1 rounded-r1 px-2 font-mono text-[11px] tabular-nums transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] {tab.explainOpen
                   ? 'bg-acc-soft text-acc'
                   : 'bg-field text-ink-muted hover:bg-hover hover:text-ink'}"
-                data-tip="Explain query plan"
+                data-tip={m.dbe_sql_explain_plan_tip()}
                 onclick={(e) => {
                   if (tab.explainOpen && tab.explainResult && tab.explainResult.sql === (tab.consoleLastRawSql || tab.sql).trim()) {
                     tab.explainOpen = false;
@@ -1148,8 +1156,8 @@
               active={explorer.inspector.open &&
                 explorer.inspector.tabId === tab.id}
               disabled={!tab.result || tab.result.rows.length === 0}
-              aria-label="Toggle record inspector drawer"
-              tooltip="Inspect selected cell / row"
+              aria-label={m.dbe_sql_toggle_inspector_aria()}
+              tooltip={m.dbe_sql_inspect_cell_tip()}
               onclick={() => {
                 if (
                   explorer.inspector.open &&

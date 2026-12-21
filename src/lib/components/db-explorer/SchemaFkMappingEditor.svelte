@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerDatabase, DbExplorerFkMapping } from '$lib/types/db-explorer';
 	import PhIcon from '../PhIcon.svelte';
 	import { Button, Select, type SelectOption } from '../ui';
@@ -34,7 +35,7 @@
 			value: d.name,
 			label: d.name,
 			mono: true,
-			meta: d.name === currentDatabase ? 'current' : `${d.tables.length} tbl`
+			meta: d.name === currentDatabase ? m.dbe_fkmap_current() : m.dbe_fkmap_tbl_count({ count: String(d.tables.length) })
 		}))
 	);
 
@@ -44,7 +45,7 @@
 			value: t.name,
 			label: t.name,
 			mono: true,
-			meta: `${t.columns.length} col`
+			meta: m.dbe_fkmap_col_count({ count: String(t.columns.length) })
 		}));
 	}
 
@@ -132,10 +133,10 @@
 
 <div class="space-y-1.5">
 	<div class="grid grid-cols-1 gap-2 text-method font-medium text-ink-muted sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-		<span>Column</span>
-		<span>Referenced database</span>
-		<span>Referenced table</span>
-		<span>Referenced column</span>
+		<span>{m.dbe_fkmap_col_header()}</span>
+		<span>{m.dbe_fkmap_ref_db_header()}</span>
+		<span>{m.dbe_fkmap_ref_tbl_header()}</span>
+		<span>{m.dbe_fkmap_ref_col_header()}</span>
 		<span class="hidden w-7 sm:block"></span>
 	</div>
 
@@ -149,9 +150,9 @@
 					size="sm"
 					mono
 					searchable
-					searchPlaceholder="Search columns…"
-					placeholder="Column…"
-					aria-label="Local column"
+					searchPlaceholder={m.db_imp_search_cols()}
+					placeholder={m.dbe_fkmap_col_placeholder()}
+					aria-label={m.dbe_fkmap_local_col_aria()}
 					options={localColumnOptions}
 					value={row.column}
 					onChange={(v) => updateRow(idx, { column: v })}
@@ -161,9 +162,9 @@
 					size="sm"
 					mono
 					searchable
-					searchPlaceholder="Search databases…"
-					placeholder="Database…"
-					aria-label="Referenced database"
+					searchPlaceholder={m.db_mig_search_dbs()}
+					placeholder={m.dbe_fkmap_db_placeholder()}
+					aria-label={m.dbe_fkmap_ref_db_header()}
 					options={databaseOptions}
 					value={rowDb}
 					onChange={(v) => handleRefDbChange(idx, v)}
@@ -173,9 +174,9 @@
 					size="sm"
 					mono
 					searchable
-					searchPlaceholder="Search tables…"
-					placeholder="Table…"
-					aria-label="Referenced table"
+					searchPlaceholder={m.db_mig_search_tables()}
+					placeholder={m.dbe_fkmap_tbl_placeholder()}
+					aria-label={m.dbe_fkmap_ref_tbl_header()}
 					disabled={refTableOpts.length === 0}
 					options={refTableOpts}
 					value={row.refTable}
@@ -186,9 +187,9 @@
 					size="sm"
 					mono
 					searchable
-					searchPlaceholder="Search columns…"
-					placeholder="Column…"
-					aria-label="Referenced column"
+					searchPlaceholder={m.db_imp_search_cols()}
+					placeholder={m.dbe_fkmap_col_placeholder()}
+					aria-label={m.dbe_fkmap_ref_col_header()}
 					disabled={refColOpts.length === 0}
 					options={refColOpts}
 					value={row.refColumn}
@@ -201,8 +202,8 @@
 					iconOnly
 					danger
 					disabled={mappings.length <= 1}
-					aria-label="Remove column mapping"
-					tooltip="Remove mapping"
+					aria-label={m.dbe_fkmap_remove_aria()}
+					tooltip={m.dbe_fkmap_remove_tip()}
 					onclick={() => removeMappingRow(idx)}
 				>
 					<PhIcon name="x" size={12} />
@@ -214,7 +215,7 @@
 	<div class="pt-0.5">
 		<Button size="xs" variant="ghost" onclick={addMappingRow}>
 			<PhIcon name="plus" size={12} />
-			<span>Add column mapping</span>
+			<span>{m.dbe_fkmap_add_btn()}</span>
 		</Button>
 	</div>
 </div>

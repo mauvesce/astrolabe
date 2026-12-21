@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import * as i18n from '$lib/paraglide/messages';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import type {
@@ -465,7 +466,7 @@ async function buildXlsxBuffer(sheets: ExportSheetPreview[]): Promise<Buffer> {
 			: [
 					{
 						sheetName: 'Sheet1',
-						title: 'Database',
+						title: i18n.srv_exp_sheet_db(),
 						columns: ['result'],
 						columnWidths: [{ column: 'result', width: 20, wrap: false }],
 						rows: [],
@@ -620,7 +621,7 @@ export async function runLiveExportPreview(
 				sheetField: query.sheetField?.trim() || 'sheet',
 				sheets: [],
 				isCached: false,
-				error: 'Select a database connection before running the query.'
+				error: i18n.srv_exp_select_conn()
 			}
 		};
 	}
@@ -644,7 +645,7 @@ export async function runLiveExportPreview(
 				sheetField: query.sheetField?.trim() || 'sheet',
 				sheets: [],
 				isCached: false,
-				error: 'SQL query is empty.'
+				error: i18n.srv_exp_sql_empty()
 			}
 		};
 	}
@@ -771,7 +772,7 @@ export async function runLiveExportPreview(
 				sheetField: query.sheetField?.trim() || 'sheet',
 				sheets: [],
 				isCached: false,
-				error: err instanceof Error ? err.message : 'Query execution failed.'
+				error: err instanceof Error ? err.message : i18n.srv_exp_query_failed()
 			}
 		};
 	} finally {
@@ -897,7 +898,7 @@ export async function runLiveExport(
 				: [];
 
 	if (activeItems.length === 0) {
-		throw new Error('No export queries selected.');
+		throw new Error(i18n.srv_exp_no_queries());
 	}
 
 	const isMultiQuery = activeItems.length > 1 && input.format === 'xlsx';
@@ -932,7 +933,7 @@ export async function runLiveExport(
 	if (input.format === 'zip') {
 		const zipQuery = input.queries.find((q) => q.id === activeItems[0]?.queryId);
 		if (!zipQuery || !isZipConfigReady(zipQuery.zipConfig)) {
-			throw new Error('ZIP export requires both a filename pattern and a content column.');
+			throw new Error(i18n.srv_exp_zip_fields_req());
 		}
 	}
 
@@ -954,14 +955,14 @@ export async function runLiveExport(
 
 			const connId = query.connectionId || input.connectionOverrideId || '';
 			if (!connId) {
-				throw new Error(`Query "${query.name}" has no database connection selected.`);
+				throw new Error(i18n.srv_exp_query_no_conn({ name: query.name }));
 			}
 
 			const basePct = 15 + Math.round((i / Math.max(1, activeItems.length)) * 65);
 			onEvent?.({
 				type: 'stage',
 				stage: 'querying',
-				label: `Running "${query.name}"…`,
+				label: i18n.srv_exp_running_query({ name: query.name }),
 				percent: basePct
 			});
 
@@ -970,7 +971,7 @@ export async function runLiveExport(
 			const bindings = buildSqlParamBindings(query, paramValues);
 			const rawSql = (query.sql || '').trim().replace(/;+\s*$/, '');
 			if (!rawSql) {
-				throw new Error(`Query "${query.name}" has empty SQL.`);
+				throw new Error(i18n.srv_exp_query_empty_sql({ name: query.name }));
 			}
 
 			const effectiveLimit =
@@ -1098,7 +1099,7 @@ export async function runLiveExport(
 	} else if (input.format === 'zip') {
 		const zipCfg = zipSourceQuery?.zipConfig;
 		if (!zipCfg || !isZipConfigReady(zipCfg)) {
-			throw new Error('ZIP export requires both a filename pattern and a content column.');
+			throw new Error(i18n.srv_exp_zip_fields_req());
 		}
 		const targetCol = zipCfg.contentColumn.trim();
 		const matchedCol =

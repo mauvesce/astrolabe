@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { UserTheme } from '$lib/types/theme';
 	import type {
+		AppLocale,
 		DbConnection,
 		SettingsSection,
 		SqlEngine,
@@ -172,20 +175,29 @@
 	}
 
 	const navItems: Array<{ id: SettingsSection; label: string; icon: string }> = [
-		{ id: 'connections', label: 'Connections', icon: 'plugs-connected' },
-		{ id: 'mcp', label: 'MCP', icon: 'cpu' },
-		{ id: 'keybinds', label: 'Keybinds', icon: 'keyboard' },
-		{ id: 'general', label: 'General', icon: 'sliders-horizontal' }
+		{ id: 'connections', label: m.settings_nav_connections(), icon: 'plugs-connected' },
+		{ id: 'mcp', label: m.settings_nav_mcp(), icon: 'cpu' },
+		{ id: 'keybinds', label: m.settings_nav_keybinds(), icon: 'keyboard' },
+		{ id: 'general', label: m.settings_nav_general(), icon: 'sliders-horizontal' }
 	];
 
+	const languageItems: SegmentedItem[] = [
+		{ id: 'en', label: m.settings_language_en() },
+		{ id: 'es', label: m.settings_language_es() }
+	];
+
+	let activeLocale = $derived<AppLocale>(
+		store.data.settings.locale ?? (getLocale() === 'es' ? 'es' : 'en')
+	);
+
 	const connTabItems: SegmentedItem[] = [
-		{ id: 'db', label: 'Databases' },
-		{ id: 'ssh', label: 'SSH' }
+		{ id: 'db', label: m.settings_conn_databases() },
+		{ id: 'ssh', label: m.settings_conn_ssh() }
 	];
 
 	const sshAuthItems: SegmentedItem[] = [
-		{ id: 'key', label: 'Key file' },
-		{ id: 'password', label: 'Password' }
+		{ id: 'key', label: m.settings_conn_auth_key() },
+		{ id: 'password', label: m.settings_conn_auth_password() }
 	];
 
 	async function handleImportThemeFile(e: Event) {
@@ -204,7 +216,7 @@
 				return;
 			}
 			await store.setCustomTheme(result.theme.id);
-			themeNotice = `Imported and applied "${result.theme.name}".`;
+			themeNotice = m.settings_theme_imported({ name: result.theme.name });
 		} catch (err) {
 			themeError = err instanceof Error ? err.message : 'Invalid JSON file.';
 		}
@@ -217,7 +229,7 @@
 		try {
 			const res = await store.refreshThemes();
 			if (res.ok) {
-				themeNotice = 'Reloaded themes from disk.';
+				themeNotice = m.settings_theme_reloaded();
 			} else {
 				themeError = res.error || 'Failed to reload themes.';
 			}
@@ -268,7 +280,7 @@
 			if (!res.ok) {
 				themeError = res.error || 'Failed to delete theme.';
 			} else {
-				themeNotice = `Deleted "${target.name}".`;
+				themeNotice = m.settings_theme_deleted({ name: target.name });
 			}
 		} finally {
 			deletingTheme = false;
@@ -373,7 +385,7 @@
 		class="flex flex-none flex-row gap-0.5 overflow-auto bg-canvas p-2 lg:w-modal-nav lg:flex-col"
 	>
 		<div class="hidden px-2.5 pb-2.5 pt-2 text-sm font-semibold tracking-tight lg:block">
-			Settings
+			{m.settings_title()}
 		</div>
 
 		{#each navItems as item (item.id)}
@@ -391,8 +403,8 @@
 				{#if item.id === 'general' && store.updater.hasUpdate}
 					<span
 						class="rounded-[5px] bg-acc-soft px-1.5 py-px font-mono text-[10px] font-medium text-acc"
-						aria-label="Update available"
-					>New</span>
+						aria-label={m.updater_banner_available()}
+					>{m.settings_updates_new_badge()}</span>
 				{/if}
 			</button>
 		{/each}
@@ -406,7 +418,7 @@
 				onclick={onClose}
 			>
 				<PhIcon name="x" size={14} class="shrink-0" />
-				<span>Close</span>
+				<span>{m.common_close()}</span>
 			</button>
 		</div>
 		<button
@@ -415,7 +427,7 @@
 			onclick={onClose}
 		>
 			<PhIcon name="x" size={14} class="shrink-0" />
-			<span>Close</span>
+			<span>{m.common_close()}</span>
 		</button>
 	</nav>
 
@@ -424,12 +436,12 @@
 		{#if store.settingsSection === 'connections'}
 			<div class="flex-none overflow-auto p-3 lg:w-modal-side lg:shadow-inset-right">
 				<div class="flex items-center justify-between pb-1.5 pl-2.5 pr-1 pt-1 text-xs font-semibold text-ink-muted">
-					<span>Connections</span>
+					<span>{m.settings_nav_connections()}</span>
 					<Button
 						variant="ghost"
 						iconOnly
-						aria-label={connTab === 'db' ? 'New database connection' : 'New SSH connection'}
-						tooltip={connTab === 'db' ? 'New database connection' : 'New SSH connection'}
+						aria-label={connTab === 'db' ? m.settings_conn_new_db() : m.settings_conn_new_ssh()}
+						tooltip={connTab === 'db' ? m.settings_conn_new_db() : m.settings_conn_new_ssh()}
 						onclick={() => createConnection(connTab)}
 					>
 						<PhIcon name="plus" />
@@ -442,7 +454,7 @@
 					size="md"
 					fill
 					role="tablist"
-					ariaLabel="Connection types"
+					ariaLabel={m.settings_conn_types_aria()}
 					class="mb-2"
 					onChange={(id) => {
 						connTab = id as 'db' | 'ssh';
@@ -468,7 +480,7 @@
 				{:else}
 					<EmptyState
 						compact
-						description={`No ${connTab === 'db' ? 'database' : 'SSH'} connections yet.`}
+						description={connTab === 'db' ? m.settings_conn_empty_db() : m.settings_conn_empty_ssh()}
 					/>
 				{/each}
 			</div>
@@ -481,7 +493,7 @@
 								variant="title"
 								size="lg"
 								class="-ml-2 flex-1"
-								aria-label="Connection name"
+								aria-label={m.settings_conn_name_aria()}
 								value={selectedConn.name}
 								oninput={(e: Event) => {
 									selectedConn.name = (e.currentTarget as HTMLInputElement).value;
@@ -491,20 +503,20 @@
 							<Button
 								variant="ghost"
 								iconOnly
-								aria-label="Delete connection"
-								tooltip="Delete connection"
+								aria-label={m.settings_conn_delete()}
+								tooltip={m.settings_conn_delete()}
 								onclick={() => store.deleteConnection(selectedConn.id)}
 							>
 								<PhIcon name="trash" />
 							</Button>
 						</div>
 
-						<Field label="Connection ID" class="mb-3">
+						<Field label={m.settings_conn_id_label()} class="mb-3">
 							<div class="flex items-center gap-2">
 								<Input
 									mono
 									class="flex-1"
-									aria-label="Connection ID"
+									aria-label={m.settings_conn_id_label()}
 									autocomplete="off"
 									spellcheck="false"
 									bind:value={draftConnId}
@@ -516,7 +528,7 @@
 									}}
 								/>
 								{#if draftConnId.trim() && draftConnId.trim() !== selectedConn.id}
-									<Button onclick={commitConnectionId}>Apply ID</Button>
+									<Button onclick={commitConnectionId}>{m.settings_conn_apply_id()}</Button>
 								{/if}
 							</div>
 							{#if renameIdError}
@@ -528,7 +540,7 @@
 
 						{#if selectedConn.type === 'ssh'}
 							<div class="grid grid-cols-1 gap-x-3 md:grid-cols-2">
-								<Field label="Host" class="mb-3">
+								<Field label={m.settings_conn_host()} class="mb-3">
 									<Input
 										value={selectedConn.host}
 										oninput={(e: Event) => {
@@ -537,7 +549,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="Port" class="mb-3">
+								<Field label={m.settings_conn_port()} class="mb-3">
 									<Input
 										mono
 										value={selectedConn.port}
@@ -547,7 +559,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="User" class="mb-3">
+								<Field label={m.settings_conn_user()} class="mb-3">
 									<Input
 										value={selectedConn.user}
 										oninput={(e: Event) => {
@@ -556,11 +568,11 @@
 										}}
 									/>
 								</Field>
-								<Field label="Authentication" class="mb-3">
+								<Field label={m.settings_conn_auth()} class="mb-3">
 									<SegmentedControl
 										items={sshAuthItems}
 										value={selectedConn.authMethod || 'key'}
-										ariaLabel="SSH authentication method"
+										ariaLabel={m.settings_conn_auth()}
 										onChange={(id) => {
 											selectedConn.authMethod = id as SshAuthMethod;
 											void store.persistConnection(selectedConn);
@@ -568,7 +580,7 @@
 									/>
 								</Field>
 								{#if (selectedConn.authMethod || 'key') === 'key'}
-									<Field label="Private key path" class="mb-3">
+									<Field label={m.settings_conn_private_key()} class="mb-3">
 										<Input
 											mono
 											placeholder="~/.ssh/id_ed25519"
@@ -579,10 +591,10 @@
 											}}
 										/>
 									</Field>
-									<Field label="Key passphrase" hint="optional" class="mb-3">
+									<Field label={m.settings_conn_passphrase()} hint={m.common_optional()} class="mb-3">
 										<Input
 											type="password"
-											placeholder="Leave blank if key is unencrypted"
+											placeholder={m.settings_conn_passphrase_placeholder()}
 											value={selectedConn.passphrase || ''}
 											oninput={(e: Event) => {
 												selectedConn.passphrase = (e.currentTarget as HTMLInputElement).value;
@@ -591,10 +603,10 @@
 										/>
 									</Field>
 								{:else}
-									<Field label="Password" class="mb-3 md:col-span-2">
+									<Field label={m.settings_conn_password()} class="mb-3 md:col-span-2">
 										<Input
 											type="password"
-											placeholder="SSH password"
+											placeholder={m.settings_conn_ssh_password_placeholder()}
 											value={selectedConn.password || ''}
 											oninput={(e: Event) => {
 												selectedConn.password = (e.currentTarget as HTMLInputElement).value;
@@ -605,11 +617,11 @@
 								{/if}
 							</div>
 
-							<Field label="Jump host" class="mb-3">
+							<Field label={m.settings_conn_jump_host()} class="mb-3">
 								<Select
 									searchable
-									searchPlaceholder="Search jump hosts…"
-									aria-label="Jump host"
+									searchPlaceholder={m.settings_conn_jump_search()}
+									aria-label={m.settings_conn_jump_host()}
 									options={jumpHostSelectOptions}
 									value={selectedConn.via || ''}
 									onChange={(val) => {
@@ -619,15 +631,15 @@
 								/>
 								{#if selectedConn.via}
 									<div class="mt-1 truncate font-mono text-xs text-ink-muted">
-										Route: {sshJumpRoute(selectedConn)}
+										{m.settings_conn_route({ route: sshJumpRoute(selectedConn) })}
 									</div>
 								{/if}
 							</Field>
 						{:else}
 							<div class="grid grid-cols-1 gap-x-3 md:grid-cols-2">
-								<Field label="Engine" class="mb-3">
+								<Field label={m.settings_conn_engine()} class="mb-3">
 									<Select
-										aria-label="Database engine"
+										aria-label={m.settings_conn_engine()}
 										options={dbEngineOptions}
 										value={selectedConn.engine}
 										onChange={(val) => {
@@ -636,7 +648,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="Host" class="mb-3">
+								<Field label={m.settings_conn_host()} class="mb-3">
 									<Input
 										value={selectedConn.host}
 										oninput={(e: Event) => {
@@ -645,7 +657,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="Port" class="mb-3">
+								<Field label={m.settings_conn_port()} class="mb-3">
 									<Input
 										value={selectedConn.port}
 										oninput={(e: Event) => {
@@ -654,7 +666,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="Database" class="mb-3">
+								<Field label={m.settings_conn_database()} class="mb-3">
 									<Input
 										value={selectedConn.database}
 										oninput={(e: Event) => {
@@ -663,7 +675,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="User" class="mb-3">
+								<Field label={m.settings_conn_user()} class="mb-3">
 									<Input
 										value={selectedConn.user}
 										oninput={(e: Event) => {
@@ -672,7 +684,7 @@
 										}}
 									/>
 								</Field>
-								<Field label="Password" class="mb-3">
+								<Field label={m.settings_conn_password()} class="mb-3">
 									<Input
 										type="password"
 										value={selectedConn.password}
@@ -684,11 +696,11 @@
 								</Field>
 							</div>
 
-							<Field label="SSH tunnel" class="mb-3">
+							<Field label={m.settings_conn_ssh_tunnel()} class="mb-3">
 								<Select
 									searchable
-									searchPlaceholder="Search SSH tunnels…"
-									aria-label="SSH tunnel"
+									searchPlaceholder={m.settings_conn_ssh_tunnel_search()}
+									aria-label={m.settings_conn_ssh_tunnel()}
 									options={dbTunnelSelectOptions}
 									value={selectedConn.via}
 									onChange={(val) => {
@@ -700,7 +712,7 @@
 						{/if}
 					</div>
 				{:else}
-					<EmptyState description="No connections yet." />
+					<EmptyState description={m.settings_conn_empty_all()} />
 				{/if}
 			</div>
 		{:else if store.settingsSection === 'mcp'}
@@ -710,11 +722,29 @@
 		{:else}
 			<div class="flex-1 overflow-auto p-5">
 				<div class="max-w-flow divide-y divide-line">
-					<!-- Appearance -->
+					<!-- Language -->
 					<section class="pb-5">
+						<div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+							<div>
+								<div class="text-xs font-semibold text-ink">{m.settings_language_title()}</div>
+								<p class="mt-0.5 text-xs text-ink-muted">
+									{m.settings_language_desc()}
+								</p>
+							</div>
+							<SegmentedControl
+								items={languageItems}
+								value={activeLocale}
+								ariaLabel={m.settings_language_title()}
+								onChange={(id) => void store.setLocale(id as AppLocale)}
+							/>
+						</div>
+					</section>
+
+					<!-- Appearance -->
+					<section class="py-5">
 						<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
 							<div>
-								<div class="text-xs font-semibold text-ink">Color scheme</div>
+								<div class="text-xs font-semibold text-ink">{m.settings_theme_title()}</div>
 							</div>
 							<div class="flex items-center gap-1.5">
 								<input
@@ -730,8 +760,8 @@
 									iconOnly
 									disabled={reloadingThemes}
 									onclick={handleReloadThemes}
-									aria-label="Reload themes from disk"
-									tooltip="Reload custom themes from disk"
+									aria-label={m.settings_theme_reload_aria()}
+									tooltip={m.settings_theme_reload_tip()}
 								>
 									<PhIcon
 										name="arrows-clockwise"
@@ -745,7 +775,7 @@
 									onclick={() => themeFileInput?.click()}
 								>
 									<PhIcon name="upload-simple" size={14} />
-									Import JSON
+									{m.settings_theme_import_json()}
 								</Button>
 								<Button
 									variant="primary"
@@ -753,7 +783,7 @@
 									onclick={() => openThemeEditor('create', store.activeTheme)}
 								>
 									<PhIcon name="plus" size={14} />
-									New theme
+									{m.settings_theme_new()}
 								</Button>
 							</div>
 						</div>
@@ -791,12 +821,12 @@
 												</span>
 												{#if !theme.builtIn}
 													<span class="rounded-md bg-sel px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-														Custom
+														{m.common_custom()}
 													</span>
 												{/if}
 											</span>
 											<span class="block truncate text-[11px] text-ink-subtle">
-												{theme.base === 'dark' ? 'Dark' : 'Light'}{theme.author ? ` · ${theme.author}` : ''}
+												{theme.base === 'dark' ? m.common_dark() : m.common_light()}{theme.author ? ` · ${theme.author}` : ''}
 											</span>
 										</span>
 									</button>
@@ -806,8 +836,8 @@
 												variant="ghost"
 												size="sm"
 												iconOnly
-												aria-label={theme.builtIn ? `Duplicate ${theme.name}` : `Edit ${theme.name}`}
-												tooltip={theme.builtIn ? 'Duplicate as custom theme' : 'Edit theme'}
+												aria-label={theme.builtIn ? `${m.settings_theme_duplicate_tip()} ${theme.name}` : `${m.settings_theme_edit_tip()} ${theme.name}`}
+												tooltip={theme.builtIn ? m.settings_theme_duplicate_tip() : m.settings_theme_edit_tip()}
 												onclick={() =>
 													openThemeEditor(theme.builtIn ? 'create' : 'edit', theme)}
 											>
@@ -817,8 +847,8 @@
 												variant="ghost"
 												size="sm"
 												iconOnly
-												aria-label={`Export ${theme.name} JSON`}
-												tooltip="Export JSON"
+												aria-label={`${m.settings_theme_export_tip()} ${theme.name}`}
+												tooltip={m.settings_theme_export_tip()}
 												onclick={() => handleExportTheme(theme)}
 											>
 												<PhIcon name="download-simple" size={14} />
@@ -830,8 +860,8 @@
 													size="sm"
 													iconOnly
 													disabled={deletingTheme}
-													aria-label={`Delete ${theme.name}`}
-													tooltip="Delete theme"
+													aria-label={`${m.settings_theme_delete_tip()} ${theme.name}`}
+													tooltip={m.settings_theme_delete_tip()}
 													onclick={() => (pendingDeleteTheme = theme)}
 												>
 													<PhIcon name="trash" size={14} />
@@ -845,7 +875,7 @@
 
 						{#if store.themesDir}
 							<p class="mt-2.5 text-[11px] text-ink-subtle">
-								Custom <code class="font-mono text-ink-muted">.json</code> themes are stored in
+								{m.settings_theme_storage_hint()}
 								<code class="break-all font-mono text-ink-muted">{store.themesDir}</code>.
 							</p>
 						{/if}
@@ -865,9 +895,9 @@
 					<section class="py-5">
 						<div class="mb-2 flex items-center justify-between gap-2">
 							<div>
-								<div class="text-xs font-semibold text-ink">Fonts</div>
+								<div class="text-xs font-semibold text-ink">{m.settings_fonts_title()}</div>
 								<p class="mt-0.5 text-xs text-ink-muted">
-									Type any locally installed font name. Leave blank to use the bundled defaults.
+									{m.settings_fonts_desc()}
 								</p>
 							</div>
 							{#if store.data.settings.fontSans?.trim() || store.data.settings.fontMono?.trim()}
@@ -880,12 +910,12 @@
 										flushFontPersist();
 									}}
 								>
-									Reset
+									{m.common_reset()}
 								</Button>
 							{/if}
 						</div>
 						<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-							<Field label="UI font (Sans)">
+							<Field label={m.settings_fonts_sans_label()}>
 								<Input
 									size="sm"
 									placeholder="Plus Jakarta Sans"
@@ -900,7 +930,7 @@
 									}}
 								/>
 							</Field>
-							<Field label="Code font (Mono)">
+							<Field label={m.settings_fonts_mono_label()}>
 								<Input
 									size="sm"
 									mono
@@ -921,11 +951,11 @@
 
 					<!-- Workspace Storage -->
 					<section class="py-5">
-						<div class="mb-1 text-xs font-semibold text-ink">Workspace storage</div>
+						<div class="mb-1 text-xs font-semibold text-ink">{m.settings_workspace_title()}</div>
 						<p class="mb-3 text-xs text-ink-muted">
-							APIs, saved queries, scripts, and cached state are stored as files in this directory.
+							{m.settings_workspace_desc()}
 						</p>
-						<Field label="Workspace directory">
+						<Field label={m.settings_workspace_dir_label()}>
 							<div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
 								<Input
 									mono
@@ -947,14 +977,14 @@
 										onclick={browseDataDir}
 									>
 										<PhIcon name="folder-open" />
-										<span>{pickingDataDir ? 'Opening…' : 'Browse…'}</span>
+										<span>{pickingDataDir ? 'Opening…' : m.settings_workspace_browse()}</span>
 									</Button>
 									<Button
 										variant="primary"
 										disabled={!store.data.settings.dataDir.trim()}
 										onclick={applyDataDir}
 									>
-										Apply
+										{m.settings_workspace_apply()}
 									</Button>
 								</div>
 							</div>
@@ -975,7 +1005,7 @@
 						<div class="flex flex-wrap items-start justify-between gap-3">
 							<div class="min-w-0">
 								<div class="flex items-center gap-2">
-									<span class="text-xs font-semibold text-ink">Updates</span>
+									<span class="text-xs font-semibold text-ink">{m.settings_updates_title()}</span>
 									<span class="rounded bg-field px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
 										v{store.updater.state.currentVersion}
 									</span>
@@ -1002,19 +1032,19 @@
 									/>
 									<span>
 										{#if store.updater.state.phase === 'checking'}
-											Checking GitHub releases…
+											{m.settings_updates_checking_gh()}
 										{:else if store.updater.state.phase === 'up-to-date'}
-											You are running the latest version.
+											{m.settings_updates_latest()}
 										{:else if store.updater.state.phase === 'downloading'}
-											Downloading {store.updater.state.release?.tag}…
+											{m.settings_updates_downloading({ tag: store.updater.state.release?.tag ?? '' })}
 										{:else if store.updater.state.phase === 'ready'}
-											{store.updater.state.release?.tag} ready — will install on close.
+											{m.settings_updates_ready_close({ tag: store.updater.state.release?.tag ?? '' })}
 										{:else if store.updater.state.phase === 'available'}
-											Update {store.updater.state.release?.tag} is available.
+											{m.settings_updates_available({ tag: store.updater.state.release?.tag ?? '' })}
 										{:else if store.updater.state.phase === 'error'}
-											{store.updater.state.error || 'Could not check for updates.'}
+											{store.updater.state.error || m.settings_updates_error_fallback()}
 										{:else}
-											Checks GitHub releases automatically on launch.
+											{m.settings_updates_auto_hint()}
 										{/if}
 									</span>
 								</div>
@@ -1031,7 +1061,7 @@
 										}}
 									>
 										<PhIcon name="arrow-circle-up" size={14} />
-										<span>View update</span>
+										<span>{m.settings_updates_view()}</span>
 									</Button>
 								{/if}
 								<Button
@@ -1047,7 +1077,7 @@
 										size={14}
 										class={store.updater.state.phase === 'checking' ? 'animate-spin' : ''}
 									/>
-									<span>{store.updater.state.phase === 'checking' ? 'Checking…' : 'Check now'}</span>
+									<span>{store.updater.state.phase === 'checking' ? m.settings_updates_checking() : m.settings_updates_check()}</span>
 								</Button>
 							</div>
 						</div>
@@ -1072,11 +1102,11 @@
 	open={Boolean(pendingDeleteTheme)}
 	danger
 	loading={deletingTheme}
-	title={pendingDeleteTheme ? `Delete "${pendingDeleteTheme.name}"?` : 'Delete theme?'}
+	title={pendingDeleteTheme ? m.settings_theme_delete_title({ name: pendingDeleteTheme.name }) : m.settings_theme_delete_confirm()}
 	message={pendingDeleteTheme
-		? `Removes ${pendingDeleteTheme.id}.json from your themes folder. This cannot be undone.`
+		? m.settings_theme_delete_message({ id: pendingDeleteTheme.id })
 		: ''}
-	confirmLabel="Delete theme"
+	confirmLabel={m.settings_theme_delete_confirm()}
 	onCancel={() => (pendingDeleteTheme = null)}
 	onConfirm={confirmDeleteTheme}
 />

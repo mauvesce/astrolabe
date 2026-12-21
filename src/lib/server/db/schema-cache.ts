@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import util from 'node:util';
 import zlib from 'node:zlib';
 import type {
@@ -45,7 +46,7 @@ function getCacheDir(dataDir?: string): string {
 	const cacheDir = path.resolve(root, 'cache', 'db-schema');
 	const normalizedRoot = root.endsWith(path.sep) ? root : root + path.sep;
 	if (!cacheDir.startsWith(normalizedRoot)) {
-		throw new Error('Cache path escapes workspace root.');
+		throw new Error(i18n.srv_cache_path_escape());
 	}
 	return cacheDir;
 }
@@ -61,7 +62,7 @@ function resolveCacheFile(prefix: string, rawKey: string, dataDir?: string): str
 	const target = path.resolve(dir, filename);
 	const normalizedDir = dir.endsWith(path.sep) ? dir : dir + path.sep;
 	if (!target.startsWith(normalizedDir)) {
-		throw new Error('Invalid cache file path.');
+		throw new Error(i18n.srv_cache_invalid_path());
 	}
 	return target;
 }

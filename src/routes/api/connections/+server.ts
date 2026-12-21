@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import * as i18n from '$lib/paraglide/messages';
 import type { RequestHandler } from './$types';
 import { getSqlDriver } from '$lib/server/drivers';
 import {
@@ -43,7 +44,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 		return json({ ok: true, connection: conn });
 	} catch (err) {
 		return json(
-			{ error: err instanceof Error ? err.message : 'Failed to save connection' },
+			{ error: err instanceof Error ? err.message : i18n.api_err_save_conn() },
 			{ status: 400 }
 		);
 	}
@@ -110,7 +111,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		if (!body.id) {
-			return json({ error: 'Connection id is required' }, { status: 400 });
+			return json({ error: i18n.api_err_conn_id_req() }, { status: 400 });
 		}
 
 		const workspace = await loadWorkspace();
@@ -141,7 +142,10 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (body.action === 'test') {
 			const conn = workspace.connections.find((c) => c.id === body.id);
 			if (!conn) {
-				return json({ ok: false, latencyMs: 0, message: `Connection "${body.id}" not found.` }, { status: 404 });
+				return json(
+					{ ok: false, latencyMs: 0, message: i18n.api_err_conn_not_found({ id: String(body.id) }) },
+					{ status: 404 }
+				);
 			}
 			const sshConnections = workspace.connections.filter(
 				(c): c is SshConnection => c.type === 'ssh'
@@ -156,7 +160,14 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 			const ssh = sshConnections.find((c) => c.id === conn.via);
 			if (!ssh) {
-				return json({ ok: false, latencyMs: 0, message: `SSH tunnel "${conn.via}" not found.` }, { status: 400 });
+				return json(
+					{
+						ok: false,
+						latencyMs: 0,
+						message: i18n.api_err_ssh_tunnel_not_found({ id: String(conn.via) })
+					},
+					{ status: 400 }
+				);
 			}
 			const defaultPort = conn.engine === 'mysql' ? 3306 : conn.engine === 'mssql' ? 1433 : 5432;
 			const tunnel = await sshTunnelProvider.openTunnel(
@@ -172,10 +183,14 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 		}
 
-		return json({ error: 'Unsupported action' }, { status: 400 });
+		return json({ error: i18n.api_err_unsupported_action() }, { status: 400 });
 	} catch (err) {
 		return json(
-			{ ok: false, latencyMs: 0, message: err instanceof Error ? err.message : 'Connection operation failed' },
+			{
+				ok: false,
+				latencyMs: 0,
+				message: err instanceof Error ? err.message : i18n.api_err_conn_op_failed()
+			},
 			{ status: 400 }
 		);
 	}

@@ -1,3 +1,4 @@
+import * as i18n from '$lib/paraglide/messages';
 import type {
 	DbExplainResult,
 	ExplainRecommendation,
@@ -84,8 +85,8 @@ function addSqlAntiPatternRecommendations(
 		recs.push({
 			id: 'rec_leading_wildcard',
 			severity: 'warn',
-			title: 'Leading wildcard prevents standard index lookups',
-			reason: `Using ${leadingWildcard[0]} forces the database to check every row because a normal B-Tree index can only search from the start of a string. Use a prefix search ('term%') or a full-text/trigram index if this runs often.`
+			title: i18n.exp_an_rec_wildcard_title(),
+			reason: i18n.exp_an_rec_wildcard_reason({ expr: leadingWildcard[0] })
 		});
 	}
 
@@ -100,8 +101,8 @@ function addSqlAntiPatternRecommendations(
 		recs.push({
 			id: `rec_fn_col_${col}`,
 			severity: 'warn',
-			title: `Avoid wrapping "${col}" in ${fn}() inside WHERE`,
-			reason: `Applying ${fn}(${col}) to every row stops the database from using a regular index on "${col}".`,
+			title: i18n.exp_an_rec_fn_title({ col, fn }),
+			reason: i18n.exp_an_rec_fn_reason({ fn, col }),
 			proposedSql: isDateFn
 				? `-- Rewrite as a range comparison so an index on ${col} can be used:\nWHERE ${col} >= '2025-01-01' AND ${col} < '2026-01-01'`
 				: `-- Or create an expression index:\nCREATE INDEX idx_expr_${col.toLowerCase()} ON your_table (${fn}(${col}));`
@@ -113,9 +114,8 @@ function addSqlAntiPatternRecommendations(
 		recs.push({
 			id: 'rec_select_star',
 			severity: 'warn',
-			title: 'Select only the columns you need instead of SELECT *',
-			reason:
-				'Fetching every column transfers extra data and prevents the database from answering the query using an index alone (covering index).'
+			title: i18n.exp_an_rec_select_star_title(),
+			reason: i18n.exp_an_rec_select_star_reason()
 		});
 	}
 }
@@ -137,35 +137,51 @@ function finalizeVerdict(
 	if (health === 'good') {
 		return {
 			health,
-			headline: 'Looks fast — no bottlenecks detected',
+			headline: i18n.exp_an_verdict_good_headline(),
 			summary:
 				estimatedRows !== undefined
-					? `Estimated ~${formatNum(estimatedRows)} row${estimatedRows === 1 ? '' : 's'} using efficient lookups.`
-					: 'Uses efficient lookups with no expensive full-table scans.'
+					? estimatedRows === 1
+						? i18n.exp_an_verdict_good_summary_rows_one()
+						: i18n.exp_an_verdict_good_summary_rows_many({ rows: formatNum(estimatedRows) })
+					: i18n.exp_an_verdict_good_summary_generic()
 		};
 	}
 
 	const scanCount = steps.filter(
-		(s) => s.severity !== 'good' && s.title.toLowerCase().includes('full table scan')
+		(s) => s.severity !== 'good' && (s.operation === 'Seq Scan' || s.operation === 'ALL')
 	).length;
 	const recCount = recommendations.length;
 	const parts: string[] = [];
-	if (scanCount > 0) parts.push(`${scanCount} full table scan${scanCount === 1 ? '' : 's'}`);
-	if (recCount > 0) parts.push(`${recCount} suggested change${recCount === 1 ? '' : 's'}`);
-	if (estimatedRows !== undefined) parts.push(`~${formatNum(estimatedRows)} est. rows`);
+	if (scanCount > 0) {
+		parts.push(
+			scanCount === 1
+				? i18n.exp_an_part_scans_one()
+				: i18n.exp_an_part_scans_many({ count: scanCount })
+		);
+	}
+	if (recCount > 0) {
+		parts.push(
+			recCount === 1
+				? i18n.exp_an_part_recs_one()
+				: i18n.exp_an_part_recs_many({ count: recCount })
+		);
+	}
+	if (estimatedRows !== undefined) {
+		parts.push(i18n.exp_an_part_est_rows({ rows: formatNum(estimatedRows) }));
+	}
 
 	if (health === 'critical') {
 		return {
 			health,
-			headline: 'Slow plan — likely to degrade as data grows',
-			summary: parts.length > 0 ? parts.join(' · ') : 'Expensive scan detected without an index.'
+			headline: i18n.exp_an_verdict_crit_headline(),
+			summary: parts.length > 0 ? parts.join(' · ') : i18n.exp_an_verdict_crit_summary()
 		};
 	}
 
 	return {
 		health,
-		headline: 'Room to optimize',
-		summary: parts.length > 0 ? parts.join(' · ') : 'Minor bottlenecks found in the execution plan.'
+		headline: i18n.exp_an_verdict_warn_headline(),
+		summary: parts.length > 0 ? parts.join(' · ') : i18n.exp_an_verdict_warn_summary()
 	};
 }
 
@@ -224,23 +240,24 @@ function analyzePostgresExplain(rawRows: Record<string, unknown>[], sql: string,
 		const filter = node.Filter || node['Index Cond'] || node['Hash Cond'] || node['Merge Cond'];
 		const badges: string[] = [];
 
-		let title = table ? `${op} on ${table}` : op;
+		let title = table ? i18n.exp_an_op_on_table({ op, table }) : op;
 		let severity: ExplainSeverity = 'good';
-		let explanation = `Performs a ${op} step.`;
+		let explanation = i18n.exp_an_performs_step({ op });
+		const tableLabel = table ?? i18n.exp_an_the_table();
 
 		if (op === 'Seq Scan') {
 			hasFullScan = true;
-			title = table ? `Full table scan on ${table}` : 'Full table scan';
+			title = table ? i18n.exp_an_full_scan_on({ table }) : i18n.exp_an_full_scan();
 			if ((estRows ?? 0) >= 5000) {
 				severity = 'critical';
-				explanation = `Reads all ~${formatNum(estRows)} rows in ${table ?? 'the table'} one by one without using an index.`;
+				explanation = i18n.exp_an_pg_seq_crit({ rows: formatNum(estRows), table: tableLabel });
 			} else if ((estRows ?? 0) >= 500 || node.Filter) {
 				severity = 'warn';
 				explanation = node.Filter
-					? `Scans ${table ?? 'the table'} row by row and filters them afterward (~${formatNum(estRows)} rows).`
-					: `Reads all ~${formatNum(estRows)} rows in ${table ?? 'the table'}.`;
+					? i18n.exp_an_pg_seq_warn_filter({ table: tableLabel, rows: formatNum(estRows) })
+					: i18n.exp_an_pg_seq_warn({ rows: formatNum(estRows), table: tableLabel });
 			} else {
-				explanation = `Reads ${table ?? 'the table'} directly (small table, ~${formatNum(estRows)} rows — fine as-is).`;
+				explanation = i18n.exp_an_pg_seq_small({ table: tableLabel, rows: formatNum(estRows) });
 			}
 
 			if (table && node.Filter && ((estRows ?? 0) >= 200 || severity !== 'good')) {
@@ -250,56 +267,58 @@ function analyzePostgresExplain(rawRows: Record<string, unknown>[], sql: string,
 					pushRec(recKey, {
 						id: recKey,
 						severity: (estRows ?? 0) >= 5000 ? 'critical' : 'warn',
-						title: `Add an index on ${table}(${cols.join(', ')})`,
-						reason: `PostgreSQL is scanning ${table} row by row to check ${node.Filter}. An index lets it jump straight to matching rows.`,
+						title: i18n.exp_an_rec_add_idx_title({ table, cols: cols.join(', ') }),
+						reason: i18n.exp_an_rec_pg_idx_reason({ table, filter: node.Filter }),
 						proposedSql: buildIndexProposal(table, cols)
 					});
 				}
 			}
 		} else if (op === 'Index Only Scan') {
-			title = table ? `Index-only lookup on ${table}` : 'Index-only lookup';
-			badges.push('Covering index');
-			explanation = `Answers directly from index "${index ?? 'index'}" without even reading the main table — fastest possible lookup.`;
+			title = table ? i18n.exp_an_idx_only_on({ table }) : i18n.exp_an_idx_only();
+			badges.push(i18n.exp_an_badge_covering());
+			explanation = i18n.exp_an_pg_idx_only_expl({ index: index ?? 'index' });
 		} else if (op === 'Index Scan' || op === 'Bitmap Index Scan' || op === 'Bitmap Heap Scan') {
-			title = table ? `Index lookup on ${table}` : op;
+			title = table ? i18n.exp_an_idx_lookup_on({ table }) : op;
 			explanation = index
-				? `Uses index "${index}" to quickly locate matching rows in ${table ?? 'the table'}.`
-				: `Uses an index to locate matching rows in ${table ?? 'the table'}.`;
+				? i18n.exp_an_pg_idx_named_expl({ index, table: tableLabel })
+				: i18n.exp_an_pg_idx_unnamed_expl({ table: tableLabel });
 		} else if (op === 'Nested Loop') {
-			title = 'Row-by-row join';
+			title = i18n.exp_an_nested_loop_title();
 			const hasInnerSeqScan = (node.Plans ?? []).slice(1).some((p) => p['Node Type'] === 'Seq Scan');
 			if (hasInnerSeqScan && (estRows ?? 0) >= 1000) {
 				severity = 'critical';
-				explanation = 'Loops over rows from the first table and does a full scan of the second table for each one.';
+				explanation = i18n.exp_an_nested_loop_crit();
 			} else {
-				explanation = 'Matches rows from the first input against the second input one by one.';
+				explanation = i18n.exp_an_nested_loop_expl();
 			}
 		} else if (op === 'Hash Join') {
-			title = node['Join Type'] ? `${node['Join Type']} hash join` : 'Hash join';
-			explanation = 'Builds a fast in-memory lookup table from one side to match rows with the other.';
+			title = node['Join Type']
+				? i18n.exp_an_hash_join_typed({ joinType: node['Join Type'] })
+				: i18n.exp_an_hash_join();
+			explanation = i18n.exp_an_hash_join_expl();
 		} else if (op === 'Merge Join') {
-			title = 'Sorted merge join';
-			explanation = 'Combines two already-sorted inputs in a single pass.';
+			title = i18n.exp_an_merge_join_title();
+			explanation = i18n.exp_an_merge_join_expl();
 		} else if (op === 'Sort') {
 			const keys = (node['Sort Key'] ?? []).join(', ');
-			title = keys ? `Sort by ${keys}` : 'Sort results';
+			title = keys ? i18n.exp_an_sort_by({ keys }) : i18n.exp_an_sort_results();
 			const spilled = node['Sort Method']?.toLowerCase().includes('external');
 			if (spilled) {
 				severity = 'critical';
-				badges.push('Spilled to disk');
-				explanation = `Sorting overflowed memory and spilled to disk (${node['Sort Method']}).`;
+				badges.push(i18n.exp_an_badge_spilled());
+				explanation = i18n.exp_an_sort_spilled_expl({ method: node['Sort Method'] ?? '' });
 			} else if ((estRows ?? 0) >= 5000) {
 				severity = 'warn';
-				explanation = `Sorts ~${formatNum(estRows)} rows in memory. An index matching the ORDER BY can skip this step.`;
+				explanation = i18n.exp_an_sort_warn_expl({ rows: formatNum(estRows) });
 			} else {
-				explanation = `Sorts ~${formatNum(estRows)} rows in memory.`;
+				explanation = i18n.exp_an_sort_expl({ rows: formatNum(estRows) });
 			}
 		} else if (op.includes('Aggregate')) {
-			title = 'Group & summarize rows';
-			explanation = 'Combines matching rows to compute aggregates like COUNT, SUM, or GROUP BY.';
+			title = i18n.exp_an_agg_title();
+			explanation = i18n.exp_an_agg_expl();
 		} else if (op === 'Limit') {
-			title = `Limit to ${formatNum(estRows)} rows`;
-			explanation = 'Stops reading as soon as enough rows have been collected.';
+			title = i18n.exp_an_limit_title({ rows: formatNum(estRows) });
+			explanation = i18n.exp_an_limit_expl();
 		}
 
 		steps.push({
@@ -395,21 +414,21 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 		const cost = t.cost_info?.prefix_cost ? Number(t.cost_info.prefix_cost) : undefined;
 		const badges: string[] = [];
 
-		let title = `${access} on ${table}`;
+		let title = i18n.exp_an_op_on_table({ op: access, table });
 		let severity: ExplainSeverity = 'good';
-		let explanation = `Reads rows from ${table} using ${access}.`;
+		let explanation = i18n.exp_an_my_reads_using({ table, access });
 
 		if (access === 'ALL') {
 			hasFullScan = true;
-			title = `Full table scan on ${table}`;
+			title = i18n.exp_an_full_scan_on({ table });
 			if ((estRows ?? 0) >= 5000) {
 				severity = 'critical';
-				explanation = `Scans all ~${formatNum(estRows)} rows in ${table} from start to finish without an index.`;
+				explanation = i18n.exp_an_my_all_crit({ rows: formatNum(estRows), table });
 			} else if ((estRows ?? 0) >= 500 || t.attached_condition) {
 				severity = 'warn';
-				explanation = `Scans ~${formatNum(estRows)} rows in ${table} without an index.`;
+				explanation = i18n.exp_an_my_all_warn({ rows: formatNum(estRows), table });
 			} else {
-				explanation = `Reads ${table} directly (~${formatNum(estRows)} rows — small table, fast as-is).`;
+				explanation = i18n.exp_an_my_all_small({ table, rows: formatNum(estRows) });
 			}
 
 			if (t.attached_condition && ((estRows ?? 0) >= 200 || severity !== 'good')) {
@@ -419,29 +438,36 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 					pushRec(recKey, {
 						id: recKey,
 						severity: (estRows ?? 0) >= 5000 ? 'critical' : 'warn',
-						title: `Add an index on ${table}(${cols.join(', ')})`,
-						reason: `MySQL is scanning ${table} row by row to filter ${t.attached_condition}. An index lets it jump straight to matching rows.`,
+						title: i18n.exp_an_rec_add_idx_title({ table, cols: cols.join(', ') }),
+						reason: i18n.exp_an_rec_my_idx_reason({ table, filter: t.attached_condition }),
 						proposedSql: buildIndexProposal(table, cols)
 					});
 				}
 			}
 		} else if (access === 'INDEX') {
-			title = `Full index scan on ${table}`;
+			title = i18n.exp_an_my_full_idx_title({ table });
 			severity = (estRows ?? 0) >= 5000 ? 'warn' : 'good';
-			explanation = `Walks the entire "${t.key ?? 'index'}" index on ${table} (~${formatNum(estRows)} entries).`;
+			explanation = i18n.exp_an_my_full_idx_expl({
+				index: t.key ?? 'index',
+				table,
+				rows: formatNum(estRows)
+			});
 		} else if (access === 'RANGE') {
-			title = `Index range scan on ${table}`;
-			explanation = `Uses index "${t.key ?? 'index'}" to read only the matching range of rows (~${formatNum(estRows)} rows).`;
+			title = i18n.exp_an_my_range_title({ table });
+			explanation = i18n.exp_an_my_range_expl({
+				index: t.key ?? 'index',
+				rows: formatNum(estRows)
+			});
 		} else if (access === 'REF' || access === 'EQ_REF' || access === 'CONST' || access === 'SYSTEM') {
-			title = `Fast index lookup on ${table}`;
+			title = i18n.exp_an_my_fast_idx_title({ table });
 			explanation = t.key
-				? `Jumps directly to matching rows in ${table} via index "${t.key}".`
-				: `Looks up matching rows in ${table} directly.`;
+				? i18n.exp_an_my_fast_idx_named_expl({ table, index: t.key })
+				: i18n.exp_an_my_fast_idx_unnamed_expl({ table });
 		}
 
-		if (t.using_index) badges.push('Covering index');
-		if (t.using_filesort) badges.push('Extra sort');
-		if (t.using_temporary_table) badges.push('Temp table');
+		if (t.using_index) badges.push(i18n.exp_an_badge_covering());
+		if (t.using_filesort) badges.push(i18n.exp_an_badge_extra_sort());
+		if (t.using_temporary_table) badges.push(i18n.exp_an_badge_temp_table());
 
 		steps.push({
 			id: `my_step_${++stepCounter}`,
@@ -466,17 +492,17 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 			const usingTemp = Boolean(ord.using_temporary_table);
 			if (usingFilesort || usingTemp) {
 				const badges: string[] = [];
-				if (usingFilesort) badges.push('Filesort');
-				if (usingTemp) badges.push('Temp table');
+				if (usingFilesort) badges.push(i18n.exp_an_badge_filesort());
+				if (usingTemp) badges.push(i18n.exp_an_badge_temp_table());
 				steps.push({
 					id: `my_step_${++stepCounter}`,
 					depth,
-					title: usingTemp ? 'Sort results using a temporary table' : 'Extra sort pass (filesort)',
+					title: usingTemp ? i18n.exp_an_my_sort_temp_title() : i18n.exp_an_my_filesort_title(),
 					operation: 'SORT',
 					severity: usingTemp ? 'warn' : 'good',
 					explanation: usingTemp
-						? 'MySQL has to copy intermediate results into a temporary table before sorting them.'
-						: 'MySQL sorts the matched rows after fetching them because no index matches the ORDER BY order.',
+						? i18n.exp_an_my_sort_temp_expl()
+						: i18n.exp_an_my_filesort_expl(),
 					badges
 				});
 				if (usingFilesort) {
@@ -494,8 +520,8 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 							pushRec(`my_sort:${firstTable}:${orderCols.join(',')}`, {
 								id: `my_sort_${firstTable}`,
 								severity: 'warn',
-								title: `Add an index covering ORDER BY (${orderCols.join(', ')})`,
-								reason: 'An index matching your WHERE and ORDER BY columns avoids an extra sort pass.',
+								title: i18n.exp_an_rec_order_idx_title({ cols: orderCols.join(', ') }),
+								reason: i18n.exp_an_rec_order_idx_reason(),
 								proposedSql: buildIndexProposal(firstTable, orderCols)
 							});
 						}
@@ -512,13 +538,13 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 			steps.push({
 				id: `my_step_${++stepCounter}`,
 				depth,
-				title: usingTemp ? 'Group rows using a temporary table' : 'Group & aggregate rows',
+				title: usingTemp ? i18n.exp_an_my_group_temp_title() : i18n.exp_an_my_group_title(),
 				operation: 'GROUP',
 				severity: usingTemp ? 'warn' : 'good',
 				explanation: usingTemp
-					? 'Creates a temporary table to group rows together.'
-					: 'Groups rows in order without needing a temporary table.',
-				...(usingTemp ? { badges: ['Temp table'] } : {})
+					? i18n.exp_an_my_group_temp_expl()
+					: i18n.exp_an_my_group_expl(),
+				...(usingTemp ? { badges: [i18n.exp_an_badge_temp_table()] } : {})
 			});
 			walkBlock(grp, depth + 1);
 			return;
@@ -541,10 +567,10 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 			steps.push({
 				id: `my_step_${++stepCounter}`,
 				depth,
-				title: 'Combine UNION results',
+				title: i18n.exp_an_union_title(),
 				operation: 'UNION',
 				severity: 'good',
-				explanation: 'Combines rows from each branch of the UNION.'
+				explanation: i18n.exp_an_union_expl()
 			});
 			if (Array.isArray(ur.query_specifications)) {
 				for (const spec of ur.query_specifications) {
@@ -583,7 +609,7 @@ export async function explainQuery(
 	const startedAt = Date.now();
 	const cleanSql = stripLeadingExplain(req.sql);
 	if (!cleanSql) {
-		throw new Error('SQL query cannot be empty.');
+		throw new Error(i18n.api_err_query_sql_empty());
 	}
 
 	return withDbConnection(

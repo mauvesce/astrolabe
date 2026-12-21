@@ -22,6 +22,8 @@
 	import UpdateModal from '$lib/components/UpdateModal.svelte';
 	import WorkspaceSetupModal from '$lib/components/WorkspaceSetupModal.svelte';
 	import { NavRail, type NavRailItem } from '$lib/components/ui';
+	import { m } from '$lib/paraglide/messages';
+	import { getLocale, setLocale as setParaglideLocale } from '$lib/paraglide/runtime';
 	import { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type { ApiTab, AppMode, DbConnection, DbTab } from '$lib/types/workspace';
 	import { buildFontFamilyValue, buildThemeStyleSheet } from '$lib/utils/themes';
@@ -45,6 +47,10 @@
 	untrack(() => {
 		store.init(data.workspace, data.uiState);
 		store.initThemes(data.themes, data.themesDir);
+		const savedLocale = data.workspace.settings.locale;
+		if (savedLocale && getLocale() !== savedLocale) {
+			setParaglideLocale(savedLocale, { reload: false });
+		}
 	});
 
 	let activeThemeStyleTag = $derived.by(() => {
@@ -210,19 +216,19 @@
 	});
 
 	let modeItems = $derived<NavRailItem[]>([
-		{ id: 'api', label: 'API', icon: 'globe', tooltip: withHint('API', store.formatKeybind('nav.modeApi')) },
+		{ id: 'api', label: m.nav_api(), icon: 'globe', tooltip: withHint(m.nav_api(), store.formatKeybind('nav.modeApi')) },
 		{
 			id: 'command',
-			label: 'Command',
+			label: m.nav_commands(),
 			icon: 'terminal-window',
-			tooltip: withHint('Command', store.formatKeybind('nav.modeCommand'))
+			tooltip: withHint(m.nav_commands(), store.formatKeybind('nav.modeCommand'))
 		},
-		{ id: 'sync', label: 'Sync', icon: 'arrows-left-right', tooltip: withHint('Sync', store.formatKeybind('nav.modeSync')) },
+		{ id: 'sync', label: m.nav_sync(), icon: 'arrows-left-right', tooltip: withHint(m.nav_sync(), store.formatKeybind('nav.modeSync')) },
 		{
 			id: 'export',
-			label: 'Database',
+			label: m.nav_database(),
 			icon: 'database',
-			tooltip: withHint('Database', store.formatKeybind('nav.modeDatabase'))
+			tooltip: withHint(m.nav_database(), store.formatKeybind('nav.modeDatabase'))
 		}
 	]);
 
@@ -254,21 +260,21 @@
 		items.push(
 			{
 				id: 'command-palette',
-				label: 'Command Palette',
+				label: m.nav_command_palette(),
 				icon: 'command',
 				active: store.paletteMode === 'commands',
-				tooltip: withHint('Command palette', store.formatKeybind('global.commandPalette'))
+				tooltip: withHint(m.nav_command_palette(), store.formatKeybind('global.commandPalette'))
 			},
 			{
 				id: 'ai-prompts',
-				label: 'AI Prompts',
+				label: m.nav_ai_prompts(),
 				icon: 'sparkle',
 				active: store.modal === 'ai-prompts',
-				tooltip: withHint('AI workspace prompts', store.formatKeybind('global.openAiPrompts'))
+				tooltip: withHint(m.nav_ai_prompts(), store.formatKeybind('global.openAiPrompts'))
 			},
 			{
 				id: 'connections',
-				label: 'Connections',
+				label: m.nav_active_connections(),
 				icon: 'plugs-connected',
 				badge: activeConnCount > 0 ? activeConnCount : undefined,
 				active: store.modal === 'connections',
@@ -460,7 +466,7 @@
 	<NavRail
 		items={modeItems}
 		value={store.mode}
-		ariaLabel="Workspace mode"
+		ariaLabel={m.nav_workspace_mode()}
 		onChange={(id) => (store.mode = id as AppMode)}
 		footerItems={railFooterItems}
 		onFooterClick={(id) => {

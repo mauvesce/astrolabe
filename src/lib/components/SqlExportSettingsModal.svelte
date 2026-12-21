@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
 	import { uid, type WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		ExportFormat,
@@ -61,7 +62,7 @@
 		initialView = 'confirm',
 		promptZipExport = false,
 		sourceContext = '',
-		scopeLabel = 'Full query',
+		scopeLabel,
 		isSavedQuery = false,
 		previewColumns: previewColumnsProp,
 		sampleRow: sampleRowProp,
@@ -86,6 +87,8 @@
 	let newColName = $state<string>('');
 	let zipContentInputEl = $state<HTMLInputElement | null>(null);
 
+	let effectiveScopeLabel = $derived(scopeLabel ?? m.sql_export_scope_full_query());
+
 	const formatSegmentItems: Array<{ id: ExportFormat; label: string }> = [
 		{ id: 'xlsx', label: 'XLSX' },
 		{ id: 'csv', label: 'CSV' },
@@ -93,45 +96,45 @@
 		{ id: 'zip', label: 'ZIP' }
 	];
 
-	const limitPresets: Array<{ value: number; label: string }> = [
+	let limitPresets = $derived<Array<{ value: number; label: string }>>([
 		{ value: 1000, label: '1,000' },
 		{ value: 10000, label: '10,000' },
 		{ value: 50000, label: '50,000' },
-		{ value: 0, label: 'Unlimited' }
-	];
+		{ value: 0, label: m.sql_export_limit_unlimited() }
+	]);
 
-	const decompressionOptions: SelectOption[] = [
-		{ value: 'none', label: 'None (no decompression)' },
-		{ value: 'gzinflate', label: 'gzinflate (raw deflate)' },
-		{ value: 'gzdecode', label: 'gzdecode (gzip)' },
-		{ value: 'gzuncompress', label: 'gzuncompress (zlib)' },
-		{ value: 'brotli', label: 'Brotli' },
-		{ value: 'auto', label: 'Auto-detect (gzip / zlib / deflate / brotli)' }
-	];
+	let decompressionOptions = $derived<SelectOption[]>([
+		{ value: 'none', label: m.sql_export_decomp_none() },
+		{ value: 'gzinflate', label: m.sql_export_decomp_gzinflate() },
+		{ value: 'gzdecode', label: m.sql_export_decomp_gzdecode() },
+		{ value: 'gzuncompress', label: m.sql_export_decomp_gzuncompress() },
+		{ value: 'brotli', label: m.sql_export_decomp_brotli() },
+		{ value: 'auto', label: m.sql_export_decomp_auto() }
+	]);
 
-	const duplicateModeOptions: SelectOption[] = [
-		{ value: 'suffix', label: 'Keep both (_2, _3)' },
-		{ value: 'overwrite', label: 'Overwrite earlier file' },
-		{ value: 'skip', label: 'Skip duplicate' }
-	];
+	let duplicateModeOptions = $derived<SelectOption[]>([
+		{ value: 'suffix', label: m.sql_export_dup_suffix() },
+		{ value: 'overwrite', label: m.sql_export_dup_overwrite() },
+		{ value: 'skip', label: m.sql_export_dup_skip() }
+	]);
 
-	const nullModeOptions: SelectOption[] = [
-		{ value: 'skip', label: 'Skip row' },
-		{ value: 'empty', label: 'Write empty file' }
-	];
+	let nullModeOptions = $derived<SelectOption[]>([
+		{ value: 'skip', label: m.sql_export_null_skip() },
+		{ value: 'empty', label: m.sql_export_null_empty() }
+	]);
 
-	const ruleOperatorOptions: SelectOption[] = [
-		{ value: 'starts_with', label: 'Starts with' },
-		{ value: 'ends_with', label: 'Ends with' },
-		{ value: 'contains', label: 'Contains' },
-		{ value: 'equals', label: 'Equals' }
-	];
+	let ruleOperatorOptions = $derived<SelectOption[]>([
+		{ value: 'starts_with', label: m.sql_export_op_starts_with() },
+		{ value: 'ends_with', label: m.sql_export_op_ends_with() },
+		{ value: 'contains', label: m.sql_export_op_contains() },
+		{ value: 'equals', label: m.sql_export_op_equals() }
+	]);
 
-	const ruleActionOptions: SelectOption[] = [
-		{ value: 'suffix', label: 'Keep both' },
-		{ value: 'overwrite', label: 'Overwrite' },
-		{ value: 'skip', label: 'Skip' }
-	];
+	let ruleActionOptions = $derived<SelectOption[]>([
+		{ value: 'suffix', label: m.sql_export_action_suffix() },
+		{ value: 'overwrite', label: m.sql_export_action_overwrite() },
+		{ value: 'skip', label: m.sql_export_action_skip() }
+	]);
 
 	function ensureZipConfig(): ExportZipConfig {
 		if (!query.zipConfig) {
@@ -182,9 +185,9 @@
 
 	let rowLimitSummary = $derived.by(() => {
 		if (!query.limit || query.limit <= 0) {
-			return 'All matching rows (no limit)';
+			return m.sql_export_all_matching_rows();
 		}
-		return `Up to ${query.limit.toLocaleString('en-US')} rows`;
+		return m.sql_export_up_to_rows({ count: query.limit.toLocaleString('en-US') });
 	});
 
 	let timeoutSeconds = $derived(Math.max(1, Math.round((query.timeoutMs || 30000) / 1000)));
@@ -223,7 +226,7 @@
 		});
 	});
 
-	let subtitleText = $derived(sourceContext || query.name || 'Untitled query');
+	let subtitleText = $derived(sourceContext || query.name || m.sql_export_untitled_query());
 
 	onMount(() => {
 		if (promptZipExport) {
@@ -410,7 +413,7 @@
 	class="transition-[max-width] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] {view === 'confirm'
 		? 'max-w-[460px]'
 		: 'max-w-2xl'}"
-	ariaLabel={view === 'confirm' ? 'Confirm export' : 'Export settings'}
+	ariaLabel={view === 'confirm' ? m.sql_export_confirm_aria() : m.sql_export_settings_title()}
 >
 	{#snippet header()}
 		<div class="flex flex-none items-center justify-between gap-2 px-5 py-3.5 shadow-inset-line">
@@ -420,8 +423,8 @@
 						variant="ghost"
 						size="sm"
 						iconOnly
-						aria-label="Back to export summary"
-						tooltip="Back to summary"
+						aria-label={m.sql_export_back_aria()}
+						tooltip={m.sql_export_back_tip()}
 						class="shrink-0"
 						onclick={() => (view = 'confirm')}
 					>
@@ -430,7 +433,7 @@
 				{/if}
 				<div class="min-w-0">
 					<h2 class="truncate text-balance text-base font-semibold tracking-tight text-ink">
-						{view === 'confirm' ? 'Export data' : 'Export settings'}
+						{view === 'confirm' ? m.sql_export_data_title() : m.sql_export_settings_title()}
 					</h2>
 					<div class="mt-0.5 truncate text-pretty text-xs text-ink-muted">
 						{subtitleText}
@@ -440,8 +443,8 @@
 			<Button
 				variant="ghost"
 				iconOnly
-				aria-label="Close"
-				tooltip="Close"
+				aria-label={m.common_close()}
+				tooltip={m.common_close()}
 				onclick={onClose}
 			>
 				<PhIcon name="x" />
@@ -453,9 +456,9 @@
 		<Tabs
 			class="flex-none px-5 pt-2"
 			items={[
-				{ id: 'general', label: 'General' },
-				{ id: 'columns', label: 'Columns', count: query.columnWidths.length },
-				{ id: 'zip', label: 'ZIP archive' }
+				{ id: 'general', label: m.sql_export_tab_general() },
+				{ id: 'columns', label: m.sql_export_tab_columns(), count: query.columnWidths.length },
+				{ id: 'zip', label: m.sql_export_tab_zip() }
 			]}
 			value={activeTab}
 			onChange={(id) => (activeTab = id as typeof activeTab)}
@@ -476,7 +479,7 @@
 		>
 			<!-- Quick Format Switcher -->
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-xs font-medium text-ink-muted">Format</span>
+				<span class="text-xs font-medium text-ink-muted">{m.sql_export_format_label()}</span>
 				<SegmentedControl
 					items={formatSegmentItems}
 					value={activeFormat}
@@ -487,11 +490,20 @@
 
 			{#if columnScope && onChangeColumnScope}
 				<div class="flex items-center justify-between gap-3">
-					<span class="text-xs font-medium text-ink-muted">Columns</span>
+					<span class="text-xs font-medium text-ink-muted">{m.sql_export_columns_label()}</span>
 					<SegmentedControl
 						items={[
-							{ id: 'visible', label: `Visible (${columnScope.visibleCount}/${columnScope.totalCount})` },
-							{ id: 'all', label: `All (${columnScope.totalCount})` }
+							{
+								id: 'visible',
+								label: m.sql_export_cols_visible({
+									visible: String(columnScope.visibleCount),
+									total: String(columnScope.totalCount)
+								})
+							},
+							{
+								id: 'all',
+								label: m.sql_export_cols_all({ total: String(columnScope.totalCount) })
+							}
 						]}
 						value={columnScope.mode}
 						size="sm"
@@ -503,26 +515,28 @@
 			<!-- Scannable Export Summary -->
 			<dl class="divide-y divide-line rounded-r2 bg-field px-3.5 text-xs">
 				<div class="flex items-center justify-between gap-4 py-2.5">
-					<dt class="shrink-0 text-ink-muted">Scope</dt>
+					<dt class="shrink-0 text-ink-muted">{m.sql_export_scope_label()}</dt>
 					<dd class="min-w-0 truncate text-right font-medium text-ink">
-						{scopeLabel}
+						{effectiveScopeLabel}
 						{#if query.params.length > 0}
 							<span class="font-normal text-ink-muted">
-								({query.params.length} {query.params.length === 1 ? 'param' : 'params'})
+								{query.params.length === 1
+									? m.sql_export_params_one()
+									: m.sql_export_params_other({ count: String(query.params.length) })}
 							</span>
 						{/if}
 					</dd>
 				</div>
 
 				<div class="flex items-center justify-between gap-4 py-2.5">
-					<dt class="shrink-0 text-ink-muted">Destination</dt>
+					<dt class="shrink-0 text-ink-muted">{m.sql_export_destination_label()}</dt>
 					<dd class="min-w-0 truncate text-right font-medium text-ink">
 						{resolvedFilename}
 					</dd>
 				</div>
 
 				<div class="flex items-center justify-between gap-4 py-2.5">
-					<dt class="shrink-0 text-ink-muted">Records</dt>
+					<dt class="shrink-0 text-ink-muted">{m.sql_export_records_label()}</dt>
 					<dd class="font-semibold text-ink tabular-nums">
 						{rowLimitSummary}
 					</dd>
@@ -531,12 +545,11 @@
 
 			{#if needsZipSetup}
 				<StatusNotice tone="warning" class="rounded-r2">
-					ZIP export needs a content column and filename pattern before downloading.
+					{m.sql_export_zip_needs_setup()}
 				</StatusNotice>
 			{:else if sheetSplitActive}
 				<StatusNotice class="rounded-r2">
-					Rows will be split into separate worksheets using the
-					<code class="font-mono text-ink">{query.sheetField?.trim() || 'sheet'}</code> column.
+					{m.sql_export_sheet_split_prefix()}<code class="font-mono text-ink">{query.sheetField?.trim() || 'sheet'}</code>{m.sql_export_sheet_split_suffix()}
 				</StatusNotice>
 			{/if}
 
@@ -553,7 +566,7 @@
 							size={11}
 							class="transition-transform duration-150 ease-ui {sqlPreviewExpanded ? 'rotate-90' : ''}"
 						/>
-						<span>{sqlPreviewExpanded ? 'Hide SQL' : 'Inspect SQL'}</span>
+						<span>{sqlPreviewExpanded ? m.sql_export_hide_sql() : m.sql_export_inspect_sql()}</span>
 					</button>
 					<div class="export-collapse" data-open={sqlPreviewExpanded ? '' : undefined} inert={!sqlPreviewExpanded}>
 						<div class="min-h-0 overflow-hidden">
@@ -575,10 +588,10 @@
 					<div class="space-y-5">
 						<!-- Basic: Output -->
 						<section class="space-y-3">
-							<h3 class="text-xs font-semibold text-ink">Output</h3>
+							<h3 class="text-xs font-semibold text-ink">{m.sql_export_section_output()}</h3>
 
 							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<Field label="Format" class="sm:col-span-2">
+								<Field label={m.sql_export_format_label()} class="sm:col-span-2">
 									<SegmentedControl
 										items={formatSegmentItems}
 										value={activeFormat}
@@ -587,7 +600,7 @@
 									/>
 								</Field>
 
-								<Field label="File name">
+								<Field label={m.sql_export_file_name_label()}>
 									<div class="flex items-center gap-1.5">
 										<Input
 											class="min-w-0 flex-1 text-xs"
@@ -604,7 +617,7 @@
 									</div>
 								</Field>
 
-								<Field label="Row limit" hint="Default: 10,000 (0 = unlimited)">
+								<Field label={m.sql_export_row_limit_label()} hint={m.sql_export_row_limit_hint()}>
 									<Input
 										type="number"
 										min="0"
@@ -644,10 +657,10 @@
 									class="export-collapse-body space-y-3 border-t border-line pt-4"
 									data-open={activeFormat === 'xlsx' ? '' : undefined}
 								>
-									<h3 class="text-xs font-semibold text-ink">Excel worksheets</h3>
+									<h3 class="text-xs font-semibold text-ink">{m.sql_export_section_worksheets()}</h3>
 
 									<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-										<Field label="Default sheet name">
+										<Field label={m.sql_export_default_sheet_label()}>
 											<Input
 												class="text-xs"
 												placeholder={query.name || 'Sheet1'}
@@ -660,8 +673,8 @@
 										</Field>
 
 										<Field
-											label="Split sheets by column"
-											hint="Group rows into tabs"
+											label={m.sql_export_split_sheets_label()}
+											hint={m.sql_export_split_sheets_hint()}
 										>
 											<Input
 												class="text-xs"
@@ -680,10 +693,10 @@
 
 						<!-- Advanced: Execution -->
 						<section class="space-y-3 border-t border-line pt-4">
-							<h3 class="text-xs font-semibold text-ink">Execution</h3>
+							<h3 class="text-xs font-semibold text-ink">{m.sql_export_section_execution()}</h3>
 
 							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<Field label="Query timeout (seconds)" hint="Default: 30s">
+								<Field label={m.sql_export_timeout_label()} hint={m.sql_export_timeout_hint()}>
 									<Input
 										type="number"
 										min="1"
@@ -703,10 +716,10 @@
 								</Field>
 
 								{#if isSavedQuery}
-									<Field label="Saved query label">
+									<Field label={m.sql_export_saved_query_label()}>
 										<Input
 											class="text-xs font-medium"
-											placeholder="Untitled query"
+											placeholder={m.sql_export_untitled_query()}
 											value={query.name}
 											oninput={(e: Event) => {
 												query.name = (e.currentTarget as HTMLInputElement).value;
@@ -721,11 +734,11 @@
 				{:else if activeTab === 'columns'}
 					<div class="space-y-3.5">
 						<div class="flex flex-wrap items-center justify-between gap-2">
-							<h3 class="text-xs font-semibold text-ink">Spreadsheet column widths</h3>
+							<h3 class="text-xs font-semibold text-ink">{m.sql_export_col_widths_heading()}</h3>
 							{#if previewColumns.length > 0}
 								<Button size="sm" onclick={populateColumnsFromResult}>
 									<PhIcon name="arrows-clockwise" size={12} />
-									<span>Populate from result</span>
+									<span>{m.sql_export_populate_cols()}</span>
 								</Button>
 							{/if}
 						</div>
@@ -734,7 +747,7 @@
 							<Input
 								class="flex-1 text-xs"
 								placeholder="column_name"
-								aria-label="New column name"
+								aria-label={m.sql_export_new_col_aria()}
 								bind:value={newColName}
 								onkeydown={(e: KeyboardEvent) => {
 									if (e.key === 'Enter') {
@@ -745,13 +758,13 @@
 							/>
 							<Button size="sm" onclick={addColumnWidth}>
 								<PhIcon name="plus" size={13} />
-								<span>Add column</span>
+								<span>{m.sql_export_add_col()}</span>
 							</Button>
 						</div>
 
 						{#if query.columnWidths.length === 0}
 							<p class="py-2 text-xs text-ink-muted">
-								Columns auto-fit to content by default.
+								{m.sql_export_cols_autofit()}
 							</p>
 						{:else}
 							<div class="space-y-1.5">
@@ -760,7 +773,7 @@
 										<Input
 											size="sm"
 											class="min-w-0 flex-1"
-											aria-label="Column name"
+											aria-label={m.sql_export_col_name_aria()}
 											value={cw.column}
 											oninput={(e: Event) => {
 												cw.column = (e.currentTarget as HTMLInputElement).value;
@@ -768,7 +781,7 @@
 											}}
 										/>
 										<label class="flex items-center gap-1.5 text-xs text-ink-muted">
-											<span>Width</span>
+											<span>{m.sql_export_col_width()}</span>
 											<Input
 												size="sm"
 												type="number"
@@ -786,7 +799,7 @@
 											/>
 										</label>
 										<Checkbox
-											label="Wrap"
+											label={m.sql_export_col_wrap()}
 											class="px-1 text-xs text-ink"
 											checked={Boolean(cw.wrap)}
 											onchange={(e: Event) => {
@@ -799,7 +812,7 @@
 											size="sm"
 											iconOnly
 											class="shrink-0 text-ink-muted hover:text-danger"
-											aria-label="Remove {cw.column}"
+											aria-label={m.sql_export_remove_col_aria({ column: cw.column })}
 											onclick={() => removeColumnWidth(ci)}
 										>
 											<PhIcon name="x" size={13} />
@@ -814,18 +827,18 @@
 					<div class="space-y-5">
 						{#if needsZipSetup}
 							<StatusNotice tone="warning" class="rounded-r2 font-medium">
-								Set both a content column and a filename pattern to export rows as individual files in a ZIP archive.
+								{m.sql_export_zip_setup_notice()}
 							</StatusNotice>
 						{/if}
 
 						<section class="space-y-3">
-							<h3 class="text-xs font-semibold text-ink">File mapping</h3>
+							<h3 class="text-xs font-semibold text-ink">{m.sql_export_zip_file_mapping()}</h3>
 
-							<Field label="Content column" hint="Column written as each file's body">
+							<Field label={m.sql_export_zip_content_col()} hint={m.sql_export_zip_content_col_hint()}>
 								<Input
 									bind:el={zipContentInputEl}
 									class="text-xs"
-									placeholder="e.g. payload, body, xml_content"
+									placeholder={m.sql_export_zip_content_col_placeholder()}
 									value={zipCfg.contentColumn}
 									oninput={(e: Event) =>
 										updateZipConfig({
@@ -847,13 +860,18 @@
 								</div>
 							{/if}
 
-							<Field label="Filename pattern" hint="Use {'{column}'} tokens and / for folders">
+							<Field
+								label={m.sql_export_zip_pattern_label()}
+								hint={m.sql_export_zip_pattern_hint({ token: '{column}' })}
+							>
 								<Input
 									mono
 									class="text-xs"
-									placeholder={zipCfg.autoDetectJsonXml
-										? 'e.g. payloads/{id}'
-										: 'e.g. payloads/{country}/{id}.txt'}
+									placeholder={m.sql_export_zip_pattern_placeholder({
+										example: zipCfg.autoDetectJsonXml
+											? 'payloads/{id}'
+											: 'payloads/{country}/{id}.txt'
+									})}
 									value={zipCfg.filenamePattern}
 									oninput={(e: Event) =>
 										updateZipConfig({
@@ -886,19 +904,19 @@
 
 							{#if sampleFilenamePreview}
 								<div class="flex items-center gap-1.5 rounded-r1 bg-field px-2.5 py-1.5 text-xs">
-									<span class="shrink-0 text-ink-muted">Sample path:</span>
+									<span class="shrink-0 text-ink-muted">{m.sql_export_zip_sample_path()}</span>
 									<code class="truncate font-mono text-ink">{sampleFilenamePreview}</code>
 								</div>
 							{/if}
 						</section>
 
 						<section class="space-y-3 border-t border-line pt-4">
-							<h3 class="text-xs font-semibold text-ink">Formatting & collisions</h3>
+							<h3 class="text-xs font-semibold text-ink">{m.sql_export_zip_formatting_heading()}</h3>
 
-							<Field label="Compression" hint="Decompress before packing">
+							<Field label={m.sql_export_zip_compression_label()} hint={m.sql_export_zip_compression_hint()}>
 								<Select
 									class="text-xs"
-									aria-label="Content column decompression"
+									aria-label={m.sql_export_zip_compression_aria()}
 									options={decompressionOptions}
 									value={zipCfg.decompression ?? 'none'}
 									onChange={(val) =>
@@ -927,18 +945,18 @@
 									class="mt-0.5 shrink-0 {zipCfg.autoDetectJsonXml ? 'text-acc' : 'text-ink-muted'}"
 								/>
 								<span class="min-w-0 flex-1">
-									<span class="block text-xs font-semibold text-ink">Auto-detect JSON / XML</span>
+									<span class="block text-xs font-semibold text-ink">{m.sql_export_zip_autodetect_title()}</span>
 									<span class="block text-pretty text-xs text-ink-muted">
-										Inspect each cell and save with a .json or .xml extension automatically.
+										{m.sql_export_zip_autodetect_desc()}
 									</span>
 								</span>
 							</button>
 
 							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<Field label="Duplicate filenames">
+								<Field label={m.sql_export_zip_dup_label()}>
 									<Select
 										class="text-xs"
-										aria-label="Duplicate filenames"
+										aria-label={m.sql_export_zip_dup_label()}
 										options={duplicateModeOptions}
 										value={zipCfg.duplicateMode ?? 'suffix'}
 										onChange={(val) =>
@@ -948,10 +966,10 @@
 									/>
 								</Field>
 
-								<Field label="Empty or null cells">
+								<Field label={m.sql_export_zip_null_label()}>
 									<Select
 										class="text-xs"
-										aria-label="Empty or null cells"
+										aria-label={m.sql_export_zip_null_label()}
 										options={nullModeOptions}
 										value={zipCfg.nullMode ?? 'skip'}
 										onChange={(val) =>
@@ -964,10 +982,10 @@
 
 							<div class="space-y-2 rounded-r2 bg-field p-2.5">
 								<div class="flex items-center justify-between gap-2">
-									<div class="text-xs font-semibold text-ink">Path collision rules</div>
+									<div class="text-xs font-semibold text-ink">{m.sql_export_zip_rules_heading()}</div>
 									<Button size="sm" class="shrink-0" onclick={addDuplicateRule}>
 										<PhIcon name="plus" size={12} />
-										<span>Add rule</span>
+										<span>{m.sql_export_zip_add_rule()}</span>
 									</Button>
 								</div>
 
@@ -978,7 +996,7 @@
 												<Select
 													size="sm"
 													class="w-28 shrink-0"
-													aria-label="Filename match condition"
+													aria-label={m.sql_export_zip_rule_op_aria()}
 													options={ruleOperatorOptions}
 													value={rule.operator}
 													onChange={(val) =>
@@ -991,8 +1009,8 @@
 													size="sm"
 													mono
 													class="min-w-28 flex-1"
-													placeholder="e.g. .xml, summary.json, logs/"
-													aria-label="Filename match text"
+													placeholder={m.sql_export_zip_rule_pattern_placeholder()}
+													aria-label={m.sql_export_zip_rule_pattern_aria()}
 													value={rule.pattern}
 													oninput={(e: Event) =>
 														updateDuplicateRule(rule.id, {
@@ -1003,7 +1021,7 @@
 												<Select
 													size="sm"
 													class="w-32 shrink-0"
-													aria-label="Action when duplicate"
+													aria-label={m.sql_export_zip_rule_action_aria()}
 													options={ruleActionOptions}
 													value={rule.action}
 													onChange={(val) =>
@@ -1017,8 +1035,8 @@
 													size="sm"
 													iconOnly
 													class="shrink-0 text-ink-muted hover:text-danger"
-													aria-label="Remove duplicate rule"
-													tooltip="Remove rule"
+													aria-label={m.sql_export_zip_rule_remove_aria()}
+													tooltip={m.sql_export_zip_rule_remove_tip()}
 													onclick={() => removeDuplicateRule(rule.id)}
 												>
 													<PhIcon name="x" size={13} />
@@ -1047,7 +1065,7 @@
 						onclick={() => openAdvancedSettings(needsZipSetup ? 'zip' : 'general')}
 					>
 						<PhIcon name="sliders-horizontal" size={14} />
-						<span>Advanced settings</span>
+						<span>{m.sql_export_advanced_settings()}</span>
 					</Button>
 				{:else}
 					<Button
@@ -1055,14 +1073,14 @@
 						onclick={resetDefaults}
 					>
 						<PhIcon name="arrow-counter-clockwise" size={14} />
-						<span>Reset defaults</span>
+						<span>{m.sql_export_reset_defaults()}</span>
 					</Button>
 				{/if}
 			</div>
 
 			<div class="flex items-center gap-2">
 				<Button variant="ghost" onclick={onClose}>
-					{view === 'confirm' ? 'Cancel' : 'Done'}
+					{view === 'confirm' ? m.common_cancel() : m.sql_export_done()}
 				</Button>
 				{#if onConfirmExport || (activeFormat === 'zip' && onExportZip)}
 					<Button
@@ -1073,8 +1091,8 @@
 						<PhIcon name={needsZipSetup && view === 'confirm' ? 'sliders-horizontal' : formatIcon} size={14} />
 						<span>
 							{needsZipSetup && view === 'confirm'
-								? 'Configure ZIP…'
-								: `Export .${activeFormat}`}
+								? m.sql_export_configure_zip()
+								: m.sql_export_export_format({ format: activeFormat })}
 						</span>
 					</Button>
 				{/if}

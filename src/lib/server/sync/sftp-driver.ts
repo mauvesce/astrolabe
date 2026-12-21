@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import * as i18n from '$lib/paraglide/messages';
 import type { FileEntryWithStats, SFTPWrapper, Stats } from 'ssh2';
 import { sshTunnelProvider } from '$lib/server/tunnel/ssh';
 import type {
@@ -389,22 +390,22 @@ function validateTarget(
 	const label = targetDisplayLabel(target);
 	if (target.type === 'local') {
 		if (!target.workingDir?.trim()) {
-			return { error: `Target "${label}" has no local folder configured.` };
+			return { error: i18n.srv_sync_target_no_folder({ label }) };
 		}
 		return { endpoint: { kind: 'local' } };
 	}
 	if (!target.connectionId) {
-		return { error: `Target "${label}" has no SSH connection selected.` };
+		return { error: i18n.srv_sync_target_no_ssh({ label }) };
 	}
 	const ssh = sshMap.get(target.connectionId);
 	if (!ssh) {
-		return { error: `SSH connection "${target.connectionId}" for "${label}" was not found.` };
+		return { error: i18n.srv_sync_target_ssh_not_found({ id: target.connectionId, label }) };
 	}
 	if (!ssh.host?.trim()) {
-		return { error: `SSH connection "${ssh.name || ssh.id}" has no host configured.` };
+		return { error: i18n.srv_ssh_no_host({ name: ssh.name || ssh.id }) };
 	}
 	if (!target.workingDir?.trim()) {
-		return { error: `Target "${label}" has no working directory configured.` };
+		return { error: i18n.srv_sync_target_no_dir({ label }) };
 	}
 	return { endpoint: { kind: 'ssh', ssh } };
 }
@@ -512,7 +513,7 @@ class SftpSyncDriver implements SyncDriver {
 								effectiveDir = parentDir === '.' ? '' : parentDir;
 								effectiveSelected = normJump;
 							} else {
-								throw new Error(`Path "${jumpAbs}" is not a file or directory.`);
+								throw new Error(i18n.srv_sync_path_not_file_dir({ path: jumpAbs }));
 							}
 						}
 					}
@@ -525,7 +526,7 @@ class SftpSyncDriver implements SyncDriver {
 						);
 					}
 					if (!dirStat.isDirectory()) {
-						throw new Error(`Master path "${listAbsDir}" is not a directory.`);
+						throw new Error(i18n.srv_sync_master_not_dir({ path: listAbsDir }));
 					}
 
 					const rawList = await tfs.readdir(listAbsDir);
@@ -824,7 +825,7 @@ class SftpSyncDriver implements SyncDriver {
 		const sshMap = new Map(sshConnections.map((c) => [c.id, c]));
 		const masterCheck = validateTarget(masterTarget, sshMap);
 		if (!masterCheck.endpoint) {
-			throw new Error(masterCheck.error || 'Master target is not configured.');
+			throw new Error(masterCheck.error || i18n.srv_sync_master_not_configured());
 		}
 
 		const customRel = customMaster ? normalizeRelPath(customMaster.relativePath) : '';
@@ -896,7 +897,7 @@ class SftpSyncDriver implements SyncDriver {
 							}
 							continue;
 						}
-						throw new Error(`Master path "${absRoot}" no longer exists.`);
+						throw new Error(i18n.srv_sync_master_missing({ path: absRoot }));
 					}
 					if (st.isFile()) {
 						if (normList.length === 1) {
@@ -977,7 +978,7 @@ class SftpSyncDriver implements SyncDriver {
 				const st = await tfs.stat(cursor);
 				if (st) {
 					if (!st.isDirectory()) {
-						throw new Error(`Path "${cursor}" exists and is not a directory.`);
+						throw new Error(i18n.srv_sync_path_exists_not_dir({ path: cursor }));
 					}
 					ensured.add(cursor);
 					break;
@@ -1036,7 +1037,7 @@ class SftpSyncDriver implements SyncDriver {
 					if (includeMasterTarget) {
 						activeRuns.push({
 							target,
-							label: `${label} (Master)`,
+							label: i18n.srv_sync_master_label({ label }),
 							endpoint: masterCheck.endpoint!,
 							baseDir: collected.masterBase,
 							startedAt: Date.now(),
@@ -1055,7 +1056,7 @@ class SftpSyncDriver implements SyncDriver {
 						filesWritten: 0,
 						dirsCreated: 0,
 						durationMs: 0,
-						message: 'Master source'
+						message: i18n.srv_sync_master_source()
 					};
 					targetResults.set(target.id, r);
 					return;
@@ -1070,7 +1071,7 @@ class SftpSyncDriver implements SyncDriver {
 						filesWritten: 0,
 						dirsCreated: 0,
 						durationMs: 0,
-						message: 'Disabled — skipped'
+						message: i18n.srv_sync_disabled_skipped()
 					};
 					targetResults.set(target.id, r);
 					return;
@@ -1086,7 +1087,7 @@ class SftpSyncDriver implements SyncDriver {
 						filesWritten: 0,
 						dirsCreated: 0,
 						durationMs: 0,
-						message: check.error || 'Target not configured'
+						message: check.error || i18n.srv_sync_target_not_configured()
 					};
 					targetResults.set(target.id, r);
 					onEvent?.({ type: 'target-done', result: r });
@@ -1354,7 +1355,7 @@ class SftpSyncDriver implements SyncDriver {
 							filesWritten: 0,
 							dirsCreated: 0,
 							durationMs: Math.max(1, Date.now() - tStart),
-							message: check.error || 'Target not configured'
+							message: check.error || i18n.srv_sync_target_not_configured()
 						};
 					}
 
@@ -1368,7 +1369,7 @@ class SftpSyncDriver implements SyncDriver {
 							filesWritten: 0,
 							dirsCreated: 0,
 							durationMs: Math.max(1, Date.now() - tStart),
-							message: 'No file snapshots for this host'
+							message: i18n.srv_sync_no_snapshots()
 						};
 					}
 
@@ -1420,7 +1421,7 @@ class SftpSyncDriver implements SyncDriver {
 						filesWritten: restored + removed,
 						dirsCreated: 0,
 						durationMs: Math.max(1, Date.now() - tStart),
-						message: errors.length > 0 ? errors[0] : parts.join(', ') || 'No changes'
+						message: errors.length > 0 ? errors[0] : parts.join(', ') || i18n.srv_sync_no_changes()
 					};
 				})
 		);
@@ -1454,7 +1455,7 @@ class SftpSyncDriver implements SyncDriver {
 			workspace.targets[0];
 
 		if (!masterTarget) {
-			return { dir: normDir, entries: [], error: 'No source target configured.' };
+			return { dir: normDir, entries: [], error: i18n.srv_sync_no_source_target() };
 		}
 
 		const sshMap = new Map(sshConnections.map((c) => [c.id, c]));

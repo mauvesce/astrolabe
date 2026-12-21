@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
@@ -68,6 +69,11 @@ export default defineConfig({
 		__APP_VERSION__: JSON.stringify(appVersion)
 	},
 	plugins: [
+		paraglideVitePlugin({
+			project: './project.inlang',
+			outdir: './src/lib/paraglide',
+			strategy: ['cookie', 'localStorage', 'baseLocale']
+		}),
 		safeSvelteKitFetchPlugin(),
 		sveltekit({
 			preprocess: vitePreprocess(),

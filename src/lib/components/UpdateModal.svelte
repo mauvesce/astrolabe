@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { UpdaterStore } from '$lib/stores/updater.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, Modal, ProgressBar, StatusNotice } from './ui';
@@ -71,10 +72,10 @@
 			return parts.join(' · ');
 		}
 		if (st.phase === 'checking') {
-			return `v${st.currentVersion} · Checking GitHub releases…`;
+			return `v${st.currentVersion} · ${m.updater_checking_gh()}`;
 		}
 		if (st.phase === 'up-to-date') {
-			return `v${st.currentVersion} · Up to date`;
+			return `v${st.currentVersion} · ${m.updater_up_to_date_short()}`;
 		}
 		return `v${st.currentVersion}`;
 	});
@@ -92,7 +93,7 @@
 
 <Modal
 	open={updater.modalOpen}
-	title="Software Update"
+	title={m.updater_title()}
 	subtitle={modalSubtitle}
 	size="sm"
 	onClose={() => updater.closeModal()}
@@ -106,28 +107,28 @@
 
 		{#if st.phase === 'downloading'}
 			<ProgressBar
-				label={`Downloading ${rel?.assetName || rel?.tag || 'update'}`}
+				label={m.updater_downloading({ target: rel?.assetName || rel?.tag || 'update' })}
 				detail={formatSize(st.downloadedBytes) +
 					(st.totalBytes > 0 ? ` / ${formatSize(st.totalBytes)}` : '')}
 				percent={st.totalBytes > 0 ? st.percent : null}
 			/>
 		{:else if st.phase === 'installing'}
 			<div class="space-y-2">
-				<ProgressBar label={`Installing ${rel?.tag || 'update'}`} percent={null} />
+				<ProgressBar label={m.updater_installing({ tag: rel?.tag || '' })} percent={null} />
 				<p class="text-pretty text-xs leading-relaxed text-ink-muted">
-					Astrolabe will close, apply permissions and ad-hoc signing, replace the app, and relaunch automatically.
+					{m.updater_installing_desc()}
 				</p>
 			</div>
 		{:else if st.phase === 'ready'}
 			<StatusNotice tone="info" compact>
-				{rel?.tag} is downloaded and will install automatically when you close Astrolabe.
+				{m.updater_ready_notice({ tag: rel?.tag ?? '' })}
 			</StatusNotice>
 		{/if}
 
 		{#if rel?.body}
 			<section class="space-y-2">
 				<div class="flex items-center justify-between gap-2">
-					<h3 class="text-xs font-semibold text-ink-muted">What's new</h3>
+					<h3 class="text-xs font-semibold text-ink-muted">{m.updater_whats_new()}</h3>
 					{#if rel.htmlUrl}
 						<a
 							href={rel.htmlUrl}
@@ -135,7 +136,7 @@
 							rel="noreferrer"
 							class="inline-flex items-center gap-1 text-xs text-acc transition-opacity hover:underline"
 						>
-							<span>GitHub release</span>
+							<span>{m.updater_github_release()}</span>
 							<PhIcon name="arrow-square-out" size={12} />
 						</a>
 					{/if}
@@ -147,16 +148,16 @@
 		{:else if st.phase === 'up-to-date'}
 			<div class="flex items-center gap-2.5 text-xs text-ink">
 				<PhIcon name="check-circle" weight="fill" size={16} class="shrink-0 text-method-get" />
-				<span>You're running the latest published release of Astrolabe.</span>
+				<span>{m.updater_latest_msg()}</span>
 			</div>
 		{:else if st.phase === 'checking'}
 			<div class="flex items-center gap-2.5 text-xs text-ink-muted">
 				<PhIcon name="arrows-clockwise" size={15} class="shrink-0 animate-spin text-acc" />
-				<span>Checking GitHub for the latest release…</span>
+				<span>{m.updater_checking_msg()}</span>
 			</div>
 		{:else if rel && updater.hasUpdate}
 			<div class="flex items-center justify-between gap-2 text-xs text-ink-muted">
-				<span>{rel.assetName || `Astrolabe ${rel.tag}`} is ready to download.</span>
+				<span>{m.updater_ready_to_download({ name: rel.assetName || `Astrolabe ${rel.tag}` })}</span>
 				{#if rel.htmlUrl}
 					<a
 						href={rel.htmlUrl}
@@ -164,7 +165,7 @@
 						rel="noreferrer"
 						class="inline-flex shrink-0 items-center gap-1 text-acc hover:underline"
 					>
-						<span>GitHub release</span>
+						<span>{m.updater_github_release()}</span>
 						<PhIcon name="arrow-square-out" size={12} />
 					</a>
 				{/if}
@@ -185,8 +186,8 @@
 						size="xs"
 						iconOnly
 						class="shrink-0"
-						aria-label="Copy install command"
-						tooltip={copiedCmd ? 'Copied!' : 'Copy command'}
+						aria-label={m.updater_copy_cmd()}
+						tooltip={copiedCmd ? m.common_copied() : m.updater_copy_cmd()}
 						onclick={() => void copyCliCommand()}
 					>
 						<PhIcon
@@ -216,14 +217,14 @@
 							size={14}
 							class={st.phase === 'checking' ? 'animate-spin text-acc' : ''}
 						/>
-						<span>{st.phase === 'checking' ? 'Checking…' : 'Check again'}</span>
+						<span>{st.phase === 'checking' ? m.settings_updates_checking() : m.updater_check_again()}</span>
 					</Button>
 				{/if}
 			</div>
 
 			<div class="ml-auto flex items-center gap-2">
 				<Button variant="ghost" onclick={() => updater.closeModal()}>
-					Close
+					{m.common_close()}
 				</Button>
 
 				{#if !st.packageManaged && (st.phase === 'available' || st.phase === 'error') && rel?.downloadUrl}
@@ -233,7 +234,7 @@
 						onclick={() => void updater.download()}
 					>
 						<PhIcon name="download-simple" size={14} />
-						<span>{st.phase === 'error' ? 'Retry download' : `Download ${rel.tag}`}</span>
+						<span>{st.phase === 'error' ? m.updater_retry_download() : m.updater_download_tag({ tag: rel.tag })}</span>
 					</Button>
 				{:else if st.phase === 'ready' && st.isDesktopApp}
 					<Button
@@ -242,7 +243,7 @@
 						onclick={() => void updater.installNow()}
 					>
 						<PhIcon name="arrows-clockwise" size={14} />
-						<span>Restart now</span>
+						<span>{m.updater_restart_now()}</span>
 					</Button>
 				{/if}
 			</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import PhIcon from './PhIcon.svelte';
 	import { Button, Field, Input, Modal, StatusNotice } from './ui';
@@ -47,7 +48,7 @@
 	async function handleContinue() {
 		const trimmed = dirPath.trim();
 		if (!trimmed) {
-			error = 'Please choose or enter a workspace directory.';
+			error = m.ws_setup_dir_required();
 			return;
 		}
 		saving = true;
@@ -67,15 +68,15 @@
 
 <Modal
 	open={!store.data.settings.dataDir?.trim()}
-	title="Workspace directory"
-	subtitle="Choose where Astrolabe stores your workspace files."
+	title={m.ws_setup_title()}
+	subtitle={m.ws_setup_subtitle()}
 	size="sm"
 	closeOnBackdrop={false}
 	closeOnEscape={false}
 	showClose={false}
 >
 	<div class="p-5">
-		<Field label="Directory" class="mb-3">
+		<Field label={m.ws_setup_dir_label()} class="mb-3">
 			<div class="flex items-center gap-2">
 				<Input
 					mono
@@ -98,7 +99,7 @@
 					onclick={browseDirectory}
 				>
 					<PhIcon name="folder-open" />
-					<span>{picking ? 'Opening…' : 'Browse…'}</span>
+					<span>{picking ? m.common_opening() : m.common_browse()}</span>
 				</Button>
 			</div>
 		</Field>
@@ -116,7 +117,7 @@
 			disabled={!dirPath.trim() || saving || picking}
 			onclick={handleContinue}
 		>
-			<span>{saving ? 'Saving…' : 'Continue'}</span>
+			<span>{saving ? m.common_saving() : m.common_continue()}</span>
 		</Button>
 	{/snippet}
 </Modal>
