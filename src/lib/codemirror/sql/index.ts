@@ -6,6 +6,17 @@ import {
 	computeInsertValuesHint,
 	createInsertValuesTooltipExtension
 } from './insert-values-tooltip';
+import {
+	createSqlSmartPasteExtension,
+	detectInClauseContext,
+	formatSmartInList
+} from './smart-paste';
+import {
+	createTableJumpExtension,
+	resolveTableAtPos,
+	type SqlTableJumpHandler,
+	type SqlTableJumpTarget
+} from './table-jump';
 import type { SqlDialectName, SqlSchemaCatalog } from './types';
 
 export * from './types';
@@ -16,6 +27,13 @@ export { resolveStatementScope } from './scope-resolver';
 export { analyzeCursorContext } from './context-analyzer';
 export { computeSqlCompletions } from './completion-source';
 export { computeInsertValuesHint, createInsertValuesTooltipExtension };
+export { createSqlSmartPasteExtension, detectInClauseContext, formatSmartInList };
+export {
+	createTableJumpExtension,
+	resolveTableAtPos,
+	type SqlTableJumpHandler,
+	type SqlTableJumpTarget
+};
 export { buildJoinOnCompletions } from './join-on-suggestions';
 
 export const setSqlSchemaEffect = StateEffect.define<SqlSchemaCatalog>();
@@ -45,19 +63,35 @@ function resolveDialect(name: SqlDialectName): SQLDialect {
 	}
 }
 
+export interface SqlIntelligenceOptions {
+	onOpenTable?: SqlTableJumpHandler;
+}
+
 /**
  * Plug into <CodeMirror language="text" extensions={createSqlIntelligenceExtension(catalog)} />
  * Update schema live later with: view.dispatch({ effects: setSqlSchemaEffect.of(nextCatalog) })
  */
-export function createSqlIntelligenceExtension(initialCatalog: SqlSchemaCatalog): Extension {
+export function createSqlIntelligenceExtension(
+	initialCatalog: SqlSchemaCatalog,
+	options?: SqlIntelligenceOptions
+): Extension {
 	const dialect = resolveDialect(initialCatalog.dialect);
 
-	return [
+	const extensions: Extension[] = [
 		sqlSchemaField.init(() => initialCatalog),
 		dialect.language,
 		autocompletion({
 			override: [createSqlCompletionSource((ctx) => ctx.state.field(sqlSchemaField))]
 		}),
-		createInsertValuesTooltipExtension((state) => state.field(sqlSchemaField))
+		createInsertValuesTooltipExtension((state) => state.field(sqlSchemaField)),
+		createSqlSmartPasteExtension()
 	];
+
+	if (options?.onOpenTable) {
+		extensions.push(
+			createTableJumpExtension((state) => state.field(sqlSchemaField), options.onOpenTable)
+		);
+	}
+
+	return extensions;
 }

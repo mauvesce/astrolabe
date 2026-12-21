@@ -136,9 +136,39 @@
     }
   });
 
+  function handleJumpToTable(target: { database: string; table: string }) {
+    if (!tab.connectionId) return;
+    const conn = explorer.getConnection(tab.connectionId);
+    const targetDb =
+      conn?.databases.find(
+        (d) => d.name.toLowerCase() === target.database.toLowerCase(),
+      ) ?? null;
+    const resolvedDbName = targetDb?.name || target.database || tab.database;
+    if (!resolvedDbName) return;
+
+    const matchedView = targetDb?.views.find(
+      (v) => v.name.toLowerCase() === target.table.toLowerCase(),
+    );
+    if (matchedView) {
+      void explorer.openViewTab(tab.connectionId, resolvedDbName, matchedView.name);
+      return;
+    }
+    const matchedTable = targetDb?.tables.find(
+      (t) => t.name.toLowerCase() === target.table.toLowerCase(),
+    );
+    void explorer.openTableTab(
+      tab.connectionId,
+      resolvedDbName,
+      matchedTable?.name || target.table,
+    );
+  }
+
   let sqlDialect = $derived(engineToSqlDialect(activeConn?.engine));
   let sqlExtensions = $derived([
-    createSqlIntelligenceExtension({ dialect: sqlDialect, databases: {} }),
+    createSqlIntelligenceExtension(
+      { dialect: sqlDialect, databases: {} },
+      { onOpenTable: handleJumpToTable },
+    ),
     stmtHighlightField,
     stmtHighlightTheme,
     selectionTrackerExt,

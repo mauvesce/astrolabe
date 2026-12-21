@@ -5,6 +5,7 @@
 	import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 	import { keymap } from '@codemirror/view';
 	import { MSSQL, MySQL, PostgreSQL, StandardSQL, sql } from '@codemirror/lang-sql';
+	import { createSqlSmartPasteExtension } from '$lib/codemirror/sql';
 	import PhIcon from '../PhIcon.svelte';
 	import CodeMirror from './CodeMirror.svelte';
 	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
@@ -299,6 +300,7 @@
 		resolveSqlExtension(dialect),
 		closeBrackets(),
 		keymap.of(closeBracketsKeymap),
+		Prec.high(createSqlSmartPasteExtension()),
 		clauseInteractions
 	]);
 </script>

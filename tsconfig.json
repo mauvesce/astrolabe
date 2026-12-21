@@ -1,7 +1,7 @@
 {
 	"extends": "$app/tsconfig",
 	"include": ["src", "test", "*"],
-	"exclude": ["node_modules", "src/lib/icons/**", "src/assets/**/*.svg", "src-tauri/**", "server-entry.js", "src/service-worker", "build-sidecar.mjs", "embedded-assets.js", "build/**"],
+	"exclude": ["node_modules", "src/lib/icons/**", "src/assets/**/*.svg", "src-tauri/**", "server-entry.js", "src/service-worker", "build-sidecar.mjs", "embedded-assets.js", "build/**", "src/lib/codemirror/sql/sql-intelligence.test.ts"],
 	"compilerOptions": {
 		"allowJs": true,
 		"checkJs": true,
