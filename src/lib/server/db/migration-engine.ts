@@ -1,4 +1,5 @@
 import * as i18n from '$lib/paraglide/messages';
+import { getSqlEngineProfile } from '$lib/utils/sql-engines';
 import type {
 	DbConnection,
 	DbDataMigrationMode,
@@ -163,7 +164,10 @@ export async function applySchemaMigration(
 		workspace,
 		tgtConn.id,
 		async (session) => {
-			await session.driver.execute(session.handle, session.driver.engine === 'mysql' ? 'START TRANSACTION' : 'BEGIN');
+			await session.driver.execute(
+				session.handle,
+				getSqlEngineProfile(session.driver.engine).beginTxSql
+			);
 			try {
 				for (const diff of chosenDiffs) {
 					const stmts = diff.sqlPreview

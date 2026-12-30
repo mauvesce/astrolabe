@@ -9,8 +9,14 @@ import type {
 	WorkspaceData
 } from '$lib/types/workspace';
 import { NO_LENGTH_COLUMN_TYPES } from '$lib/utils/sql-ddl';
+import { assertSqlDriverAvailable } from '../drivers';
 import { withDbConnection } from '../drivers/db-session';
-import { splitQualifiedTable, type SqlDialect } from '../drivers/sql-helpers';
+import {
+	engineToDialect as resolveEngineDialect,
+	quoteIdentifier,
+	splitQualifiedTable,
+	type SqlDialect
+} from '../drivers/sql-helpers';
 import {
 	getCachedDatabases,
 	getCachedTableSchema,
@@ -22,10 +28,8 @@ import {
 } from './schema-cache';
 
 export function engineToDialect(engine: SqlEngine): SqlDialect {
-	if (engine === 'mssql') {
-		throw new Error(i18n.srv_dbe_mssql_unavailable());
-	}
-	return engine === 'mysql' ? 'mysql' : 'pg';
+	assertSqlDriverAvailable(engine);
+	return resolveEngineDialect(engine);
 }
 
 export async function fetchDatabases(
@@ -43,6 +47,14 @@ export async function fetchDatabases(
 
 	const dbs = await withDbConnection(workspace, connectionId, async (session) => {
 		const primary = session.connection.database?.trim();
+		if (session.driver.engine === 'sqlite') {
+			const res = await session.driver.query<{ name?: string }>(
+				session.handle,
+				'PRAGMA database_list'
+			);
+			const list = res.rows.map((r) => String(r.name ?? '').trim()).filter(Boolean);
+			return list.length > 0 ? Array.from(new Set(list)) : ['main'];
+		}
 		if (session.driver.engine === 'mysql') {
 			const res = await session.driver.query<{ Database?: string; SCHEMA_NAME?: string }>(
 				session.handle,
@@ -91,6 +103,28 @@ export async function fetchTables(
 		workspace,
 		connectionId,
 		async (session) => {
+			if (session.driver.engine === 'sqlite') {
+				const dbName = targetDb || 'main';
+				const qDb = quoteIdentifier(dbName, 'sqlite');
+				const res = await session.driver.query<{ name?: string }>(
+					session.handle,
+					`SELECT name FROM ${qDb}.sqlite_master
+					 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+					 ORDER BY name`
+				);
+				return res.rows
+					.map((r) => {
+						const name = String(r.name ?? '').trim();
+						return {
+							name,
+							schema: dbName,
+							fullName: name,
+							engine: 'SQLite'
+						};
+					})
+					.filter((t) => Boolean(t.name));
+			}
+
 			if (session.driver.engine === 'mysql') {
 				const dbName = targetDb || session.connection.database;
 				const res = await session.driver.query<{
@@ -219,6 +253,119 @@ export async function fetchTableSchema(
 		workspace,
 		connectionId,
 		async (session) => {
+			if (session.driver.engine === 'sqlite') {
+				const dbName = targetDb || 'main';
+				const { table: rawTbl } = splitQualifiedTable(trimmedTable, dbName);
+				const qDb = quoteIdentifier(dbName, 'sqlite');
+				const qTbl = quoteIdentifier(rawTbl, 'sqlite');
+
+				const colRes = await session.driver.query<Record<string, unknown>>(
+					session.handle,
+					`PRAGMA ${qDb}.table_info(${qTbl})`
+				);
+				if (colRes.rows.length === 0) {
+					throw new Error(i18n.srv_dbe_mysql_table_not_found({ table: trimmedTable, schema: dbName }));
+				}
+
+				const pkCols: string[] = [];
+				const columns: DbColumnSchema[] = colRes.rows.map((r) => {
+					const name = String(r.name ?? '');
+					const rawType = String(r.type ?? 'TEXT').trim() || 'TEXT';
+					const typeMatch = /^([A-Za-z0-9_ ]+?)(?:\(([^)]+)\))?$/.exec(rawType);
+					const baseType = (typeMatch?.[1] || rawType).trim().toLowerCase();
+					const lengthPart = typeMatch?.[2]?.trim() || null;
+					const isPk = Number(r.pk ?? 0) > 0;
+					if (isPk) pkCols.push(name);
+					const nullable = Number(r.notnull ?? 0) === 0 && !isPk;
+					const defaultVal =
+						r.dflt_value === null || r.dflt_value === undefined ? null : String(r.dflt_value);
+					return {
+						name,
+						dataType: baseType,
+						length: NO_LENGTH_COLUMN_TYPES.has(baseType) ? null : lengthPart,
+						nullable,
+						defaultValue: defaultVal,
+						isPrimaryKey: isPk
+					};
+				});
+
+				const idxListRes = await session.driver.query<Record<string, unknown>>(
+					session.handle,
+					`PRAGMA ${qDb}.index_list(${qTbl})`
+				);
+				const indexes: DbIndexSchema[] = [];
+				for (const idxRow of idxListRes.rows) {
+					const idxName = String(idxRow.name ?? '');
+					if (!idxName) continue;
+					const unique = Number(idxRow.unique ?? 0) === 1;
+					const infoRes = await session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`PRAGMA ${qDb}.index_info(${quoteIdentifier(idxName, 'sqlite')})`
+					);
+					const idxCols = infoRes.rows
+						.map((c) => String(c.name ?? '').trim())
+						.filter(Boolean);
+					if (idxCols.length === 0) continue;
+					indexes.push({
+						name: idxName,
+						columns: idxCols,
+						unique,
+						method: 'BTREE'
+					});
+				}
+
+				const constraints: DbConstraintSchema[] = [];
+				if (pkCols.length > 0) {
+					constraints.push({
+						name: `pk_${rawTbl}`,
+						kind: 'PRIMARY KEY',
+						definition: `PRIMARY KEY (${pkCols.join(', ')})`
+					});
+				}
+
+				const fkRes = await session.driver.query<Record<string, unknown>>(
+					session.handle,
+					`PRAGMA ${qDb}.foreign_key_list(${qTbl})`
+				);
+				const fkById = new Map<
+					string,
+					{ columns: string[]; refTable: string; refColumns: string[]; onUpdate?: string; onDelete?: string }
+				>();
+				for (const fkRow of fkRes.rows) {
+					const fkId = String(fkRow.id ?? '0');
+					const entry = fkById.get(fkId) ?? {
+						columns: [],
+						refTable: String(fkRow.table ?? ''),
+						refColumns: [],
+						onUpdate: fkRow.on_update ? String(fkRow.on_update) : undefined,
+						onDelete: fkRow.on_delete ? String(fkRow.on_delete) : undefined
+					};
+					if (fkRow.from) entry.columns.push(String(fkRow.from));
+					if (fkRow.to) entry.refColumns.push(String(fkRow.to));
+					fkById.set(fkId, entry);
+				}
+				for (const [fkId, fk] of fkById) {
+					const rules = [
+						fk.onUpdate ? `ON UPDATE ${fk.onUpdate}` : '',
+						fk.onDelete ? `ON DELETE ${fk.onDelete}` : ''
+					]
+						.filter(Boolean)
+						.join(' ');
+					constraints.push({
+						name: `fk_${rawTbl}_${fkId}`,
+						kind: 'FOREIGN KEY',
+						definition: `FOREIGN KEY (${fk.columns.join(', ')}) REFERENCES ${fk.refTable} (${fk.refColumns.join(', ')})${rules ? ' ' + rules : ''}`
+					});
+				}
+
+				return {
+					table: rawTbl,
+					columns,
+					indexes,
+					constraints
+				};
+			}
+
 			if (session.driver.engine === 'mysql') {
 				const dbName = targetDb || session.connection.database;
 				const { schema: schemaPart, table: rawTbl } = splitQualifiedTable(trimmedTable, dbName);

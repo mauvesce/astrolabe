@@ -101,7 +101,7 @@ export interface SshConnection {
 	via?: string;
 }
 
-export type SqlEngine = 'postgres' | 'mysql' | 'mssql';
+export type SqlEngine = 'postgres' | 'mysql' | 'mssql' | 'sqlite';
 
 export interface DbConnection {
 	id: string;
@@ -114,6 +114,8 @@ export interface DbConnection {
 	user: string;
 	password: string;
 	via: string;
+	/** Local file path (or `:memory:`) for file-based engines such as SQLite. */
+	filePath?: string;
 }
 
 export type ConnectionDefinition = SshConnection | DbConnection;

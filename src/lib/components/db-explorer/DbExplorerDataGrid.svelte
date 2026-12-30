@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+	import { quoteEngineIdentifier } from '$lib/utils/sql-engines';
 	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
@@ -774,10 +775,7 @@
 		const target = resolveForeignKeyTarget(col);
 		if (!target || val === null || val === undefined) return;
 		const conn = explorer.getConnection(tab.connectionId);
-		const qCol =
-			conn?.engine === 'mysql'
-				? `\`${target.refColumn.replace(/`/g, '``')}\``
-				: `"${target.refColumn.replace(/"/g, '""')}"`;
+		const qCol = quoteEngineIdentifier(target.refColumn, conn?.engine ?? 'postgres');
 		const whereClause = `${qCol} = ${formatSqlLiteral(val)}`;
 		ctxMenu = null;
 		fkPopover = null;

@@ -1,4 +1,5 @@
 import * as i18n from '$lib/paraglide/messages';
+import { getSqlEngineProfile } from '$lib/utils/sql-engines';
 import type {
 	ActiveDbSessionInfo,
 	DbConnection,
@@ -10,9 +11,7 @@ import { getSqlDriver } from './index';
 import type { ActiveTunnel, SqlConnectionHandle, SqlDriver } from './types';
 
 function defaultPortForEngine(engine: DbConnection['engine']): number {
-	if (engine === 'mysql') return 3306;
-	if (engine === 'mssql') return 1433;
-	return 5432;
+	return getSqlEngineProfile(engine).defaultPort ?? 5432;
 }
 
 export interface DbSession {
@@ -78,7 +77,7 @@ function makeDbKey(connectionId: string, database: string): string {
 
 function dbConfigSignature(conn: DbConnection): string {
 	const port = conn.port || String(defaultPortForEngine(conn.engine));
-	return `${conn.engine}|${conn.host}|${port}|${conn.user}|${conn.password}|${conn.database}|${conn.via || ''}`;
+	return `${conn.engine}|${conn.host}|${port}|${conn.user}|${conn.password}|${conn.database}|${conn.filePath || ''}|${conn.via || ''}`;
 }
 
 function isSessionAlive(session: ManagedSession): boolean {
@@ -114,6 +113,12 @@ function isSessionAlive(session: ManagedSession): boolean {
 			conn?.connection?._fatalError ||
 			conn?.connection?.stream?.destroyed
 		) {
+			session.alive = false;
+			return false;
+		}
+	} else if (session.driver.engine === 'sqlite') {
+		const client = session.handle.client as { closed?: boolean } | undefined;
+		if (client?.closed) {
 			session.alive = false;
 			return false;
 		}
@@ -197,6 +202,7 @@ async function resolveTunnelForConnection(
 	effectiveConn: DbConnection,
 	reuseTunnel?: ActiveTunnel | null
 ): Promise<ActiveTunnel | null> {
+	if (!getSqlEngineProfile(effectiveConn.engine).capabilities.requiresNetwork) return null;
 	if (!effectiveConn.via) return null;
 	if (reuseTunnel && sshTunnelProvider.isTunnelAlive(reuseTunnel)) {
 		return reuseTunnel;

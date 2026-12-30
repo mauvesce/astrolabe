@@ -251,6 +251,7 @@ export interface DbExplorerSchemaModalState {
 	draft: DbExplorerTable;
 	original?: DbExplorerTable;
 	subTab: DbExplorerSchemaSubTab;
+	applying?: boolean;
 	error?: string | null;
 }
 
@@ -343,7 +344,7 @@ export interface ExplainRecommendation {
 }
 
 export interface DbExplainResult {
-	engine: 'postgres' | 'mysql';
+	engine: 'postgres' | 'mysql' | 'sqlite';
 	sql: string;
 	analyzed: boolean;
 	health: ExplainSeverity;

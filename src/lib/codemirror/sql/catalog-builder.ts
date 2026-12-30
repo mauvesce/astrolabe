@@ -1,6 +1,7 @@
 import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 import type { DbExplorerColumn, DbExplorerTable } from '$lib/types/db-explorer';
 import type { DbConnection, SqlEngine } from '$lib/types/workspace';
+import { getSqlEngineProfile } from '$lib/utils/sql-engines';
 import type {
 	SqlColumnMeta,
 	SqlDialectName,
@@ -10,10 +11,11 @@ import type {
 } from './types';
 
 export function engineToSqlDialect(engine?: SqlEngine | string): SqlDialectName {
-	if (engine === 'mysql') return 'mysql';
-	if (engine === 'postgres' || engine === 'postgresql') return 'postgresql';
-	if (engine === 'mssql' || engine === 'tsql') return 'tsql';
-	if (engine === 'sqlite') return 'sqlite';
+	if (!engine) return 'sql';
+	if (engine === 'postgresql') return 'postgresql';
+	if (engine === 'postgres' || engine === 'mysql' || engine === 'mssql' || engine === 'sqlite') {
+		return getSqlEngineProfile(engine).codeMirrorDialect;
+	}
 	return 'sql';
 }
 

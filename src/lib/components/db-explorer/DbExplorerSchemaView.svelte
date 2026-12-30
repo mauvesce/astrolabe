@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import * as m from '$lib/paraglide/messages';
+	import { getSqlEngineProfile } from '$lib/utils/sql-engines';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
@@ -44,20 +45,13 @@
 
 	let conn = $derived(explorer.getConnection(modal.connectionId));
 	let engine = $derived(conn?.engine ?? 'postgres');
+	let engineProfile = $derived(getSqlEngineProfile(engine));
 	let draft = $derived(modal.draft);
 	let activeSubTab = $derived(modal.subTab);
 
-	const pgTypeOptions: SelectOption[] = [
-		'bigint', 'integer', 'smallint', 'varchar', 'text', 'char', 'numeric', 'boolean',
-		'date', 'timestamptz', 'timestamp', 'uuid', 'jsonb', 'json', 'xml', 'bytea'
-	].map((t) => ({ value: t, label: t, mono: true }));
-
-	const mysqlTypeOptions: SelectOption[] = [
-		'bigint', 'int', 'smallint', 'tinyint', 'varchar', 'text', 'char', 'decimal',
-		'double', 'boolean', 'date', 'datetime', 'timestamp', 'json', 'blob'
-	].map((t) => ({ value: t, label: t, mono: true }));
-
-	let typeOptions = $derived(engine === 'mysql' ? mysqlTypeOptions : pgTypeOptions);
+	let typeOptions = $derived<SelectOption[]>(
+		engineProfile.columnTypes.map((t) => ({ value: t, label: t, mono: true }))
+	);
 
 	const indexTypeOptions: SelectOption[] = (
 		['BTREE', 'HASH', 'GIN', 'GIST', 'FULLTEXT'] as DbExplorerIndexType[]
@@ -135,7 +129,11 @@
 	);
 
 	function canReorderColumn(col: DbExplorerColumn): boolean {
-		if (!modal.isNew && engine === 'postgres' && originalColumnIds.has(col.id)) {
+		if (
+			!modal.isNew &&
+			!engineProfile.capabilities.supportsReorderExistingColumns &&
+			originalColumnIds.has(col.id)
+		) {
 			return false;
 		}
 		return true;
@@ -286,7 +284,7 @@
 		} else {
 			draft.indexes.unshift({
 				id: `idx_${Math.random().toString(36).slice(2, 8)}`,
-				name: engine === 'mysql' ? 'PRIMARY' : `${draft.name || 'table'}_pkey`,
+				name: engineProfile.defaultPrimaryKeyName(draft.name),
 				type: 'BTREE',
 				unique: true,
 				isPrimary: true,
@@ -536,6 +534,7 @@
 				aria-label={m.dbe_schema_table_name_label()}
 				aria-invalid={validation.emptyTableName}
 				title={validation.emptyTableName ? m.dbe_schema_err_table_name() : undefined}
+				disabled={Boolean(modal.applying)}
 				placeholder="table_name"
 				bind:value={draft.name}
 			/>
@@ -552,6 +551,7 @@
 					variant="ghost"
 					size="sm"
 					iconOnly
+					disabled={Boolean(modal.applying)}
 					aria-label={m.dbe_schema_open_data_aria()}
 					tooltip={m.dbe_sb_open_data_grid()}
 					onclick={() => {
@@ -572,28 +572,45 @@
 				variant="ghost"
 				size="sm"
 				iconOnly
-				disabled={!hasChanges || modal.isNew}
+				disabled={!hasChanges || modal.isNew || Boolean(modal.applying)}
 				aria-label={m.dbe_schema_revert_aria()}
 				tooltip={m.dbe_schema_revert_tip()}
 				onclick={resetDraft}
 			>
 				<PhIcon name="arrow-u-up-left" size={15} />
 			</Button>
+			{#if modal.applying}
+				<Button
+					variant="outline"
+					danger
+					size="sm"
+					onclick={() => explorer.cancelSchemaApply()}
+				>
+					<PhIcon name="stop" size={13} />
+					<span>{m.common_cancel()}</span>
+				</Button>
+			{/if}
 			<Button
 				variant="primary"
 				size="sm"
-				disabled={!hasChanges || validation.hasIssues}
+				disabled={!hasChanges || validation.hasIssues || Boolean(modal.applying)}
 				tooltip={validation.firstIssue || undefined}
 				onclick={handleSave}
 			>
-				<PhIcon name="floppy-disk" size={14} />
-				<span>{modal.isNew ? m.dbe_schema_create_table() : m.dbe_schema_apply_changes()}</span>
+				{#if modal.applying}
+					<PhIcon name="circle-notch" size={14} class="animate-spin" />
+					<span>{modal.isNew ? m.dbe_schema_creating() : m.dbe_schema_applying()}</span>
+				{:else}
+					<PhIcon name="floppy-disk" size={14} />
+					<span>{modal.isNew ? m.dbe_schema_create_table() : m.dbe_schema_apply_changes()}</span>
+				{/if}
 			</Button>
 			<span class="mx-1 h-4 w-px bg-line"></span>
 			<Button
 				variant="ghost"
 				size="sm"
 				iconOnly
+				disabled={Boolean(modal.applying)}
 				aria-label={m.dbe_schema_close_aria()}
 				tooltip={m.common_close()}
 				onclick={() => (onRequestClose ? onRequestClose() : explorer.closeSchemaModal())}
@@ -604,6 +621,7 @@
 	</Toolbar>
 
 	<!-- Larger, spacious schema section tabs (Columns, Indexes, Constraints, Properties) -->
+	<div class="flex min-h-0 flex-1 flex-col overflow-hidden {modal.applying ? 'pointer-events-none opacity-60' : ''}" inert={Boolean(modal.applying)}>
 	<Tabs
 		size="lg"
 		class="px-5"
@@ -677,7 +695,7 @@
 													iconOnly
 													disabled={!reorderAllowed || idx === 0}
 													tooltip={!reorderAllowed
-														? m.dbe_schema_pg_no_reorder()
+														? m.dbe_schema_pg_no_reorder({ engine: engineProfile.label })
 														: m.dbe_schema_move_up()}
 													aria-label={m.dbe_schema_move_up()}
 													onclick={() => moveColumn(idx, -1)}
@@ -690,7 +708,7 @@
 													iconOnly
 													disabled={!reorderAllowed || idx === draft.columns.length - 1}
 													tooltip={!reorderAllowed
-														? m.dbe_schema_pg_no_reorder()
+														? m.dbe_schema_pg_no_reorder({ engine: engineProfile.label })
 														: m.dbe_schema_move_down()}
 													aria-label={m.dbe_schema_move_down()}
 													onclick={() => moveColumn(idx, 1)}
@@ -1027,14 +1045,18 @@
 							bind:value={draft.name}
 						/>
 					</Field>
-					<Field label={engine === 'mysql' ? m.dbe_schema_schema_db_label() : m.dbe_schema_schema_label()}>
+					<Field
+						label={engineProfile.capabilities.supportsSchemaNamespace
+							? m.dbe_schema_schema_label()
+							: m.dbe_schema_schema_db_label()}
+					>
 						<Input
 							mono
 							value={draft.schema ?? ''}
 							oninput={(e: Event) => (draft.schema = (e.currentTarget as HTMLInputElement).value)}
 						/>
 					</Field>
-					{#if engine === 'mysql'}
+					{#if engineProfile.capabilities.supportsTableEngine}
 						<Field label={m.dbe_schema_storage_engine()}>
 							<Input
 								mono
@@ -1059,7 +1081,7 @@
 									(draft.properties.collation = (e.currentTarget as HTMLInputElement).value)}
 							/>
 						</Field>
-					{:else}
+					{:else if engineProfile.id === 'postgres'}
 						<Field label={m.dbe_schema_tablespace()}>
 							<Input
 								mono
@@ -1184,5 +1206,6 @@
 				/>
 			{/if}
 		</div>
+	</div>
 	</div>
 </div>

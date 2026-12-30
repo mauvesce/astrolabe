@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
+	import { getSqlEngineProfile } from '$lib/utils/sql-engines';
 	import PhIcon from './PhIcon.svelte';
 	import {
 		Button,
@@ -49,9 +50,9 @@
 	);
 
 	let tabItems = $derived<SegmentedItem[]>([
-		{ id: 'active', label: 'Active', count: totalActiveCount },
-		{ id: 'databases', label: 'Databases', count: store.dbConnections.length },
-		{ id: 'ssh', label: 'SSH', count: store.sshConnections.length }
+		{ id: 'active', label: m.active_conns_tab_active(), count: totalActiveCount },
+		{ id: 'databases', label: m.active_conns_tab_databases(), count: store.dbConnections.length },
+		{ id: 'ssh', label: m.active_conns_tab_ssh(), count: store.sshConnections.length }
 	]);
 
 	let query = $derived(search.trim().toLowerCase());
@@ -73,7 +74,7 @@
 	let sortedDatabases = $derived.by(() => {
 		const list = query
 			? store.dbConnections.filter((db) =>
-					`${db.name} ${db.host} ${db.database} ${db.engine} ${db.user}`
+					`${db.name} ${db.host} ${db.filePath ?? ''} ${db.database} ${db.engine} ${getSqlEngineProfile(db.engine).label} ${db.user}`
 						.toLowerCase()
 						.includes(query)
 				)
@@ -118,9 +119,7 @@
 	}
 
 	function defaultDbPort(engine?: string): string {
-		if (engine === 'mysql') return '3306';
-		if (engine === 'mssql') return '1433';
-		return '5432';
+		return getSqlEngineProfile(engine).defaultPortStr;
 	}
 
 	async function handleRefresh() {
@@ -403,6 +402,8 @@
 							</div>
 							<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
 								{#each filteredActiveDb as dbSession (dbSession.key)}
+									{@const sessionProfile = getSqlEngineProfile(dbSession.engine)}
+									{@const connDef = store.dbConnections.find((c) => c.id === dbSession.connectionId)}
 									{@const isDisconnecting =
 										busyId === `db:close:${dbSession.connectionId}:${dbSession.database}`}
 									{@const isReconnecting =
@@ -413,7 +414,7 @@
 												<PhIcon name="database" size={14} class="shrink-0 text-acc" />
 												<span class="truncate text-[13px] font-medium text-ink-strong">{dbSession.name}</span>
 												<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method text-ink-muted">
-													{dbSession.engine}
+													{sessionProfile.label}
 												</span>
 												{#if dbSession.database}
 													<span class="truncate font-mono text-xs text-ink-muted">
@@ -423,15 +424,23 @@
 											</div>
 											<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 font-mono text-xs tabular-nums text-ink-muted">
 												<span class="truncate">
-													{dbSession.user ? `${dbSession.user}@` : ''}{dbSession.host}:{dbSession.port}
+													{#if sessionProfile.capabilities.requiresNetwork}
+														{dbSession.user ? `${dbSession.user}@` : ''}{dbSession.host}:{dbSession.port}
+													{:else}
+														{connDef?.filePath || dbSession.host || m.active_conns_no_file()}
+													{/if}
 												</span>
 												{#if dbSession.via}
-													<span class="truncate">via {sshName(dbSession.via)}</span>
+													<span class="truncate">{m.active_conns_via({ name: sshName(dbSession.via) })}</span>
 												{/if}
-												<span>since {formatTime(dbSession.connectedAt)}</span>
-												<span>{dbSession.useCount} use{dbSession.useCount === 1 ? '' : 's'}</span>
+												<span>{m.active_conns_since({ time: formatTime(dbSession.connectedAt) })}</span>
+												<span>
+													{dbSession.useCount === 1
+														? m.active_conns_uses_one()
+														: m.active_conns_uses_many({ count: String(dbSession.useCount) })}
+												</span>
 												{#if dbSession.inUseCount > 0}
-													<span class="text-acc">{dbSession.inUseCount} running</span>
+													<span class="text-acc">{m.active_conns_running({ count: String(dbSession.inUseCount) })}</span>
 												{/if}
 											</div>
 										</div>
@@ -448,7 +457,7 @@
 													size={13}
 													class={isReconnecting ? 'animate-spin' : ''}
 												/>
-												<span>{isReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+												<span>{isReconnecting ? m.active_conns_reconnecting() : m.active_conns_reconnect()}</span>
 											</Button>
 											<Button
 												variant="ghost"
@@ -463,7 +472,7 @@
 													)}
 											>
 												<PhIcon name="power" size={13} />
-												<span>{isDisconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
+												<span>{isDisconnecting ? m.active_conns_disconnecting() : m.active_conns_disconnect()}</span>
 											</Button>
 										</div>
 									</div>
@@ -475,7 +484,7 @@
 					{#if filteredActiveSsh.length > 0}
 						<section>
 							<div class="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink-muted">
-								<span class="tabular-nums">SSH sessions ({filteredActiveSsh.length})</span>
+								<span class="tabular-nums">{m.active_conns_ssh_sessions({ count: String(filteredActiveSsh.length) })}</span>
 							</div>
 							<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
 								{#each filteredActiveSsh as session (session.connectionId)}
@@ -558,20 +567,24 @@
 		{:else if activeTab === 'databases'}
 			{#if store.dbConnections.length === 0}
 				<EmptyState
-					title="No database connections"
-					description="Configure PostgreSQL or MySQL connections in Settings to query and export data."
+					title={m.active_conns_no_dbs_title()}
+					description={m.active_conns_no_dbs_desc()}
 				>
 					<Button size="sm" variant="primary" onclick={() => openInSettings()}>
-						<span>Add connection in Settings</span>
+						<span>{m.active_conns_add_in_settings()}</span>
 					</Button>
 				</EmptyState>
 			{:else if sortedDatabases.length === 0}
-				<EmptyState compact description="No databases match that filter.">
-					<Button size="sm" onclick={() => (search = '')}>Clear filter</Button>
+				<EmptyState compact description={m.active_conns_no_dbs_match()}>
+					<Button size="sm" onclick={() => (search = '')}>{m.active_conns_clear_filter()}</Button>
 				</EmptyState>
 			{:else}
 				<div class="divide-y divide-line rounded-r2 bg-field px-3.5">
 					{#each sortedDatabases as db (db.id)}
+						{@const dbProfile = getSqlEngineProfile(db.engine)}
+						{@const canConnect = dbProfile.capabilities.requiresNetwork
+							? Boolean(db.host?.trim())
+							: Boolean(db.filePath?.trim())}
 						{@const sessions = dbSessionsById.get(db.id) ?? []}
 						{@const isLive = sessions.length > 0}
 						{@const isConnecting = busyId === `db:connect:${db.id}:${db.database}`}
@@ -587,20 +600,24 @@
 									/>
 									<span class="truncate text-[13px] font-medium text-ink-strong">{db.name}</span>
 									<span class="rounded-r1 bg-sheet px-1.5 py-0.5 font-mono text-method text-ink-muted">
-										{db.engine}
+										{dbProfile.label}
 									</span>
 									{#if isLive}
 										<span class="font-mono text-xs tabular-nums text-ink-muted">
-											{sessions.length} active
+											{m.active_conns_active_count({ count: String(sessions.length) })}
 										</span>
 									{/if}
 								</div>
 								<div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 font-mono text-xs tabular-nums text-ink-muted">
 									<span class="truncate">
-										{db.user ? `${db.user}@` : ''}{db.host || '(no host)'}:{db.port || defaultDbPort(db.engine)}/{db.database || '(no db)'}
+										{#if dbProfile.capabilities.requiresNetwork}
+											{db.user ? `${db.user}@` : ''}{db.host || m.active_conns_no_host()}:{db.port || defaultDbPort(db.engine)}/{db.database || m.active_conns_no_db()}
+										{:else}
+											{db.filePath || m.active_conns_no_file()}
+										{/if}
 									</span>
-									{#if db.via}
-										<span class="truncate">via {sshName(db.via)}</span>
+									{#if db.via && dbProfile.capabilities.requiresNetwork}
+										<span class="truncate">{m.active_conns_via({ name: sshName(db.via) })}</span>
 									{/if}
 								</div>
 							</div>
@@ -617,7 +634,7 @@
 											size={13}
 											class={isReconnecting ? 'animate-spin' : ''}
 										/>
-										<span>{isReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+										<span>{isReconnecting ? m.active_conns_reconnecting() : m.active_conns_reconnect()}</span>
 									</Button>
 									<Button
 										variant="ghost"
@@ -627,24 +644,24 @@
 										onclick={() => handleDisconnectDb(db.id, db.name)}
 									>
 										<PhIcon name="power" size={13} />
-										<span>{isDisconnecting ? 'Disconnecting…' : 'Disconnect'}</span>
+										<span>{isDisconnecting ? m.active_conns_disconnecting() : m.active_conns_disconnect()}</span>
 									</Button>
 								{:else}
 									<Button
 										size="sm"
-										disabled={isConnecting || isDisconnectingAll || !db.host}
+										disabled={isConnecting || isDisconnectingAll || !canConnect}
 										onclick={() => handleConnectDb(db.id, db.database)}
 									>
 										<PhIcon name="plug" size={13} />
-										<span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
+										<span>{isConnecting ? m.active_conns_connecting() : m.active_conns_connect()}</span>
 									</Button>
 								{/if}
 								<Button
 									variant="ghost"
 									size="sm"
 									iconOnly
-									aria-label="Edit {db.name} in Settings"
-									tooltip="Edit in Settings"
+									aria-label={m.active_conns_edit_in_settings_aria({ name: db.name })}
+									tooltip={m.active_conns_edit_in_settings()}
 									onclick={() => openInSettings(db.id)}
 								>
 									<PhIcon name="sliders" size={14} />
@@ -656,16 +673,16 @@
 			{/if}
 		{:else if store.sshConnections.length === 0}
 			<EmptyState
-				title="No SSH connections"
-				description="Configure SSH hosts in Settings for tunnels, remote sync, and database jump hosts."
+				title={m.active_conns_no_ssh_title()}
+				description={m.active_conns_no_ssh_desc()}
 			>
 				<Button size="sm" variant="primary" onclick={() => openInSettings()}>
-					<span>Add connection in Settings</span>
+					<span>{m.active_conns_add_in_settings()}</span>
 				</Button>
 			</EmptyState>
 		{:else if sortedSsh.length === 0}
-			<EmptyState compact description="No SSH servers match that filter.">
-				<Button size="sm" onclick={() => (search = '')}>Clear filter</Button>
+			<EmptyState compact description={m.active_conns_no_ssh_match()}>
+				<Button size="sm" onclick={() => (search = '')}>{m.active_conns_clear_filter()}</Button>
 			</EmptyState>
 		{:else}
 			<div class="divide-y divide-line rounded-r2 bg-field px-3.5">

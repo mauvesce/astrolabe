@@ -1,7 +1,8 @@
 import * as i18n from '$lib/paraglide/messages';
 import type { ImporterDuplicatePolicy, ImporterWriteMode } from '$lib/types/workspace';
 import type { DbSession } from '../drivers/db-session';
-import { quoteIdentifier, type SqlDialect } from '../drivers/sql-helpers';
+import { engineToDialect, quoteIdentifier, type SqlDialect } from '../drivers/sql-helpers';
+import { statementReturnsRows, type SqliteDbClient } from '../drivers/sqlite';
 
 export interface BatchWriteOptions {
 	table: string;
@@ -111,6 +112,41 @@ function buildInsertChunkSql(
 		};
 	}
 
+	if (dialect === 'sqlite') {
+		if (effectiveMode === 'insert' && duplicatePolicy === 'skip') {
+			return {
+				sql: `INSERT OR IGNORE INTO ${qTable} (${qCols}) VALUES ${tuples.join(', ')}`,
+				values
+			};
+		}
+		if (
+			effectiveMode === 'upsert' ||
+			(effectiveMode === 'insert' &&
+				(duplicatePolicy === 'update' || duplicatePolicy === 'overwrite'))
+		) {
+			if (keyColumns.length > 0) {
+				const qKeys = keyColumns.map((k) => quoteIdentifier(k, 'sqlite')).join(', ');
+				const suffix =
+					effectiveUpdateCols.length > 0
+						? ` ON CONFLICT (${qKeys}) DO UPDATE SET ${effectiveUpdateCols
+								.map(
+									(c) =>
+										`${quoteIdentifier(c, 'sqlite')} = excluded.${quoteIdentifier(c, 'sqlite')}`
+								)
+								.join(', ')}`
+						: ` ON CONFLICT (${qKeys}) DO NOTHING`;
+				return {
+					sql: `INSERT INTO ${qTable} (${qCols}) VALUES ${tuples.join(', ')}${suffix}`,
+					values
+				};
+			}
+		}
+		return {
+			sql: `INSERT INTO ${qTable} (${qCols}) VALUES ${tuples.join(', ')}`,
+			values
+		};
+	}
+
 	// MySQL
 	if (effectiveMode === 'insert' && duplicatePolicy === 'skip') {
 		return {
@@ -174,6 +210,18 @@ async function execRawSql(
 			changedRows: header.changedRows,
 			rows: []
 		};
+	}
+
+	if (session.driver.engine === 'sqlite') {
+		const client = session.handle.client as SqliteDbClient;
+		const stmt = client.prepare(sql);
+		if (statementReturnsRows(sql, stmt)) {
+			const rows = stmt.all(...values);
+			return { rowCount: rows.length, affectedRows: rows.length, rows };
+		}
+		const info = stmt.run(...values);
+		const affected = Number(info.changes ?? 0);
+		return { rowCount: affected, affectedRows: affected, rows: [] };
 	}
 
 	throw new Error(i18n.srv_db_unsupported_engine({ engine: session.driver.engine }));
@@ -266,7 +314,7 @@ export async function writeBatchRows(
 	session: DbSession,
 	options: BatchWriteOptions
 ): Promise<BatchWriteResult> {
-	const dialect: SqlDialect = session.driver.engine === 'mysql' ? 'mysql' : 'pg';
+	const dialect: SqlDialect = engineToDialect(session.driver.engine);
 	const columns = options.columns.filter((c) => c.trim().length > 0);
 	const rows = options.rows;
 	if (columns.length === 0 || rows.length === 0) {

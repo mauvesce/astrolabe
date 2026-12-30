@@ -4,7 +4,10 @@ import type { Connection as MysqlConnection, FieldPacket, ResultSetHeader, RowDa
 import type pg from 'pg';
 import type { DbExplorerColumn, DbExplorerRowRecord } from '$lib/types/db-explorer';
 import type { WorkspaceData } from '$lib/types/workspace';
+import { assertSqlDriverAvailable } from '../drivers';
 import { openDbSession, withDbConnection, type DbSession } from '../drivers/db-session';
+import { engineToDialect, type SqlDialect } from '../drivers/sql-helpers';
+import { statementReturnsRows, type SqliteDbClient } from '../drivers/sqlite';
 
 interface ActiveTxSession {
 	id: string;
@@ -142,7 +145,7 @@ export function normalizeRowRecords(
  * Splits a SQL script into top-level executable statements while respecting
  * quoted strings, dollar-quoted PostgreSQL bodies, quoted identifiers, and comments.
  */
-export function splitSqlStatements(sql: string, dialect: 'pg' | 'mysql' = 'pg'): string[] {
+export function splitSqlStatements(sql: string, dialect: SqlDialect = 'pg'): string[] {
 	const out: string[] = [];
 	let cur = '';
 	let i = 0;
@@ -291,6 +294,9 @@ async function closeTxSession(txSessionId: string, mode: 'commit' | 'rollback'):
 			const conn = entry.session.handle.client as MysqlConnection;
 			if (mode === 'commit') await conn.commit();
 			else await conn.rollback();
+		} else if (entry.session.driver.engine === 'sqlite') {
+			const client = entry.session.handle.client as SqliteDbClient;
+			client.exec(mode === 'commit' ? 'COMMIT' : 'ROLLBACK');
 		}
 		txEndedCleanly = true;
 	} finally {
@@ -340,6 +346,9 @@ export async function beginTxSession(
 		} else if (session.driver.engine === 'mysql') {
 			const conn = session.handle.client as MysqlConnection;
 			await conn.beginTransaction();
+		} else if (session.driver.engine === 'sqlite') {
+			const client = session.handle.client as SqliteDbClient;
+			client.exec('BEGIN');
 		} else {
 			throw new Error(i18n.srv_qr_tx_unsupported_engine({ engine: session.driver.engine }));
 		}
@@ -512,6 +521,51 @@ export async function runRawStatement(
 		}
 	}
 
+	if (session.driver.engine === 'sqlite') {
+		const client = session.handle.client as SqliteDbClient;
+		const stmt = client.prepare(sql);
+		const bindValues = values ?? [];
+		if (statementReturnsRows(sql, stmt)) {
+			const rawRows = stmt.all(...bindValues);
+			const metaCols = stmt.columns();
+			const columns: DbExplorerColumn[] =
+				metaCols.length > 0
+					? metaCols.map((c, idx) => ({
+							id: `col_${idx}_${c.name}`,
+							name: c.name,
+							type: c.type || inferTypeFromValue(rawRows[0]?.[c.name]),
+							nullable: true,
+							primaryKey: false,
+							autoIncrement: false,
+							defaultValue: null
+						}))
+					: Object.keys(rawRows[0] ?? {}).map((name, idx) => ({
+							id: `col_${idx}_${name}`,
+							name,
+							type: inferTypeFromValue(rawRows[0]?.[name]),
+							nullable: true,
+							primaryKey: false,
+							autoIncrement: false,
+							defaultValue: null
+						}));
+
+			return {
+				columns,
+				rows: normalizeRowRecords(rawRows),
+				hasResultSet: true,
+				affectedRows: rawRows.length
+			};
+		}
+
+		const info = stmt.run(...bindValues);
+		return {
+			columns: [],
+			rows: [],
+			hasResultSet: false,
+			affectedRows: Number(info.changes ?? 0)
+		};
+	}
+
 	throw new Error(i18n.srv_qr_unsupported_engine({ engine: session.driver.engine }));
 }
 
@@ -586,11 +640,9 @@ export async function executeGeneralQuery(
 	if (!connDef || connDef.type !== 'db') {
 		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
-	if (connDef.engine === 'mssql') {
-		throw new Error(i18n.srv_dbe_mssql_unavailable());
-	}
+	assertSqlDriverAvailable(connDef.engine);
 
-	const dialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
+	const dialect = engineToDialect(connDef.engine);
 	const statements = splitSqlStatements(rawSql, dialect);
 	if (statements.length === 0) {
 		throw new Error(i18n.srv_qr_no_executable_sql());

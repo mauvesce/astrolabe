@@ -602,6 +602,88 @@ function analyzeMysqlExplainJson(rawJson: Record<string, unknown>, sql: string, 
 	};
 }
 
+function analyzeSqliteExplainPlan(
+	rows: Record<string, unknown>[],
+	sql: string,
+	durationMs: number
+): DbExplainResult {
+	const steps: ExplainStep[] = [];
+	const recommendations: ExplainRecommendation[] = [];
+	let hasFullScan = false;
+
+	// Build parent -> depth map from SQLite EXPLAIN QUERY PLAN rows
+	const depthById = new Map<number, number>();
+	for (let i = 0; i < rows.length; i++) {
+		const r = rows[i];
+		const id = Number(r.id ?? r.selectid ?? i);
+		const parent = Number(r.parent ?? 0);
+		const depth = parent > 0 && depthById.has(parent) ? (depthById.get(parent) ?? 0) + 1 : 0;
+		depthById.set(id, depth);
+
+		const detail = String(r.detail ?? '').trim();
+		const badges: string[] = [];
+		let operation = 'STEP';
+		let title = detail || 'SQLite step';
+		let severity: ExplainSeverity = 'good';
+		let explanation = detail;
+		let table: string | undefined;
+		let index: string | undefined;
+
+		const scanMatch = /^SCAN\s+(?:TABLE\s+)?([A-Za-z0-9_"]+)/i.exec(detail);
+		const searchMatch = /^SEARCH\s+(?:TABLE\s+)?([A-Za-z0-9_"]+)/i.exec(detail);
+		const idxMatch = /USING\s+(?:COVERING\s+)?INDEX\s+([A-Za-z0-9_"]+)/i.exec(detail);
+
+		if (scanMatch) {
+			hasFullScan = true;
+			operation = 'ALL';
+			table = cleanIdentifier(scanMatch[1]);
+			title = i18n.exp_an_full_scan_on({ table });
+			severity = /\bWHERE\b/i.test(sql) ? 'warn' : 'good';
+		} else if (searchMatch) {
+			operation = 'INDEX';
+			table = cleanIdentifier(searchMatch[1]);
+			title = i18n.exp_an_idx_lookup_on({ table });
+			if (idxMatch) {
+				index = cleanIdentifier(idxMatch[1]);
+			}
+			if (/COVERING\s+INDEX/i.test(detail)) {
+				badges.push(i18n.exp_an_badge_covering());
+			}
+		} else if (/USE\s+TEMP\s+B-TREE/i.test(detail)) {
+			operation = 'SORT';
+			title = i18n.exp_an_sort_results();
+			severity = 'warn';
+			badges.push(i18n.exp_an_badge_temp_table());
+		}
+
+		steps.push({
+			id: `sqlite_step_${i + 1}`,
+			depth,
+			title,
+			operation,
+			table,
+			index,
+			severity,
+			explanation,
+			...(badges.length > 0 ? { badges } : {})
+		});
+	}
+
+	addSqlAntiPatternRecommendations(sql, recommendations, hasFullScan);
+	const verdict = finalizeVerdict(steps, recommendations);
+
+	return {
+		engine: 'sqlite',
+		sql,
+		analyzed: false,
+		...verdict,
+		steps,
+		recommendations,
+		rawPlan: rows,
+		durationMs
+	};
+}
+
 export async function explainQuery(
 	workspace: WorkspaceData,
 	req: ExplainQueryRequest
@@ -617,6 +699,16 @@ export async function explainQuery(
 		req.connectionId,
 		async (session) => {
 			const params = req.params ?? {};
+			if (session.driver.engine === 'sqlite') {
+				const res = await session.driver.query<Record<string, unknown>>(
+					session.handle,
+					`EXPLAIN QUERY PLAN ${cleanSql}`,
+					params,
+					{ timeoutMs: req.timeoutMs }
+				);
+				return analyzeSqliteExplainPlan(res.rows, cleanSql, Date.now() - startedAt);
+			}
+
 			if (session.driver.engine === 'mysql') {
 				const res = await session.driver.query<Record<string, unknown>>(
 					session.handle,

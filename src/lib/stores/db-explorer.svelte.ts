@@ -1,5 +1,11 @@
 import { sliceAllStatements, tokenizeSql } from '$lib/codemirror/sql';
 import * as i18n from '$lib/paraglide/messages';
+import type { SqlEngine } from '$lib/types/workspace';
+import {
+	getSqlEngineProfile,
+	quoteEngineIdentifier,
+	quoteEngineObjectName
+} from '$lib/utils/sql-engines';
 import type {
 	DbExplainResult,
 	DbExplorerBootstrapPayload,
@@ -102,24 +108,12 @@ function clonePlain<T>(val: T): T {
 	return structuredClone($state.snapshot(val) as T);
 }
 
-function quoteObjName(name: string, engine: 'postgres' | 'mysql' | 'mssql'): string {
-	const parts = name
-		.split('.')
-		.map((p) => p.trim())
-		.filter(Boolean);
-	if (engine === 'mysql') {
-		return parts.map((p) => `\`${p.replace(/`/g, '``')}\``).join('.');
-	}
-	if (engine === 'mssql') {
-		return parts.map((p) => `[${p.replace(/\]/g, ']]')}]`).join('.');
-	}
-	return parts.map((p) => `"${p.replace(/"/g, '""')}"`).join('.');
+function quoteObjName(name: string, engine: SqlEngine): string {
+	return quoteEngineObjectName(name, engine);
 }
 
-function quoteColName(name: string, engine: 'postgres' | 'mysql' | 'mssql'): string {
-	if (engine === 'mysql') return `\`${name.replace(/`/g, '``')}\``;
-	if (engine === 'mssql') return `[${name.replace(/\]/g, ']]')}]`;
-	return `"${name.replace(/"/g, '""')}"`;
+function quoteColName(name: string, engine: SqlEngine): string {
+	return quoteEngineIdentifier(name, engine);
 }
 
 export interface DbExplorerConfirmState {
@@ -249,6 +243,14 @@ export class DbExplorerStore {
 	// Active query cancellation tokens & server query IDs per tab
 	private queryTokens = new Map<string, number>();
 	private activeQueryIds = new Map<string, string>();
+	private schemaApplyState: {
+		token: number;
+		queryId: string;
+		controller: AbortController;
+		sql: string;
+		startedAt: number;
+	} | null = null;
+	private schemaApplySeq = 0;
 	private initPromise: Promise<void> | null = null;
 	private workspaceTabsCache = new Map<
 		string,
@@ -307,12 +309,14 @@ export class DbExplorerStore {
 	}
 
 	private async postQuery<T extends { ok?: boolean; error?: string }>(
-		body: Record<string, unknown>
+		body: Record<string, unknown>,
+		opts?: { signal?: AbortSignal }
 	): Promise<T> {
 		const res = await fetch('/api/db/query', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(body)
+			body: JSON.stringify(body),
+			signal: opts?.signal
 		});
 		const data = (await res.json().catch(() => ({}))) as T;
 		if (!res.ok || !data.ok) {
@@ -669,11 +673,11 @@ export class DbExplorerStore {
 
 		for (const wc of workspaceDbConns) {
 			const existing = this.connections.find((c) => c.id === wc.id);
-			const defaultPort = wc.engine === 'mysql' ? '3306' : wc.engine === 'mssql' ? '1433' : '5432';
-			const nextHost = wc.host || 'localhost';
-			const nextPort = wc.port || defaultPort;
+			const profile = getSqlEngineProfile(wc.engine);
+			const nextHost = profile.capabilities.requiresNetwork ? wc.host || 'localhost' : wc.filePath || wc.database || '';
+			const nextPort = profile.capabilities.requiresNetwork ? wc.port || profile.defaultPortStr : '';
 			const nextUser = wc.user || '';
-			const nextDefaultDb = wc.database?.trim() || '';
+			const nextDefaultDb = wc.database?.trim() || profile.defaultDatabase;
 
 			if (existing) {
 				if (existing.name !== wc.name) existing.name = wc.name;
@@ -690,12 +694,7 @@ export class DbExplorerStore {
 					host: nextHost,
 					port: nextPort,
 					user: nextUser,
-					version:
-						wc.engine === 'mysql'
-							? 'MySQL'
-							: wc.engine === 'mssql'
-								? 'SQL Server'
-								: 'PostgreSQL',
+					version: profile.label,
 					connected: false,
 					defaultDatabase: nextDefaultDb,
 					visibleDatabases: [],
@@ -770,8 +769,8 @@ export class DbExplorerStore {
 		if (!db) {
 			db = {
 				name: database,
-				encoding: conn.engine === 'mysql' ? 'utf8mb4' : 'UTF8',
-				collation: conn.engine === 'mysql' ? 'utf8mb4_0900_ai_ci' : 'en_US.UTF-8',
+				encoding: getSqlEngineProfile(conn.engine).defaultEncoding,
+				collation: getSqlEngineProfile(conn.engine).defaultCollation,
 				sizeLabel: '—',
 				tables: [],
 				views: [],
@@ -839,8 +838,8 @@ export class DbExplorerStore {
 		if (!db) {
 			db = {
 				name: database,
-				encoding: conn.engine === 'mysql' ? 'utf8mb4' : 'UTF8',
-				collation: conn.engine === 'mysql' ? 'utf8mb4_0900_ai_ci' : 'en_US.UTF-8',
+				encoding: getSqlEngineProfile(conn.engine).defaultEncoding,
+				collation: getSqlEngineProfile(conn.engine).defaultCollation,
 				sizeLabel: '—',
 				tables: [],
 				views: [],
@@ -1501,18 +1500,21 @@ export class DbExplorerStore {
 			}
 		}
 
+		const engineProfile = getSqlEngineProfile(conn?.engine);
 		const rawDraft: DbExplorerTable = existingTable
 			? this.normalizeTableForSchemaEditor(existingTable, database)
 			: {
 					name: 'new_table',
-					schema: conn?.engine === 'mysql' ? database : 'public',
+					schema: engineProfile.capabilities.supportsSchemaNamespace
+						? engineProfile.defaultSchema
+						: database,
 					rowCountEstimate: 0,
 					sizeLabel: '0 KB',
 					columns: [
 						{
 							id: makeId('col'),
 							name: 'id',
-							type: 'bigint',
+							type: engineProfile.id === 'sqlite' ? 'INTEGER' : 'bigint',
 							nullable: false,
 							primaryKey: true,
 							autoIncrement: true,
@@ -1522,17 +1524,17 @@ export class DbExplorerStore {
 						{
 							id: makeId('col'),
 							name: 'created_at',
-							type: conn?.engine === 'mysql' ? 'datetime' : 'timestamptz',
+							type: engineProfile.defaultTimestampType,
 							nullable: false,
 							primaryKey: false,
 							autoIncrement: false,
-							defaultValue: conn?.engine === 'mysql' ? 'CURRENT_TIMESTAMP' : 'now()'
+							defaultValue: engineProfile.defaultTimestampExpr
 						}
 					],
 					indexes: [
 						{
 							id: makeId('idx'),
-							name: conn?.engine === 'mysql' ? 'PRIMARY' : 'new_table_pkey',
+							name: engineProfile.defaultPrimaryKeyName('new_table'),
 							type: 'BTREE',
 							unique: true,
 							isPrimary: true,
@@ -1541,10 +1543,14 @@ export class DbExplorerStore {
 						}
 					],
 					constraints: [],
-					properties:
-						conn?.engine === 'mysql'
-							? { engine: 'InnoDB', charset: 'utf8mb4', collation: 'utf8mb4_0900_ai_ci', comment: '' }
-							: { tablespace: 'pg_default', comment: '' }
+					properties: engineProfile.capabilities.supportsTableEngine
+						? {
+								engine: engineProfile.defaultTableEngine ?? 'InnoDB',
+								charset: engineProfile.defaultEncoding,
+								collation: engineProfile.defaultCollation,
+								comment: ''
+							}
+						: { tablespace: engineProfile.id === 'postgres' ? 'pg_default' : '', comment: '' }
 				};
 
 		this.schemaModal = {
@@ -2881,9 +2887,34 @@ export class DbExplorerStore {
 
 	// ---------- Real Schema & Database DDL via /api/db/query ----------
 
+	cancelSchemaApply() {
+		const modal = this.schemaModal;
+		const active = this.schemaApplyState;
+		if (!modal || !modal.applying || !active) return;
+
+		this.schemaApplyState = null;
+		modal.applying = false;
+		active.controller.abort();
+		void this.postQuery({ action: 'cancel', queryId: active.queryId }).catch(() => {});
+
+		const conn = this.getConnection(modal.connectionId);
+		this.pushHistory({
+			connectionId: modal.connectionId,
+			connectionName: conn?.name || modal.connectionId,
+			database: modal.database,
+			sql: active.sql,
+			durationMs: Date.now() - active.startedAt,
+			rowCount: 0,
+			status: 'aborted',
+			error: i18n.store_dbe_cancelled_by_user(),
+			source: 'ddl'
+		});
+		this.showToast(i18n.store_dbe_cancel_requested(), 'info');
+	}
+
 	async applySchemaModal() {
 		const modal = this.schemaModal;
-		if (!modal) return;
+		if (!modal || modal.applying) return;
 		const conn = this.getConnection(modal.connectionId);
 		if (!conn) return;
 
@@ -2930,13 +2961,24 @@ export class DbExplorerStore {
 		}
 
 		const startedAt = Date.now();
+		const token = ++this.schemaApplySeq;
+		const queryId = `ddl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+		const controller = new AbortController();
+		this.schemaApplyState = { token, queryId, controller, sql, startedAt };
+		modal.applying = true;
+
 		try {
-			const res = await this.postQuery<GeneralQueryApiResponse>({
-				action: 'execute',
-				connectionId: modal.connectionId,
-				database: modal.database,
-				sql
-			});
+			const res = await this.postQuery<GeneralQueryApiResponse>(
+				{
+					action: 'execute',
+					connectionId: modal.connectionId,
+					database: modal.database,
+					sql,
+					queryId
+				},
+				{ signal: controller.signal }
+			);
+			if (this.schemaApplyState?.token !== token) return;
 
 			const previousName = modal.objectName;
 			// Refresh real objects & table detail from DB so local state matches server truth
@@ -2947,6 +2989,7 @@ export class DbExplorerStore {
 				name,
 				true
 			);
+			if (this.schemaApplyState?.token !== token) return;
 
 			if (!modal.isNew && previousName !== name) {
 				for (const t of this.tabs) {
@@ -2995,6 +3038,9 @@ export class DbExplorerStore {
 			this.schemaModal = null;
 			this.showToast(i18n.store_dbe_schema_applied({ name }), 'success');
 		} catch (err) {
+			if (this.schemaApplyState?.token !== token || controller.signal.aborted) {
+				return;
+			}
 			const msg = err instanceof Error ? err.message : i18n.store_dbe_err_apply_ddl();
 			modal.error = msg;
 			this.pushHistory({
@@ -3009,6 +3055,11 @@ export class DbExplorerStore {
 				source: 'ddl'
 			});
 			this.showToast(msg, 'error');
+		} finally {
+			if (this.schemaApplyState?.token === token) {
+				this.schemaApplyState = null;
+			}
+			modal.applying = false;
 		}
 	}
 
@@ -3020,9 +3071,9 @@ export class DbExplorerStore {
 			mode: 'create',
 			connectionId,
 			name: '',
-			encoding: conn?.engine === 'mysql' ? 'utf8mb4' : 'UTF8',
-			collation: conn?.engine === 'mysql' ? 'utf8mb4_0900_ai_ci' : 'en_US.UTF-8',
-			owner: conn?.user || (conn?.engine === 'mysql' ? '' : 'postgres')
+			encoding: getSqlEngineProfile(conn?.engine).defaultEncoding,
+			collation: getSqlEngineProfile(conn?.engine).defaultCollation,
+			owner: conn?.user || getSqlEngineProfile(conn?.engine).defaultOwner
 		};
 	}
 
@@ -3153,9 +3204,7 @@ export class DbExplorerStore {
 					const execDb =
 						conn.defaultDatabase && conn.defaultDatabase !== dbName
 							? conn.defaultDatabase
-							: conn.engine === 'postgres'
-								? 'postgres'
-								: undefined;
+							: getSqlEngineProfile(conn.engine).defaultDatabase || undefined;
 					const res = await this.postQuery<GeneralQueryApiResponse>({
 						action: 'execute',
 						connectionId: conn.id,
@@ -3211,7 +3260,9 @@ export class DbExplorerStore {
 		const conn = this.getConnection(connectionId);
 		if (!conn) return;
 		const qTbl = quoteObjName(tableName, conn.engine);
-		const sql = conn.engine === 'mysql' ? `DROP TABLE ${qTbl};` : `DROP TABLE ${qTbl} CASCADE;`;
+		const sql = getSqlEngineProfile(conn.engine).dropTableCascade
+			? `DROP TABLE ${qTbl} CASCADE;`
+			: `DROP TABLE ${qTbl};`;
 		this.confirmModal = {
 			title: i18n.store_dbe_confirm_drop_table_title({ name: tableName }),
 			message: i18n.store_dbe_confirm_drop_table_msg({ db: database, table: tableName }),

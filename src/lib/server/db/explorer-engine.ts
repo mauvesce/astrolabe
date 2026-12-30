@@ -20,13 +20,17 @@ import type {
 } from '$lib/types/db-explorer';
 import type { DbConnection, WorkspaceData } from '$lib/types/workspace';
 import { NO_LENGTH_COLUMN_TYPES } from '$lib/utils/sql-ddl';
+import { getSqlEngineProfile } from '$lib/utils/sql-engines';
+import { assertSqlDriverAvailable } from '../drivers';
 import { withDbConnection, type DbSession } from '../drivers/db-session';
 import {
+	engineToDialect,
 	quoteIdentifier,
 	splitQualifiedTable,
 	validateSafeWhereClause,
 	type SqlDialect
 } from '../drivers/sql-helpers';
+import type { SqliteDbClient } from '../drivers/sqlite';
 import {
 	listCopyScripts,
 	listCustomFroms,
@@ -153,16 +157,17 @@ export async function bootstrapExplorer(
 		]);
 
 	const connections: DbExplorerConnection[] = dbConns.map((c) => {
-		const defaultDb = c.database?.trim() || '';
+		const profile = getSqlEngineProfile(c.engine);
+		const defaultDb = c.database?.trim() || profile.defaultDatabase;
 		const savedVis = prefs.visibleDatabases[c.id];
 		return {
 			id: c.id,
 			name: c.name,
 			engine: c.engine,
-			host: c.host || 'localhost',
-			port: c.port || (c.engine === 'mysql' ? '3306' : c.engine === 'mssql' ? '1433' : '5432'),
+			host: profile.capabilities.requiresNetwork ? c.host || 'localhost' : c.filePath || c.database || '',
+			port: profile.capabilities.requiresNetwork ? c.port || profile.defaultPortStr : '',
 			user: c.user || '',
-			version: c.engine === 'mysql' ? 'MySQL' : c.engine === 'mssql' ? 'SQL Server' : 'PostgreSQL',
+			version: profile.label,
 			connected: false,
 			defaultDatabase: defaultDb,
 			visibleDatabases: Array.isArray(savedVis) ? savedVis : [],
@@ -205,6 +210,43 @@ export async function listExplorerDatabases(
 	}
 
 	const payload = await withDbConnection(workspace, connectionId, async (session) => {
+		if (session.driver.engine === 'sqlite') {
+			const verRes = await session.driver.query<{ v?: string }>(
+				session.handle,
+				'SELECT sqlite_version() AS v'
+			);
+			const version = `SQLite ${String(verRes.rows[0]?.v ?? '').trim()}`.trim();
+
+			const [dbListRes, pageCountRes, pageSizeRes] = await Promise.all([
+				session.driver.query<{ name?: string; file?: string }>(
+					session.handle,
+					'PRAGMA database_list'
+				),
+				session.driver.query<Record<string, unknown>>(session.handle, 'PRAGMA page_count'),
+				session.driver.query<Record<string, unknown>>(session.handle, 'PRAGMA page_size')
+			]);
+			const pageCount = Number(Object.values(pageCountRes.rows[0] ?? {})[0] ?? 0);
+			const pageSize = Number(Object.values(pageSizeRes.rows[0] ?? {})[0] ?? 0);
+			const sizeLabel = pageCount > 0 && pageSize > 0 ? formatBytes(pageCount * pageSize) : '—';
+
+			const dbNames = dbListRes.rows
+				.map((r) => String(r.name ?? '').trim())
+				.filter(Boolean);
+			const names = dbNames.length > 0 ? dbNames : ['main'];
+			const databases: DbExplorerDatabase[] = names.map((name, idx) => ({
+				name,
+				encoding: 'UTF-8',
+				collation: 'BINARY',
+				sizeLabel: idx === 0 ? sizeLabel : '—',
+				tables: [],
+				views: [],
+				routines: [],
+				objectsLoaded: false
+			}));
+
+			return { version, databases };
+		}
+
 		if (session.driver.engine === 'mysql') {
 			const verRes = await session.driver.query<{ v?: string; V?: string }>(
 				session.handle,
@@ -335,6 +377,44 @@ export async function listExplorerDatabaseObjects(
 		workspace,
 		connectionId,
 		async (session) => {
+			if (session.driver.engine === 'sqlite') {
+				const dbName = targetDb || 'main';
+				const qDb = quoteIdentifier(dbName, 'sqlite');
+				const res = await session.driver.query<{ type?: string; name?: string; sql?: string }>(
+					session.handle,
+					`SELECT type, name, sql FROM ${qDb}.sqlite_master
+					 WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'
+					 ORDER BY name`
+				);
+
+				const tables: DbExplorerTable[] = [];
+				const views: DbExplorerViewDef[] = [];
+				for (const r of res.rows) {
+					const name = String(r.name ?? '').trim();
+					if (!name) continue;
+					if (r.type === 'view') {
+						views.push({
+							name,
+							schema: dbName,
+							definition: String(r.sql ?? ''),
+							columns: []
+						});
+					} else {
+						tables.push({
+							name,
+							schema: dbName,
+							rowCountEstimate: 0,
+							sizeLabel: '—',
+							columns: [],
+							indexes: [],
+							constraints: [],
+							properties: { comment: '' }
+						});
+					}
+				}
+				return { tables, views, routines: [] };
+			}
+
 			if (session.driver.engine === 'mysql') {
 				const tblRes = await session.driver.query<Record<string, unknown>>(
 					session.handle,
@@ -635,6 +715,181 @@ export async function fetchExplorerTableDetail(
 		workspace,
 		connectionId,
 		async (session) => {
+			if (session.driver.engine === 'sqlite') {
+				const dbName = targetDb || 'main';
+				const { table: rawTbl } = splitQualifiedTable(trimmedTable, dbName);
+				const qDb = quoteIdentifier(dbName, 'sqlite');
+				const qTbl = quoteIdentifier(rawTbl, 'sqlite');
+
+				const [colRes, ddlRes, idxListRes, fkRes] = await Promise.all([
+					session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`PRAGMA ${qDb}.table_info(${qTbl})`
+					),
+					session.driver.query<{ sql?: string }>(
+						session.handle,
+						`SELECT sql FROM ${qDb}.sqlite_master WHERE type = 'table' AND name = :rawTbl`,
+						{ rawTbl }
+					),
+					session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`PRAGMA ${qDb}.index_list(${qTbl})`
+					),
+					session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`PRAGMA ${qDb}.foreign_key_list(${qTbl})`
+					)
+				]);
+
+				if (colRes.rows.length === 0) {
+					throw new Error(i18n.srv_dbe_mysql_table_not_found({ table: trimmedTable, schema: dbName }));
+				}
+
+				const createSql = String(ddlRes.rows[0]?.sql ?? '');
+				const hasAutoincrementKeyword = /\bAUTOINCREMENT\b/i.test(createSql);
+
+				const toFkAction = (
+					raw: unknown
+				): DbExplorerConstraint['onUpdate'] => {
+					const up = String(raw ?? 'NO ACTION').toUpperCase();
+					if (up === 'CASCADE' || up === 'RESTRICT' || up === 'SET NULL' || up === 'NO ACTION') {
+						return up;
+					}
+					return 'NO ACTION';
+				};
+
+				const fkByCol = new Map<string, string>();
+				const fkGroups = new Map<
+					string,
+					{
+						columns: string[];
+						refTable: string;
+						refColumns: string[];
+						onUpdate: DbExplorerConstraint['onUpdate'];
+						onDelete: DbExplorerConstraint['onDelete'];
+					}
+				>();
+				for (const fkRow of fkRes.rows) {
+					const fkId = String(fkRow.id ?? '0');
+					const colName = String(fkRow.from ?? '');
+					const refTable = String(fkRow.table ?? '');
+					const refCol = String(fkRow.to ?? '');
+					if (colName && refTable && refCol) {
+						fkByCol.set(colName.toLowerCase(), `${refTable}.${refCol}`);
+					}
+					const entry = fkGroups.get(fkId) ?? {
+						columns: [] as string[],
+						refTable,
+						refColumns: [] as string[],
+						onUpdate: toFkAction(fkRow.on_update),
+						onDelete: toFkAction(fkRow.on_delete)
+					};
+					if (colName) entry.columns.push(colName);
+					if (refCol) entry.refColumns.push(refCol);
+					fkGroups.set(fkId, entry);
+				}
+
+				const pkCols: string[] = [];
+				const columns: DbExplorerColumn[] = colRes.rows.map((r, i) => {
+					const name = String(r.name ?? '');
+					const rawType = String(r.type ?? 'TEXT').trim() || 'TEXT';
+					const typeMatch = /^([A-Za-z0-9_ ]+?)(?:\(([^)]+)\))?$/.exec(rawType);
+					const baseType = (typeMatch?.[1] || rawType).trim();
+					const lengthPart = typeMatch?.[2]?.trim();
+					const isPk = Number(r.pk ?? 0) > 0;
+					if (isPk) pkCols.push(name);
+					const nullable = Number(r.notnull ?? 0) === 0 && !isPk;
+					const defaultVal =
+						r.dflt_value === null || r.dflt_value === undefined ? null : String(r.dflt_value);
+					const fkRef = fkByCol.get(name.toLowerCase());
+					return {
+						id: `col_${i}_${name}`,
+						name,
+						type: baseType,
+						length:
+							lengthPart && !NO_LENGTH_COLUMN_TYPES.has(baseType.toLowerCase())
+								? lengthPart
+								: undefined,
+						nullable,
+						primaryKey: isPk,
+						autoIncrement:
+							isPk &&
+							baseType.toUpperCase() === 'INTEGER' &&
+							(hasAutoincrementKeyword || pkCols.length === 1),
+						defaultValue: defaultVal,
+						isForeignKey: Boolean(fkRef),
+						foreignKeyRef: fkRef
+					};
+				});
+
+				const indexes: DbExplorerIndex[] = [];
+				for (let i = 0; i < idxListRes.rows.length; i++) {
+					const idxRow = idxListRes.rows[i];
+					const idxName = String(idxRow.name ?? '');
+					if (!idxName) continue;
+					const origin = String(idxRow.origin ?? '');
+					const unique = Number(idxRow.unique ?? 0) === 1;
+					const infoRes = await session.driver.query<Record<string, unknown>>(
+						session.handle,
+						`PRAGMA ${qDb}.index_info(${quoteIdentifier(idxName, 'sqlite')})`
+					);
+					const idxCols = infoRes.rows
+						.map((c) => String(c.name ?? '').trim())
+						.filter(Boolean);
+					if (idxCols.length === 0) continue;
+					indexes.push({
+						id: `idx_${i}_${idxName}`,
+						name: idxName,
+						type: 'BTREE',
+						unique,
+						isPrimary: origin === 'pk',
+						columns: idxCols,
+						columnSpecs: idxCols.map((c) => ({ name: c, order: 'ASC' as const }))
+					});
+				}
+
+				const constraints: DbExplorerConstraint[] = [];
+				if (pkCols.length > 0) {
+					constraints.push({
+						id: `con_pk_${rawTbl}`,
+						name: `pk_${rawTbl}`,
+						kind: 'PRIMARY KEY',
+						columns: pkCols
+					});
+				}
+				for (const [fkId, fk] of fkGroups) {
+					constraints.push({
+						id: `con_fk_${rawTbl}_${fkId}`,
+						name: `fk_${rawTbl}_${fkId}`,
+						kind: 'FOREIGN KEY',
+						columns: fk.columns,
+						refDatabase: dbName,
+						refTable: fk.refTable,
+						refColumns: fk.refColumns,
+						fkMappings: fk.columns.map((c, idx) => ({
+							id: `fkmap_${rawTbl}_${fkId}_${idx}`,
+							column: c,
+							refDatabase: dbName,
+							refTable: fk.refTable,
+							refColumn: fk.refColumns[idx] || fk.refColumns[0] || ''
+						})),
+						onUpdate: fk.onUpdate,
+						onDelete: fk.onDelete
+					});
+				}
+
+				return {
+					name: rawTbl,
+					schema: dbName,
+					rowCountEstimate: 0,
+					sizeLabel: '—',
+					columns,
+					indexes,
+					constraints,
+					properties: { comment: '' }
+				};
+			}
+
 			if (session.driver.engine === 'mysql') {
 				const dbName = targetDb || session.connection.database;
 				const { schema: schemaPart, table: rawTbl } = splitQualifiedTable(trimmedTable, dbName);
@@ -1187,7 +1442,53 @@ export async function introspectExplorerSqlCatalog(
 			const engine = session.driver.engine;
 			const tables: Record<string, SqlTableMeta> = {};
 
-			if (engine === 'mysql') {
+			if (engine === 'sqlite') {
+				const qDb = quoteIdentifier(targetDb, 'sqlite');
+				const tblRes = await session.driver.query<{ name?: string }>(
+					session.handle,
+					`SELECT name FROM ${qDb}.sqlite_master
+					 WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'
+					 ORDER BY name`
+				);
+				for (const row of tblRes.rows) {
+					const tbl = String(row.name ?? '').trim();
+					if (!tbl) continue;
+					const qTbl = quoteIdentifier(tbl, 'sqlite');
+					const [colRes, fkRes] = await Promise.all([
+						session.driver.query<Record<string, unknown>>(
+							session.handle,
+							`PRAGMA ${qDb}.table_info(${qTbl})`
+						),
+						session.driver.query<Record<string, unknown>>(
+							session.handle,
+							`PRAGMA ${qDb}.foreign_key_list(${qTbl})`
+						)
+					]);
+					const fkMap = new Map<string, { database?: string; table: string; column: string }>();
+					for (const fk of fkRes.rows) {
+						const fromCol = String(fk.from ?? '').toLowerCase();
+						const refTbl = String(fk.table ?? '');
+						const refCol = String(fk.to ?? '');
+						if (fromCol && refTbl && refCol) {
+							fkMap.set(fromCol, { database: targetDb, table: refTbl, column: refCol });
+						}
+					}
+					const cols: SqlColumnMeta[] = colRes.rows.map((c) => {
+						const colName = String(c.name ?? '');
+						const isPk = Number(c.pk ?? 0) > 0;
+						const hasDefault = c.dflt_value !== null && c.dflt_value !== undefined;
+						return {
+							name: colName,
+							type: String(c.type ?? 'TEXT').trim() || 'TEXT',
+							nullable: Number(c.notnull ?? 0) === 0 && !isPk,
+							hasDefault,
+							isPrimaryKey: isPk,
+							foreignKey: fkMap.get(colName.toLowerCase())
+						};
+					});
+					tables[tbl] = { columns: cols };
+				}
+			} else if (engine === 'mysql') {
 				const [colRes, fkRes] = await Promise.all([
 					session.driver.query<Record<string, unknown>>(
 						session.handle,
@@ -1401,11 +1702,8 @@ export async function queryExplorerData(
 	if (!connDef) {
 		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
-	if (connDef.engine === 'mssql') {
-		throw new Error(i18n.srv_dbe_mssql_unavailable());
-	}
-
-	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
+	assertSqlDriverAvailable(connDef.engine);
+	const dialect: SqlDialect = engineToDialect(connDef.engine);
 	const safeWhere = validateSafeWhereClause(req.whereClause || '');
 	const safeGroupBy = validateSafeClauseExpression(
 		buildGroupByPrefixStrip(req.groupByClause || ''),
@@ -1528,11 +1826,8 @@ export async function countExplorerData(
 	if (!connDef) {
 		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
-	if (connDef.engine === 'mssql') {
-		throw new Error(i18n.srv_dbe_mssql_unavailable());
-	}
-
-	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
+	assertSqlDriverAvailable(connDef.engine);
+	const dialect: SqlDialect = engineToDialect(connDef.engine);
 	const pageSize = Math.max(1, Math.min(1000, Math.floor(Number(req.pageSize) || 25)));
 
 	const safeWhere = validateSafeWhereClause(req.whereClause || '');
@@ -1633,11 +1928,8 @@ export async function mutateExplorerRows(
 	if (!connDef) {
 		throw new Error(i18n.srv_db_conn_not_found({ id: req.connectionId }));
 	}
-	if (connDef.engine === 'mssql') {
-		throw new Error(i18n.srv_dbe_mssql_unavailable());
-	}
-
-	const dialect: SqlDialect = connDef.engine === 'mysql' ? 'mysql' : 'pg';
+	assertSqlDriverAvailable(connDef.engine);
+	const dialect: SqlDialect = engineToDialect(connDef.engine);
 	const schema = await fetchExplorerTableDetail(
 		workspace,
 		req.connectionId,
@@ -1766,6 +2058,8 @@ export async function mutateExplorerRows(
 				await (session.handle.client as pg.Client).query('BEGIN');
 			} else if (session.driver.engine === 'mysql') {
 				await (session.handle.client as MysqlConnection).beginTransaction();
+			} else if (session.driver.engine === 'sqlite') {
+				(session.handle.client as SqliteDbClient).exec('BEGIN');
 			}
 		}
 		try {
@@ -1781,6 +2075,8 @@ export async function mutateExplorerRows(
 					await (session.handle.client as pg.Client).query('COMMIT');
 				} else if (session.driver.engine === 'mysql') {
 					await (session.handle.client as MysqlConnection).commit();
+				} else if (session.driver.engine === 'sqlite') {
+					(session.handle.client as SqliteDbClient).exec('COMMIT');
 				}
 			}
 		} catch (err) {
@@ -1789,6 +2085,12 @@ export async function mutateExplorerRows(
 					await (session.handle.client as pg.Client).query('ROLLBACK').catch(() => {});
 				} else if (session.driver.engine === 'mysql') {
 					await (session.handle.client as MysqlConnection).rollback().catch(() => {});
+				} else if (session.driver.engine === 'sqlite') {
+					try {
+						(session.handle.client as SqliteDbClient).exec('ROLLBACK');
+					} catch {
+						// ignore
+					}
 				}
 			}
 			throw err;

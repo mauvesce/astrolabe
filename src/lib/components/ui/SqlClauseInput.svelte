@@ -4,8 +4,9 @@
 	import { Prec, type Extension } from '@codemirror/state';
 	import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 	import { keymap } from '@codemirror/view';
-	import { MSSQL, MySQL, PostgreSQL, StandardSQL, sql } from '@codemirror/lang-sql';
+	import { MSSQL, MySQL, PostgreSQL, SQLite, StandardSQL, sql } from '@codemirror/lang-sql';
 	import { createSqlSmartPasteExtension } from '$lib/codemirror/sql';
+	import * as m from '$lib/paraglide/messages';
 	import PhIcon from '../PhIcon.svelte';
 	import CodeMirror from './CodeMirror.svelte';
 	import { PANEL_IN, PANEL_OUT, subtleShift } from './transitions';
@@ -17,7 +18,7 @@
 		kind: 'column' | 'keyword' | 'operator' | 'function';
 	}
 
-	export type SqlClauseDialect = 'postgres' | 'mysql' | 'mssql' | 'standard';
+	export type SqlClauseDialect = 'postgres' | 'mysql' | 'mssql' | 'sqlite' | 'standard';
 
 	interface Props {
 		prefix: 'WHERE' | 'GROUP BY' | 'ORDER BY';
@@ -128,6 +129,8 @@
 				return sql({ dialect: MySQL });
 			case 'mssql':
 				return sql({ dialect: MSSQL });
+			case 'sqlite':
+				return sql({ dialect: SQLite });
 			default:
 				return sql({ dialect: StandardSQL });
 		}
@@ -324,7 +327,7 @@
 			readonly={disabled}
 			editable={!disabled}
 			{placeholder}
-			ariaLabel={`${prefix} clause`}
+			ariaLabel={m.sql_clause_aria({ prefix })}
 			extensions={editorExtensions}
 			{onChange}
 			onModEnter={() => {
@@ -338,8 +341,8 @@
 				type="button"
 				tabindex="-1"
 				class="relative flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-muted transition-[background-color,color,transform] duration-150 ease-ui hover:bg-hover hover:text-ink active:scale-[0.98] after:absolute after:-inset-2"
-				aria-label={`Clear ${prefix}`}
-				data-tip={`Clear ${prefix}`}
+				aria-label={m.sql_clause_clear({ prefix })}
+				data-tip={m.sql_clause_clear({ prefix })}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => {
 					value = '';
@@ -366,7 +369,7 @@
 			style:width="{menuStyle.width}px"
 			style:max-height="{menuStyle.maxHeight}px"
 			role="listbox"
-			aria-label={`${prefix} suggestions`}
+			aria-label={m.sql_clause_suggestions_aria({ prefix })}
 		>
 			{#each filteredSuggestions as sug, idx (`${sug.kind}-${sug.label}-${idx}`)}
 				<button
@@ -401,7 +404,7 @@
 				</button>
 			{/each}
 			<div class="mt-0.5 px-2 py-0.5 font-mono text-method text-ink-muted shadow-inset-top">
-				Tab to complete · Enter to run
+				{m.sql_clause_footer_hint()}
 			</div>
 		</div>
 	{/if}

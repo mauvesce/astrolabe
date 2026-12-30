@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as m from '$lib/paraglide/messages';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
+	import { getSqlEngineProfile } from '$lib/utils/sql-engines';
 	import type { WorkspaceStore } from '$lib/stores/workspace.svelte';
 	import type {
 		DbExplorerCachedCatalogEntry,
@@ -299,28 +300,32 @@
 							<PhIcon name="terminal" size={14} class="text-ink-muted" />
 							<span>{m.dbe_view_new_console()}</span>
 						</button>
-						<button
-							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
-							onclick={() => {
-								closeMenu();
-								explorer.openCreateDatabaseModal(conn.id);
-							}}
-						>
-							<PhIcon name="plus" size={14} class="text-ink-muted" />
-							<span>{m.dbe_sb_new_database()}</span>
-						</button>
-						<button
-							type="button"
-							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
-							onclick={() => {
-								closeMenu();
-								explorer.openVisibleDbModal(conn.id);
-							}}
-						>
-							<PhIcon name="funnel-simple" size={14} class="text-ink-muted" />
-							<span>{m.dbe_sb_visible_databases()}</span>
-						</button>
+						{#if getSqlEngineProfile(conn.engine).capabilities.supportsCreateDatabase}
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+								onclick={() => {
+									closeMenu();
+									explorer.openCreateDatabaseModal(conn.id);
+								}}
+							>
+								<PhIcon name="plus" size={14} class="text-ink-muted" />
+								<span>{m.dbe_sb_new_database()}</span>
+							</button>
+						{/if}
+						{#if getSqlEngineProfile(conn.engine).capabilities.supportsMultiDatabase}
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+								onclick={() => {
+									closeMenu();
+									explorer.openVisibleDbModal(conn.id);
+								}}
+							>
+								<PhIcon name="funnel-simple" size={14} class="text-ink-muted" />
+								<span>{m.dbe_sb_visible_databases()}</span>
+							</button>
+						{/if}
 						<button
 							type="button"
 							class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
@@ -481,29 +486,31 @@
 												<PhIcon name="arrows-clockwise" size={14} class="text-ink-muted" />
 												<span>{m.dbe_sb_refresh_objects()}</span>
 											</button>
-											<button
-												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
-												onclick={() => {
-													closeMenu();
-													explorer.openEditDatabaseModal(conn.id, db.name);
-												}}
-											>
-												<PhIcon name="pencil-simple" size={14} class="text-ink-muted" />
-												<span>{m.dbe_sb_edit_database()}</span>
-											</button>
-											<div class="my-1 shadow-inset-line">&nbsp;</div>
-											<button
-												type="button"
-												class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
-												onclick={() => {
-													closeMenu();
-													explorer.requestDropDatabase(conn.id, db.name);
-												}}
-											>
-												<PhIcon name="trash" size={14} />
-												<span>{m.dbe_sb_drop_database()}</span>
-											</button>
+											{#if getSqlEngineProfile(conn.engine).capabilities.supportsDropDatabase}
+												<button
+													type="button"
+													class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs transition-colors duration-100 ease-ui hover:bg-hover"
+													onclick={() => {
+														closeMenu();
+														explorer.openEditDatabaseModal(conn.id, db.name);
+													}}
+												>
+													<PhIcon name="pencil-simple" size={14} class="text-ink-muted" />
+													<span>{m.dbe_sb_edit_database()}</span>
+												</button>
+												<div class="my-1 shadow-inset-line">&nbsp;</div>
+												<button
+													type="button"
+													class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
+													onclick={() => {
+														closeMenu();
+														explorer.requestDropDatabase(conn.id, db.name);
+													}}
+												>
+													<PhIcon name="trash" size={14} />
+													<span>{m.dbe_sb_drop_database()}</span>
+												</button>
+											{/if}
 										</PopoverMenu>
 									{/if}
 
@@ -683,17 +690,19 @@
 																			<span>{m.dbe_sb_refresh_schema()}</span>
 																		</button>
 																		<div class="my-1 shadow-inset-line">&nbsp;</div>
-																		<button
-																			type="button"
-																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
-																			onclick={() => {
-																				closeMenu();
-																				explorer.requestTruncateTable(conn.id, db.name, tbl.name);
-																			}}
-																		>
-																			<PhIcon name="eraser" size={14} />
-																			<span>{m.dbe_sb_truncate_table()}</span>
-																		</button>
+																		{#if getSqlEngineProfile(conn.engine).capabilities.supportsTruncate}
+																			<button
+																				type="button"
+																				class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
+																				onclick={() => {
+																					closeMenu();
+																					explorer.requestTruncateTable(conn.id, db.name, tbl.name);
+																				}}
+																			>
+																				<PhIcon name="eraser" size={14} />
+																				<span>{m.dbe_sb_truncate_table()}</span>
+																			</button>
+																		{/if}
 																		<button
 																			type="button"
 																			class="flex w-full items-center gap-2 rounded-r1 px-2 py-1.5 text-left text-xs text-danger transition-colors duration-100 ease-ui hover:bg-hover"
@@ -1069,6 +1078,9 @@
 
 			{#if isExpanded('section:saved_queries')}
 				<div class="space-y-0.5">
+					{#if filteredSavedQueries.length === 0}
+						<div class="px-2 py-1 text-method text-ink-muted">{m.dbe_sb_no_saved_queries()}</div>
+					{/if}
 					{#each filteredSavedQueries as sq (sq.id)}
 						{@const isQueued = store.isExportQueued(sq.id)}
 						<div class="row-reveal flex items-center gap-1 rounded-r1 px-1.5 py-1 hover:bg-hover">

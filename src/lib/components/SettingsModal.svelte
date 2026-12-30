@@ -12,6 +12,7 @@
 		SshConnection
 	} from '$lib/types/workspace';
 	import { exportThemeJson, getThemeSwatches } from '$lib/utils/themes';
+	import { getSqlEngineProfile, listSqlEngineProfiles } from '$lib/utils/sql-engines';
 	import KeybindsSettingsPanel from './KeybindsSettingsPanel.svelte';
 	import McpSettingsPanel from './McpSettingsPanel.svelte';
 	import PhIcon from './PhIcon.svelte';
@@ -97,28 +98,66 @@
 	);
 
 	let jumpHostSelectOptions = $derived<SelectOption[]>([
-		{ value: '', label: 'Direct (no jump host)' },
+		{ value: '', label: m.settings_conn_direct_no_jump() },
 		...jumpSshOptions.map((ssh) => ({
 			value: ssh.id,
-			label: `Through ${ssh.name} (${ssh.user ? `${ssh.user}@` : ''}${ssh.host || ssh.id})`,
+			label: `${m.settings_conn_through({ name: ssh.name })} (${ssh.user ? `${ssh.user}@` : ''}${ssh.host || ssh.id})`,
 			keywords: `${ssh.name} ${ssh.user} ${ssh.host}`
 		}))
 	]);
 
 	let dbTunnelSelectOptions = $derived<SelectOption[]>([
-		{ value: '', label: 'Direct, no SSH' },
+		{ value: '', label: m.settings_conn_direct_no_ssh() },
 		...sshOptions.map((ssh) => ({
 			value: ssh.id,
-			label: `Through ${ssh.name}`,
+			label: m.settings_conn_through({ name: ssh.name }),
 			keywords: `${ssh.name} ${ssh.host} ${ssh.user}`
 		}))
 	]);
 
-	const dbEngineOptions: SelectOption[] = [
-		{ value: 'postgres', label: 'postgres', mono: true },
-		{ value: 'mysql', label: 'mysql', mono: true },
-		{ value: 'mssql', label: 'mssql', mono: true }
-	];
+	let dbEngineOptions = $derived<SelectOption[]>(
+		listSqlEngineProfiles()
+			.filter(
+				(p) =>
+					p.capabilities.driverAvailable ||
+					(selectedConn?.type === 'db' && selectedConn.engine === p.id)
+			)
+			.map((p) => ({
+				value: p.id,
+				label: p.label
+			}))
+	);
+
+	let pickingSqliteFile = $state<boolean>(false);
+	let sqlitePickerError = $state<string | null>(null);
+
+	async function pickSqliteFileForConn(conn: DbConnection) {
+		if (pickingSqliteFile) return;
+		pickingSqliteFile = true;
+		sqlitePickerError = null;
+		try {
+			const res = await fetch('/api/workspace/pick-file', { method: 'POST' });
+			const payload = (await res.json().catch(() => ({}))) as {
+				path?: string | null;
+				cancelled?: boolean;
+				error?: string;
+			};
+			if (!res.ok) {
+				sqlitePickerError = payload.error || m.api_err_ws_open_file_picker();
+				return;
+			}
+			if (payload.path) {
+				conn.filePath = payload.path;
+				if (!conn.database) conn.database = 'main';
+				void store.persistConnection(conn);
+			}
+		} catch (err) {
+			sqlitePickerError =
+				err instanceof Error ? err.message : m.api_err_ws_open_file_picker();
+		} finally {
+			pickingSqliteFile = false;
+		}
+	}
 
 	function sshJumpRoute(conn: SshConnection): string {
 		const byId = new Map(store.sshConnections.map((c) => [c.id, c]));
@@ -474,7 +513,16 @@
 					>
 						<span class="block truncate">{conn.name}</span>
 						<small class="block truncate font-mono text-xs font-normal text-ink-muted">
-							{conn.id}{conn.type === 'ssh' && conn.via ? ` · via ${sshNameById(conn.via)}` : ''}
+							{#if conn.type === 'db'}
+								{@const p = getSqlEngineProfile(conn.engine)}
+								{p.label} · {p.capabilities.requiresNetwork
+									? conn.host || conn.id
+									: conn.filePath || m.active_conns_no_file()}
+							{:else}
+								{conn.user ? `${conn.user}@` : ''}{conn.host || conn.id}{conn.via
+									? ` · ${m.active_conns_via({ name: sshNameById(conn.via) })}`
+									: ''}
+							{/if}
 						</small>
 					</SidebarItem>
 				{:else}
@@ -502,6 +550,7 @@
 							/>
 							<Button
 								variant="ghost"
+								danger
 								iconOnly
 								aria-label={m.settings_conn_delete()}
 								tooltip={m.settings_conn_delete()}
@@ -636,6 +685,7 @@
 								{/if}
 							</Field>
 						{:else}
+							{@const connProfile = getSqlEngineProfile(selectedConn.engine)}
 							<div class="grid grid-cols-1 gap-x-3 md:grid-cols-2">
 								<Field label={m.settings_conn_engine()} class="mb-3">
 									<Select
@@ -643,72 +693,132 @@
 										options={dbEngineOptions}
 										value={selectedConn.engine}
 										onChange={(val) => {
-											selectedConn.engine = val as SqlEngine;
+											const prevProfile = getSqlEngineProfile(selectedConn.engine);
+											const nextEngine = val as SqlEngine;
+											const nextProfile = getSqlEngineProfile(nextEngine);
+											selectedConn.engine = nextEngine;
+											if (!nextProfile.capabilities.requiresNetwork) {
+												if (!selectedConn.database) {
+													selectedConn.database = nextProfile.defaultDatabase;
+												}
+											} else if (
+												!selectedConn.port ||
+												selectedConn.port === prevProfile.defaultPortStr
+											) {
+												selectedConn.port = nextProfile.defaultPortStr;
+											}
 											void store.persistConnection(selectedConn);
 										}}
 									/>
 								</Field>
-								<Field label={m.settings_conn_host()} class="mb-3">
-									<Input
-										value={selectedConn.host}
-										oninput={(e: Event) => {
-											selectedConn.host = (e.currentTarget as HTMLInputElement).value;
-											store.debouncePersist(() => store.persistConnection(selectedConn));
-										}}
-									/>
-								</Field>
-								<Field label={m.settings_conn_port()} class="mb-3">
-									<Input
-										value={selectedConn.port}
-										oninput={(e: Event) => {
-											selectedConn.port = (e.currentTarget as HTMLInputElement).value;
-											store.debouncePersist(() => store.persistConnection(selectedConn));
-										}}
-									/>
-								</Field>
-								<Field label={m.settings_conn_database()} class="mb-3">
-									<Input
-										value={selectedConn.database}
-										oninput={(e: Event) => {
-											selectedConn.database = (e.currentTarget as HTMLInputElement).value;
-											store.debouncePersist(() => store.persistConnection(selectedConn));
-										}}
-									/>
-								</Field>
-								<Field label={m.settings_conn_user()} class="mb-3">
-									<Input
-										value={selectedConn.user}
-										oninput={(e: Event) => {
-											selectedConn.user = (e.currentTarget as HTMLInputElement).value;
-											store.debouncePersist(() => store.persistConnection(selectedConn));
-										}}
-									/>
-								</Field>
-								<Field label={m.settings_conn_password()} class="mb-3">
-									<Input
-										type="password"
-										value={selectedConn.password}
-										oninput={(e: Event) => {
-											selectedConn.password = (e.currentTarget as HTMLInputElement).value;
-											store.debouncePersist(() => store.persistConnection(selectedConn));
-										}}
-									/>
-								</Field>
+								{#if connProfile.capabilities.requiresNetwork}
+									<Field label={m.settings_conn_host()} class="mb-3">
+										<Input
+											value={selectedConn.host}
+											oninput={(e: Event) => {
+												selectedConn.host = (e.currentTarget as HTMLInputElement).value;
+												store.debouncePersist(() => store.persistConnection(selectedConn));
+											}}
+										/>
+									</Field>
+									<Field label={m.settings_conn_port()} class="mb-3">
+										<Input
+											value={selectedConn.port}
+											oninput={(e: Event) => {
+												selectedConn.port = (e.currentTarget as HTMLInputElement).value;
+												store.debouncePersist(() => store.persistConnection(selectedConn));
+											}}
+										/>
+									</Field>
+									<Field label={m.settings_conn_database()} class="mb-3">
+										<Input
+											value={selectedConn.database}
+											oninput={(e: Event) => {
+												selectedConn.database = (e.currentTarget as HTMLInputElement).value;
+												store.debouncePersist(() => store.persistConnection(selectedConn));
+											}}
+										/>
+									</Field>
+									<Field label={m.settings_conn_user()} class="mb-3">
+										<Input
+											value={selectedConn.user}
+											oninput={(e: Event) => {
+												selectedConn.user = (e.currentTarget as HTMLInputElement).value;
+												store.debouncePersist(() => store.persistConnection(selectedConn));
+											}}
+										/>
+									</Field>
+									<Field label={m.settings_conn_password()} class="mb-3">
+										<Input
+											type="password"
+											value={selectedConn.password}
+											oninput={(e: Event) => {
+												selectedConn.password = (e.currentTarget as HTMLInputElement).value;
+												store.debouncePersist(() => store.persistConnection(selectedConn));
+											}}
+										/>
+									</Field>
+								{/if}
 							</div>
 
-							<Field label={m.settings_conn_ssh_tunnel()} class="mb-3">
-								<Select
-									searchable
-									searchPlaceholder={m.settings_conn_ssh_tunnel_search()}
-									aria-label={m.settings_conn_ssh_tunnel()}
-									options={dbTunnelSelectOptions}
-									value={selectedConn.via}
-									onChange={(val) => {
-										selectedConn.via = val;
-										void store.persistConnection(selectedConn);
-									}}
-								/>
-							</Field>
+							{#if !connProfile.capabilities.requiresNetwork}
+								<Field
+									label={m.settings_conn_sqlite_file()}
+									hint={m.settings_conn_sqlite_hint()}
+									class="mb-3"
+								>
+									<div class="flex items-center gap-2">
+										<Input
+											mono
+											class="min-w-0 flex-1"
+											placeholder={m.settings_conn_sqlite_placeholder()}
+											value={selectedConn.filePath ?? ''}
+											oninput={(e: Event) => {
+												sqlitePickerError = null;
+												selectedConn.filePath = (e.currentTarget as HTMLInputElement).value;
+												if (!selectedConn.database) selectedConn.database = 'main';
+												store.debouncePersist(() => store.persistConnection(selectedConn));
+											}}
+										/>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={pickingSqliteFile}
+											onclick={() => void pickSqliteFileForConn(selectedConn)}
+										>
+											<PhIcon
+												name={pickingSqliteFile ? 'circle-notch' : 'folder-open'}
+												size={14}
+												class={pickingSqliteFile ? 'animate-spin' : ''}
+											/>
+											<span>
+												{pickingSqliteFile
+													? m.settings_conn_opening()
+													: m.settings_conn_browse_file()}
+											</span>
+										</Button>
+									</div>
+									{#if sqlitePickerError}
+										<StatusNotice tone="error" compact class="mt-1.5">
+											{sqlitePickerError}
+										</StatusNotice>
+									{/if}
+								</Field>
+							{:else}
+								<Field label={m.settings_conn_ssh_tunnel()} class="mb-3">
+									<Select
+										searchable
+										searchPlaceholder={m.settings_conn_ssh_tunnel_search()}
+										aria-label={m.settings_conn_ssh_tunnel()}
+										options={dbTunnelSelectOptions}
+										value={selectedConn.via}
+										onChange={(val) => {
+											selectedConn.via = val;
+											void store.persistConnection(selectedConn);
+										}}
+									/>
+								</Field>
+							{/if}
 						{/if}
 					</div>
 				{:else}

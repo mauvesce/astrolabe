@@ -1,6 +1,12 @@
 import * as i18n from '$lib/paraglide/messages';
+import type { SqlEngine } from '$lib/types/workspace';
+import { getSqlEngineProfile, type SqlDialect } from '$lib/utils/sql-engines';
 
-export type SqlDialect = 'pg' | 'mysql';
+export type { SqlDialect };
+
+export function engineToDialect(engine?: SqlEngine | string | null): SqlDialect {
+	return getSqlEngineProfile(engine).dialect;
+}
 
 export interface CompiledSql {
 	text: string;
@@ -22,8 +28,9 @@ export function quoteIdentifier(identifier: string, dialect: SqlDialect): string
 			throw new Error(i18n.srv_sql_ident_invalid({ identifier }));
 		}
 	}
-	const q = dialect === 'pg' ? '"' : '`';
-	return parts.map((p) => `${q}${p}${q}`).join('.');
+	const [open, close] =
+		dialect === 'mysql' ? ['`', '`'] : dialect === 'mssql' ? ['[', ']'] : ['"', '"'];
+	return parts.map((p) => `${open}${p}${close}`).join('.');
 }
 
 export function splitQualifiedTable(

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as m from '$lib/paraglide/messages';
+	import { quoteEngineIdentifier } from '$lib/utils/sql-engines';
 	import type { DbExplorerStore } from '$lib/stores/db-explorer.svelte';
 	import type {
 		DbExplorerColumn,
@@ -242,10 +243,7 @@
 		const refTable = col.foreignKeyRef.slice(0, lastDot);
 		const refColumn = col.foreignKeyRef.slice(lastDot + 1);
 		const conn = explorer.getConnection(tab.connectionId);
-		const qCol =
-			conn?.engine === 'mysql'
-				? `\`${refColumn.replace(/`/g, '``')}\``
-				: `"${refColumn.replace(/"/g, '""')}"`;
+		const qCol = quoteEngineIdentifier(refColumn, conn?.engine ?? 'postgres');
 		const whereClause = `${qCol} = ${formatSqlLiteral(val)}`;
 		void explorer.openTableTab(tab.connectionId, tab.database, refTable, { whereClause });
 	}
