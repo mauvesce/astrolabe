@@ -152,8 +152,21 @@ tmpdir=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/mauvesce/ast
 ```
 
 ***Gentoo***
+Uses `/var/db/repos/local` by default (override with `OVERLAY=/path/to/overlay`). Detects `doas`, `sudo`, or root and registers the local overlay if missing:
 ```bash
-ver=$(curl -fsSL https://api.github.com/repos/mauvesce/astrolabe/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p') && sudo mkdir -p /var/db/repos/local/app-misc/astrolabe-bin && sudo curl -fsSL "https://raw.githubusercontent.com/mauvesce/astrolabe/v${ver}/packaging/gentoo/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" -o "/var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" && sudo ebuild "/var/db/repos/local/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" manifest && sudo emerge -av app-misc/astrolabe-bin
+OVERLAY="${OVERLAY:-/var/db/repos/local}"
+ELEV=$([ "$(id -u)" -eq 0 ] && echo "" || command -v doas || command -v sudo)
+ver=$(curl -fsSL https://api.github.com/repos/mauvesce/astrolabe/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+if [ ! -f "$OVERLAY/profiles/repo_name" ]; then
+  $ELEV mkdir -p "$OVERLAY/metadata" "$OVERLAY/profiles" /etc/portage/repos.conf
+  echo "local" | $ELEV tee "$OVERLAY/profiles/repo_name" >/dev/null
+  printf "masters = gentoo\nauto-sync = false\n" | $ELEV tee "$OVERLAY/metadata/layout.conf" >/dev/null
+  printf "[local]\nlocation = %s\nauto-sync = no\n" "$OVERLAY" | $ELEV tee /etc/portage/repos.conf/local.conf >/dev/null
+fi
+$ELEV mkdir -p "$OVERLAY/app-misc/astrolabe-bin"
+$ELEV curl -fsSL "https://raw.githubusercontent.com/mauvesce/astrolabe/v${ver}/packaging/gentoo/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" -o "$OVERLAY/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild"
+$ELEV ebuild "$OVERLAY/app-misc/astrolabe-bin/astrolabe-bin-${ver}.ebuild" manifest
+$ELEV emerge -av app-misc/astrolabe-bin
 ```
 
 <details>
